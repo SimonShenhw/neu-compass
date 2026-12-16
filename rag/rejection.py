@@ -79,13 +79,21 @@ from typing import Callable
 # 4-5 位数字覆盖 NEU 的 4 位课程号 + 打错成 5 位的情况。
 _COURSE_CODE_RE = re.compile(r"\b([A-Za-z]{2,5})\s?\d{4,5}\b", re.ASCII)
 
-# Words that satisfy the letters-then-digits shape but are calendar terms,
-# not department codes: "fall 2025" / "spring 2026" must NOT count as a
-# code-pattern miss — they're routine in perfectly answerable queries.
-# 中文:符合"字母+数字"形状、但其实是日历用词而非系代码的词:"fall 2025" /
-# "spring 2026" 不能算作 code-pattern-miss —— 它们在完全可回答的查询里很常见。
+# Words that satisfy the letters-then-digits shape but are calendar terms
+# (or a preposition glued to a year), not department codes: "fall 2025" /
+# "spring 2026" must NOT count as a code-pattern miss — they're routine in
+# perfectly answerable queries. A preposition in front of a year
+# ("in 2026", "for 2026") is excluded as well: a bare year is not a course
+# code. Lookup lower-cases the matched letters, so "IN 2026" / "For 2026"
+# are covered too.
+# 中文:符合"字母+数字"形状、但其实是日历用词(或紧贴年份的介词)、而非系代码的
+# 词:"fall 2025" / "spring 2026" 不能算作 code-pattern-miss —— 它们在完全
+# 可回答的查询里很常见。年份前面的介词("in 2026"、"for 2026")同样被排除:
+# 光秃秃的年份不是课程代码。查表时先把匹配到的字母转小写,所以 "IN 2026" /
+# "For 2026" 也一并覆盖。
 _NOT_DEPT_WORDS = frozenset({
     "fall", "spring", "summer", "winter", "autumn", "term", "year", "since",
+    "in", "for",
 })
 
 # CJK detection for the cjk_dominant feature. The BM25 leg is ASCII-only
