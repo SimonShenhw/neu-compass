@@ -60,6 +60,7 @@ WSL 重启时会清空 `/tmp`，上面两个 `/tmp` 下的文件只是临时的�
 
 - `--origin unmarked` 是默认：`user_id IS NULL`，只表示请求没带 `X-Eval-Run`，**不证明是真人**。`eval` 只匹配非空的 `eval:<run>`（区分大小写）；`eval:` 空值、空字符串和其他值都算 `unknown`，只有 `all` 会选进来。SQL 的选择和逐行分类用的是同一条规则，含 NUL 字符的标记也一致。
 - `eval` 也只是自报的：任何客户端都能带 `X-Eval-Run` 头。要确认是自己跑的评测，用 `eval_run_sha256` 对照自己的评测名称。
+- `/search`、`/chat` 只把合格式的 `X-Eval-Run` 原样记成 `eval:<run>`（N22，`api/eval_marker.py`）：1–64 个 ASCII 字符，字母或数字开头，后面只有字母、数字、下划线、加号、连字符，和评测工具检查 label 的规则一样，现有的标记（包括 `opt06-` 开头的）都合。别的值一律记成同一个占位 `eval:invalid`：照样算 `eval`，不存原值，也不存它的哈希；导出里这些行的 `eval_run_sha256` 都是 `eval:invalid` 的哈希，对不上任何评测名称。没带这个头或者头是空的，照旧是 NULL。校验写在路由里，没有用 `Header(pattern=…)`，所以 OpenAPI 不变，坏标记也不会变成 422。
 - `--since YYYY-MM-DD` 含当天 UTC 00:00:00，`--until` 不含，都按 `query_log.created_at`；`--since` 不早于 `--until` 时直接失败。存储时间必须是 SQLite 的 UTC 秒级格式，输出成 `YYYY-MM-DDTHH:MM:SSZ`。
 - 文件按 `log_id` 升序，最多 `--limit` 行（默认 200，范围 1–1000）；选择里还有更多时 `has_more=true`。没有游标，只能缩小时间窗口，而窗口按整天算：同一天、同一来源超过 1000 行时，后面的行导不出来。
 - 被选中的行字段不对时，**整次失败，不跳过坏行**：
@@ -107,6 +108,7 @@ WSL 重启时会清空 `/tmp`，上面两个 `/tmp` 下的文件只是临时的�
 
 - **政策：** 用户 10-21 定的。提问原文留 90 天，到期以后 `query` 换成 `redacted:<16 位十六进制>:<字符数>`，这一行保留。
   - 哈希和字符数就是运行日志里的 `query_hash`、`query_len`（K，`api/query_fields.py`；派生方法在 `api/query_hash.py`），所以日志行和这一行仍然对得上。前提是 `SESSION_SECRET` 没换过：换了密钥（或者拿另一个密钥跑手动脚本）以后，之前的标记就和之后的日志对不上了，也没有东西检查这一点；
+  - 同一次运行也把到期行里格式不对的评测标记（`user_id` 是 `eval:` 加一个不合上面「来源」那条格式的 label，含 NUL 或非 ASCII 字符的也算）换成 `eval:invalid`（N22），原文早先已经换过的行也换。合格式的标记、占位本身、NULL 和不是评测标记的值都不动，占位本身合格式，所以重跑不会再改。这一步也靠 `redact_expired`，没有 `SESSION_SECRET` 时跟换哈希一起跳过；
   - 别的列都不动，提问量、路由、命中方式照样能统计；
   - 换哈希不碰保存的回答和评价，它们另按同一期限删除，见下一条。
 - **保存的回答：** 用户 10-21 也定了同样的 90 天。`chat_answers` 里 `created_at` 早于期限的回答，连同它们的评价（`answer_feedback`）一起删除（`db/query_log_retention.py` 的 `delete_expired_answers`）。
