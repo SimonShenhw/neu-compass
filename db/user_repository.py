@@ -86,31 +86,44 @@ class UserRepository:
     ) -> User:
         """Create the user row on first login OR refresh last_login_at +
         display_name on subsequent logins. Returns the persisted User.
+        last_login_at never moves backwards: a login does not set it earlier
+        than the time already stored.
 
         Caller is responsible for domain whitelist enforcement (see
         api.google_oauth.is_email_allowed) BEFORE calling this — the repo trusts
         what it gets.
 
         中文:首次登录时新建用户行,后续登录时只刷新 last_login_at +
-        display_name。返回落库后的 User。
+        display_name。返回落库后的 User。last_login_at 只进不退:登录不会
+        把它改得比库里已有的时间更早。
 
         调用方在调用本方法之前,必须自行完成域名白名单校验
         (参见 api.google_oauth.is_email_allowed)—— 本仓储无条件信任传入的数据。
         """
-        # ON CONFLICT strategy: email/domain/last_login_at are always
-        # overwritten with the fresh OAuth values; display_name uses
-        # COALESCE so a login event that doesn't carry a display name (some
-        # OAuth flows omit it) never blanks out a previously-seen name.
+        # ON CONFLICT strategy: email/domain are always overwritten with the
+        # fresh OAuth values; display_name uses COALESCE so a login event
+        # that doesn't carry a display name (some OAuth flows omit it) never
+        # blanks out a previously-seen name. last_login_at only moves
+        # forward: MAX keeps a stored time that is already later than this
+        # login's (a clock that ran ahead, say) instead of winding it back.
+        # SQLite's multi-argument MAX returns NULL if any argument is NULL,
+        # so the stored time goes through COALESCE first and a NULL one is
+        # replaced by this login's time. The comparison is textual, which
+        # orders the 'YYYY-MM-DD HH:MM:SS' text CURRENT_TIMESTAMP writes.
         # contribution_count is deliberately absent from this statement
         # entirely — a login must NEVER reset a user's earned contribution
         # count, so increment_contribution_count() is the only writer of
         # that column.
-        # 中文:ON CONFLICT 策略 —— email/domain/last_login_at 每次都用本次
-        # OAuth 拿到的新值覆盖;display_name 用 COALESCE,这样某次登录若
-        # 没带显示名(部分 OAuth 流程会省略)也不会把之前记录下来的名字
-        # 清空。contribution_count 完全没有出现在这条语句里 —— 登录绝不
-        # 能重置用户已经攒下的贡献计数,只有 increment_contribution_count()
-        # 才能写这一列。
+        # 中文:ON CONFLICT 策略 —— email/domain 每次都用本次 OAuth 拿到的
+        # 新值覆盖;display_name 用 COALESCE,这样某次登录若没带显示名(部分
+        # OAuth 流程会省略)也不会把之前记录下来的名字清空。last_login_at
+        # 只进不退:库里的时间若已经比本次登录晚(比如时钟跑快了),MAX 会
+        # 留住它,不会改回当前时间。SQLite 多参数的 MAX 碰到 NULL 就返回
+        # NULL,所以旧值先过 COALESCE,为空时照常写入本次登录的时间。比较
+        # 按文本进行,CURRENT_TIMESTAMP 写出的 'YYYY-MM-DD HH:MM:SS' 按文本
+        # 排序就是时间先后。contribution_count 完全没有出现在这条语句里 ——
+        # 登录绝不能重置用户已经攒下的贡献计数,只有
+        # increment_contribution_count() 才能写这一列。
         self._conn.execute(
             """
             INSERT INTO users (
@@ -120,7 +133,10 @@ class UserRepository:
                 email         = excluded.email,
                 domain        = excluded.domain,
                 display_name  = COALESCE(excluded.display_name, users.display_name),
-                last_login_at = CURRENT_TIMESTAMP
+                last_login_at = MAX(
+                    COALESCE(users.last_login_at, excluded.last_login_at),
+                    excluded.last_login_at
+                )
             """,
             (user_id, email, domain, display_name),
         )
