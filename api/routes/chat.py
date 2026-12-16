@@ -132,6 +132,30 @@ def _stream_error_event(error_type: str) -> bytes:
     return (json.dumps(payload) + "\n").encode("utf-8")
 
 
+def _log_chat_timing(
+    started: float,
+    retrieval_ms: float | None,
+    first_token_at: float | None,
+    failed_stage: str | None,
+    error_type: str | None,
+) -> None:
+    """One line per /chat answer: how long retrieval and the first token took, how long the whole
+    answer took, and in which stage it failed (if it failed at all). Logs only — nothing is stored.
+
+    中文：每次 /chat 回答记一行：检索耗时、首字耗时、整体耗时，以及在哪一阶段失败（若失败）。
+    只写日志，不进数据库。
+    """
+    now = time.perf_counter()
+    log.info(
+        "chat.timing",
+        retrieval_ms=None if retrieval_ms is None else round(retrieval_ms, 2),
+        first_token_ms=None if first_token_at is None else round((first_token_at - started) * 1000, 2),
+        total_ms=round((now - started) * 1000, 2),
+        failed_stage=failed_stage,
+        error_type=error_type,
+    )
+
+
 @router.post(
     "",
     summary="Streamed grounded course advisor (NDJSON)",
@@ -229,122 +253,135 @@ def chat(
             ) from e
 
     started = time.perf_counter()
-    program = None
-    if req.program_id is not None:
-        try:
-            program = program_repo.get_program(req.program_id)
-        except ProgramNotFound as exc:
-            raise HTTPException(status_code=404, detail="Selected program_id not found") from exc
-    plan = None
-    if req.plan is not None:
-        resolution = ProgramPlanRepository(conn).resolve_selection(req.plan)
-        if resolution.outcome != "selected":
-            # Controlled outcome and bounded plan ID only; no query/scope/exception reflection.
-            log.warning("chat.plan_selection", plan_outcome=resolution.outcome, plan_id=req.plan.plan_id)
-            raise ChatConflict("plan_" + resolution.outcome, PLAN_SELECTION_MESSAGES[resolution.outcome])
-        plan = resolution.plan
+    retrieval_ms: float | None = None
     try:
-        hits, matched_via, hard_filters, notices = _retrieve(
-            req, alias_repo, course_repo, hybrid, reranker, program_repo, conn,
+        program = None
+        if req.program_id is not None:
+            try:
+                program = program_repo.get_program(req.program_id)
+            except ProgramNotFound as exc:
+                raise HTTPException(status_code=404, detail="Selected program_id not found") from exc
+        plan = None
+        if req.plan is not None:
+            resolution = ProgramPlanRepository(conn).resolve_selection(req.plan)
+            if resolution.outcome != "selected":
+                # Controlled outcome and bounded plan ID only; no query/scope/exception reflection.
+                log.warning("chat.plan_selection", plan_outcome=resolution.outcome, plan_id=req.plan.plan_id)
+                raise ChatConflict("plan_" + resolution.outcome, PLAN_SELECTION_MESSAGES[resolution.outcome])
+            plan = resolution.plan
+        try:
+            hits, matched_via, hard_filters, notices = _retrieve(
+                req, alias_repo, course_repo, hybrid, reranker, program_repo, conn,
+            )
+        except ProgramAmbiguous as exc:
+            # The web front end words this refusal itself from `reason`; the detail, Chinese first, is for API clients and
+            # names the web's 「项目」 selector.
+            # 中文：新前端按 reason 用自己的话；detail（中文在前）给 API 的调用方，用新前端「项目」的名字。
+            choices = ", ".join(p.program_id for p in exc.programs)
+            raise ChatConflict("program_ambiguous", (
+                f"这个专业前缀对应多个项目，请先在「项目」里选择：{choices}。"
+            )) from exc
+        retrieval_ms = (time.perf_counter() - started) * 1000
+
+        # Prefixes scope candidates, not relevance; keep the /search gate policy.
+        # 中文：专业前缀只缩小候选池，不能证明相关性；与 /search 使用同一拒答策略。
+        rejection_reason: str | None = None
+        was_rescued = False
+        if matched_via == "hybrid" and reranker is not None and hits:
+            decision = rerank_with_gate_and_rescue(
+                query=req.query, hits=hits, conn=conn, hybrid=hybrid,
+                reranker=reranker, diagnostics=getattr(hybrid, "last_diagnostics", None),
+                hard_filters=hard_filters or None, rescue_fn=rescue_fn,
+                pool_size=max(req.k, RERANK_POOL_SIZE), blend_alpha=BLEND_ALPHA,
+                reject_threshold=RERANKER_REJECT_THRESHOLD, top_k=req.k,
+                gate_builder=build_gate_fn,
+            )
+            hits = decision.hits
+            was_rescued = decision.rescued
+            rejection_reason = decision.rejection_reason
+            if was_rescued:
+                log.info("chat.hyde_rescued", **query_fields(req.query), count=len(hits))
+            if decision.rejected:
+                matched_via = "rejected"
+
+        log.info(
+            "chat.retrieved",
+            **query_fields(req.query),
+            matched_via=matched_via,
+            count=len(hits),
+            rejection_reason=rejection_reason,
+            retrieval_ms=round(retrieval_ms, 2),
         )
-    except ProgramAmbiguous as exc:
-        # The web front end words this refusal itself from `reason`; the detail, Chinese first, is for API clients and
-        # names the web's 「项目」 selector.
-        # 中文：新前端按 reason 用自己的话；detail（中文在前）给 API 的调用方，用新前端「项目」的名字。
-        choices = ", ".join(p.program_id for p in exc.programs)
-        raise ChatConflict("program_ambiguous", (
-            f"这个专业前缀对应多个项目，请先在「项目」里选择：{choices}。"
-        )) from exc
-    retrieval_ms = (time.perf_counter() - started) * 1000
-
-    # Prefixes scope candidates, not relevance; keep the /search gate policy.
-    # 中文：专业前缀只缩小候选池，不能证明相关性；与 /search 使用同一拒答策略。
-    rejection_reason: str | None = None
-    was_rescued = False
-    if matched_via == "hybrid" and reranker is not None and hits:
-        decision = rerank_with_gate_and_rescue(
-            query=req.query, hits=hits, conn=conn, hybrid=hybrid,
-            reranker=reranker, diagnostics=getattr(hybrid, "last_diagnostics", None),
-            hard_filters=hard_filters or None, rescue_fn=rescue_fn,
-            pool_size=max(req.k, RERANK_POOL_SIZE), blend_alpha=BLEND_ALPHA,
-            reject_threshold=RERANKER_REJECT_THRESHOLD, top_k=req.k,
-            gate_builder=build_gate_fn,
+        query_log_id = log_query(
+            conn, route="chat", query=req.query,
+            # Telemetry-only distinction (response keeps "hybrid"): ADR-0019
+            # rescue-rate measurement mines query_log for hyde_rescued rows.
+            # 中文：仅遥测层面区分（响应本身仍是 "hybrid"）：ADR-0019 的救援率
+            # 度量会从 query_log 中挖掘 hyde_rescued 记录。
+            matched_via="hyde_rescued" if was_rescued else matched_via,
+            k=req.k, latency_ms=round(retrieval_ms, 2),
+            result_course_ids=[h.course.course_id for h in hits],
+            rejection_reason=rejection_reason,
+            # Same eval-vs-organic split as /search: NULL = organic.
+            # 中文：与 /search 相同的评测 vs 真实用户区分：NULL = 真实用户。
+            user_id=f"eval:{x_eval_run}" if x_eval_run else None,
         )
-        hits = decision.hits
-        was_rescued = decision.rescued
-        rejection_reason = decision.rejection_reason
-        if was_rescued:
-            log.info("chat.hyde_rescued", **query_fields(req.query), count=len(hits))
-        if decision.rejected:
-            matched_via = "rejected"
 
-    log.info(
-        "chat.retrieved",
-        **query_fields(req.query),
-        matched_via=matched_via,
-        count=len(hits),
-        rejection_reason=rejection_reason,
-        retrieval_ms=round(retrieval_ms, 2),
-    )
-    query_log_id = log_query(
-        conn, route="chat", query=req.query,
-        # Telemetry-only distinction (response keeps "hybrid"): ADR-0019
-        # rescue-rate measurement mines query_log for hyde_rescued rows.
-        # 中文：仅遥测层面区分（响应本身仍是 "hybrid"）：ADR-0019 的救援率
-        # 度量会从 query_log 中挖掘 hyde_rescued 记录。
-        matched_via="hyde_rescued" if was_rescued else matched_via,
-        k=req.k, latency_ms=round(retrieval_ms, 2),
-        result_course_ids=[h.course.course_id for h in hits],
-        rejection_reason=rejection_reason,
-        # Same eval-vs-organic split as /search: NULL = organic.
-        # 中文：与 /search 相同的评测 vs 真实用户区分：NULL = 真实用户。
-        user_id=f"eval:{x_eval_run}" if x_eval_run else None,
-    )
+        answer_evidence = build_answer_evidence(
+            conn, [hit.course for hit in hits], program_seed=matched_via == "program",
+            **({"selected_year": plan.catalog_year} if plan is not None else {}),
+        )
+        # One placement result feeds the prompt and the meta, so the model and the evidence panel get the same positions.
+        # 中文：提示词和 meta 用同一份课程位置结果，模型和证据面板拿到的位置相同。
+        plan_context = build_plan_context(plan, [hit.course for hit in hits]) if plan is not None else None
+        prompt = build_prompt(
+            req.query, hits,
+            history=[t.model_dump() for t in req.history],
+            evidence=answer_evidence, retrieval_mode=matched_via, notices=notices,
+            **({"plan": plan, "plan_context": plan_context, "program_name": program.full_name} if plan is not None else {}),
+        )
 
-    answer_evidence = build_answer_evidence(
-        conn, [hit.course for hit in hits], program_seed=matched_via == "program",
-        **({"selected_year": plan.catalog_year} if plan is not None else {}),
-    )
-    # One placement result feeds the prompt and the meta, so the model and the evidence panel get the same positions.
-    # 中文：提示词和 meta 用同一份课程位置结果，模型和证据面板拿到的位置相同。
-    plan_context = build_plan_context(plan, [hit.course for hit in hits]) if plan is not None else None
-    prompt = build_prompt(
-        req.query, hits,
-        history=[t.model_dump() for t in req.history],
-        evidence=answer_evidence, retrieval_mode=matched_via, notices=notices,
-        **({"plan": plan, "plan_context": plan_context, "program_name": program.full_name} if plan is not None else {}),
-    )
-
-    # Meta first so the client can render evidence bubbles before LLM tokens land. It is built
-    # before the response starts, so a failure here is still the middleware's safe 500 rather than
-    # an exception after the headers (which uvicorn would print as a full traceback).
-    # 中文：先发 meta，让客户端能在 LLM token 到达前先渲染证据气泡。它在响应开始前就构造好，
-    # 出错时仍走 middleware 的安全 500，而不是在流头之后抛出（uvicorn 会打印完整 traceback）。
-    meta_payload: dict[str, Any] = {
-        "type": "meta",
-        "matched_via": matched_via,
-        "retrieval_ms": round(retrieval_ms, 2),
-        "prompt_version": PROMPT_VERSION,
-        "results": [
-            {
-                "course_id": h.course.course_id,
-                "primary_code": h.course.primary_code,
-                "primary_name": h.course.primary_name,
-                "score": float(h.score),
-                "answer_evidence": answer_evidence[h.course.course_id].model_dump(mode="json"),
-            }
-            for h in hits
-        ],
-    }
-    if rejection_reason is not None:
-        meta_payload["rejection_reason"] = rejection_reason
-    # Only present when non-empty, so the legacy meta shape is unchanged.
-    # 中文：仅在非空时出现，旧的 meta 形状保持不变。
-    if notices:
-        meta_payload["notices"] = list(notices)
-    if plan_context is not None:
-        meta_payload["plan_context"] = plan_context.model_dump(mode="json")
-    meta_line = (json.dumps(meta_payload) + "\n").encode("utf-8")
+        # Meta first so the client can render evidence bubbles before LLM tokens land. It is built
+        # before the response starts, so a failure here is still the middleware's safe 500 rather than
+        # an exception after the headers (which uvicorn would print as a full traceback).
+        # 中文：先发 meta，让客户端能在 LLM token 到达前先渲染证据气泡。它在响应开始前就构造好，
+        # 出错时仍走 middleware 的安全 500，而不是在流头之后抛出（uvicorn 会打印完整 traceback）。
+        meta_payload: dict[str, Any] = {
+            "type": "meta",
+            "matched_via": matched_via,
+            "retrieval_ms": round(retrieval_ms, 2),
+            "prompt_version": PROMPT_VERSION,
+            "results": [
+                {
+                    "course_id": h.course.course_id,
+                    "primary_code": h.course.primary_code,
+                    "primary_name": h.course.primary_name,
+                    "score": float(h.score),
+                    "answer_evidence": answer_evidence[h.course.course_id].model_dump(mode="json"),
+                }
+                for h in hits
+            ],
+        }
+        if rejection_reason is not None:
+            meta_payload["rejection_reason"] = rejection_reason
+        # Only present when non-empty, so the legacy meta shape is unchanged.
+        # 中文：仅在非空时出现，旧的 meta 形状保持不变。
+        if notices:
+            meta_payload["notices"] = list(notices)
+        if plan_context is not None:
+            meta_payload["plan_context"] = plan_context.model_dump(mode="json")
+        meta_line = (json.dumps(meta_payload) + "\n").encode("utf-8")
+    except HTTPException:
+        # A refusal on purpose (404 / 409 / 503 / 422) is not a failed stage: no timing line.
+        # 中文：有意的拒绝（404／409／503／422）不算失败的阶段：不记 timing 行。
+        raise
+    except Exception:
+        # Retrieval, reranking, the query log, evidence or the meta JSON broke: name the stage,
+        # then re-raise unchanged so the middleware still answers with its safe 500.
+        # 中文：检索、重排、查询日志、证据或 meta JSON 出错：记下阶段，然后原样抛出，
+        # 让 middleware 照常返回安全的 500。
+        _log_chat_timing(started, retrieval_ms, None, "retrieval", "internal_error")
+        raise
 
     def event_stream() -> Iterator[bytes]:
         yield meta_line
@@ -353,6 +390,7 @@ def chat(
         # 中文：调用模型之前占一个名额；没有名额今天就不调用（T 批，P5）。
         if budget is not None and not budget.acquire():
             yield _stream_error_event("daily_limit")
+            _log_chat_timing(started, retrieval_ms, None, "first_token", "daily_limit")
             yield (json.dumps({"type": "done"}) + "\n").encode("utf-8")
             return
 
@@ -364,6 +402,10 @@ def chat(
                           and settings.answer_feedback_enabled is True)
         feedback_receipt = None
         tokens_sent = 0  # Logged on failure: nothing sent vs cut off mid-answer. / 失败时记录：一字未出还是中途断开。
+        first_token_at: float | None = None  # perf_counter right before the first token line.
+        # 中文：首字那行发出前的 perf_counter 读数。
+        failed_stage: str | None = None
+        failure_type: str | None = None
         try:
             for chunk in stream_fn(prompt):
                 if not isinstance(chunk, str):
@@ -376,24 +418,31 @@ def chat(
                         capture_answer = False
                         answer_parts.clear()
                 payload = {"type": "token", "text": chunk}
+                if first_token_at is None:
+                    first_token_at = time.perf_counter()
                 yield (json.dumps(payload) + "\n").encode("utf-8")
                 tokens_sent += 1
         except GeminiError as e:
             fields = error_log_fields(e)  # Never raises; error_kind is always a str here.
             log.warning("chat.stream_failed", tokens_sent=tokens_sent, **fields)
             no_answer = fields["error_kind"] in _NO_ANSWER_KINDS
-            yield _stream_error_event("no_answer" if no_answer else "upstream_error")
+            failure_type = "no_answer" if no_answer else "upstream_error"
+            failed_stage = "first_token" if tokens_sent == 0 else "answer"
+            yield _stream_error_event(failure_type)
         except Exception as e:  # defensive — never crash the stream / 防御性：绝不能让流崩溃
             # Frames instead of log.exception: a rendered traceback ends with the message.
             # 中文：记录调用位置而不是 log.exception：渲染出的 traceback 末尾就是消息原文。
             log.error("chat.stream_unhandled", tokens_sent=tokens_sent, frames=error_frames(e),
                       **error_log_fields(e))
+            failure_type = "internal_error"
+            failed_stage = "first_token" if tokens_sent == 0 else "answer"
             yield _stream_error_event("internal_error")
 
         else:
             if capture_answer and ''.join(answer_parts).strip():
                 feedback_receipt = _store_completed_answer(conn, query_log_id,
                     ''.join(answer_parts), req)
+        _log_chat_timing(started, retrieval_ms, first_token_at, failed_stage, failure_type)
         done: dict[str, Any] = {"type": "done"}
         if feedback_receipt is not None:
             done['feedback'] = feedback_receipt
