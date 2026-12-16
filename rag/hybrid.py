@@ -415,6 +415,67 @@ class HybridRetriever:
         # (api/dependencies.py)。
         self.last_diagnostics: dict[str, float] | None = None
 
+    def _indexed_ids(self, course_ids: list[str]) -> set[str]:
+        """Which of THESE ids are status='indexed' right now (ADR-0013)?
+
+        Delegates to CourseRepository.indexed_ids — a bound-parameter status
+        query over exactly these ids, never the full indexed list, and never
+        cached (a course's status can change while the server runs). A
+        course_repo that is None or predates `indexed_ids` gets the ids back
+        unfiltered: there is no status source to consult, and the pre-existing
+        behavior for such fakes is preserved.
+
+        中文:这些 id 里哪些当前是 status='indexed'(ADR-0013)?委托给
+        CourseRepository.indexed_ids —— 只针对这些 id 的参数绑定状态查询,
+        绝不取全量 indexed 列表,也不缓存(运行期间课程状态随时可能变)。
+        course_repo 为 None、或没有 indexed_ids 方法时,原样返回这些 id:
+        没有可查询的状态来源,保持这类替身原有的行为。
+        """
+        if not course_ids:
+            return set()
+        getter = getattr(self._course_repo, "indexed_ids", None)
+        if not callable(getter):
+            return set(course_ids)
+        return set(getter(course_ids))
+
+    def _bm25_indexed_hits(
+        self, query: str, *, k: int,
+    ) -> list[tuple[str, float]]:
+        """Unfiltered BM25 top-k over indexed docs only, widening in bounded steps.
+
+        Same shape as the vector leg's fix: rank the corpus, look up the status
+        of just the ids in the current window, and double the window only when
+        excluded courses pushed indexed ones below k — so the leg yields the
+        true top-k among indexed docs, matching what a filtered search (whose
+        filter every course passes) would return.
+
+        中文:无过滤的 BM25 top-k,只取 indexed 文档,按有界步长扩池。与向量路
+        的修法同构:先排名,再只查当前窗口内 id 的状态,只有当被排除的课程把
+        indexed 课程挤到 k 名之外时才把窗口翻倍 —— 于是这一路给出的就是 indexed
+        文档中的真实 top-k,与"所有课程都能通过的过滤搜索"结果一致。
+        """
+        total = self._bm25.count
+        known: dict[str, bool] = {}
+        window = k
+        while True:
+            batch = self._bm25.search(query, k=window)
+            if not batch:
+                return []
+            fresh = [cid for cid, _ in batch if cid not in known]
+            if fresh:
+                indexed = self._indexed_ids(fresh)
+                known.update((cid, cid in indexed) for cid in fresh)
+            kept = [(cid, score) for cid, score in batch if known[cid]]
+            if len(kept) >= k:
+                return kept[:k]
+            # BM25 only returns docs sharing a token with the query: a batch
+            # shorter than the window means there are no more candidates.
+            # 中文:BM25 只返回与查询共享 token 的文档:batch 比窗口短就说明
+            # 没有更多候选了。
+            if len(batch) < window or window >= total:
+                return kept
+            window = min(total, window * 2)
+
     def search(
         self,
         query: str,
@@ -443,6 +504,21 @@ class HybridRetriever:
                     query, hard_filters=hard_filters, k=candidate_k,
                 )
             ]
+        # ADR-0013 on the unfiltered path: the vector leg's FAISS index is only
+        # refreshed by the ingest pipeline, so it can still hold a course whose
+        # status went back to 'pending' (upsert re-ingestion) or to 'failed'.
+        # A real Retriever already enforces this in search_ids(); this second
+        # check is idempotent for it (it costs one bounded status query over at
+        # most candidate_k ids) and it is what makes a vector retriever that
+        # only implements .search() obey the same rule.
+        # 中文:ADR-0013 在无过滤路径上的落实:向量路的 FAISS 索引只由入库
+        # 流水线刷新,可能仍留着 status 被 upsert 改回 'pending' 或变成 'failed'
+        # 的课程。真实的 Retriever 已在 search_ids() 里做到了这一点;这里的二次
+        # 检查对它是幂等的(最多 candidate_k 个 id 的一次有界状态查询),而对
+        # 只实现 .search() 的向量检索器,正是这一步让它遵守同一条规则。
+        if not hard_filters and vec_pairs:
+            indexed = self._indexed_ids([cid for cid, _ in vec_pairs])
+            vec_pairs = [(cid, score) for cid, score in vec_pairs if cid in indexed]
         vec_ids = [cid for cid, _ in vec_pairs]
 
         # Leg 2: BM25, scoped to the SAME filtered set as the vector leg when
@@ -461,7 +537,20 @@ class HybridRetriever:
                 allowed = (
                     set(filter_ids(hard_filters)) if callable(filter_ids) else set(vec_ids)
                 )
-        bm25_hits = self._bm25.search(query, k=candidate_k, allowed_ids=allowed)
+        # Unfiltered BM25 leg: same ADR-0013 rule. The corpus was built when
+        # the course was still indexed, so its text is still scored — drop the
+        # non-indexed docs before fusion (and before last_diagnostics, which
+        # the rejection gate reads) and widen the pool when dropping them took
+        # indexed docs below candidate_k.
+        # 中文:无过滤的 BM25 路:同样的 ADR-0013 规则。语料是在该课程还
+        # indexed 时构建的,所以它的文本仍会被打分 —— 在融合之前(也在拒答门
+        # 读取的 last_diagnostics 之前)剔除非 indexed 文档,并在剔除后 indexed
+        # 文档不足 candidate_k 时扩大候选池。
+        bm25_hits = (
+            self._bm25.search(query, k=candidate_k, allowed_ids=allowed)
+            if allowed is not None
+            else self._bm25_indexed_hits(query, k=candidate_k)
+        )
         bm25_ids = [cid for cid, _ in bm25_hits]
 
         # Record each leg's raw top-1 evidence for the calibrated rejection

@@ -18,9 +18,17 @@ idx_courses_term / idx_courses_credits。
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 import sqlite3
 
 from schemas.course import Course
+
+# Chunk size for the `course_id IN (...)` placeholder lists used by the
+# read-side status helpers, kept under SQLite's legacy SQLITE_MAX_VARIABLE_NUMBER
+# (999) so a wide candidate pool can never overflow the bound-parameter limit.
+# 中文:状态读取辅助函数里 `course_id IN (...)` 占位符的分块大小,刻意低于
+# SQLite 旧版 999 的参数上限,候选池再宽也不会超限。
+_IN_CLAUSE_CHUNK = 400
 
 
 class CourseNotFound(LookupError):
@@ -170,7 +178,9 @@ class CourseRepository:
             raise CourseNotFound(course_id)
         return Course.model_validate_json(row["generated_json"])
 
-    def get_batch(self, course_ids: list[str]) -> dict[str, Course]:
+    def get_batch(
+        self, course_ids: list[str], *, status: str | None = None,
+    ) -> dict[str, Course]:
         """Fetch multiple courses in a single SQL round-trip.
 
         Returns {course_id: Course} for IDs that exist; missing IDs are
@@ -180,12 +190,23 @@ class CourseRepository:
 
         Empty input → empty dict (no SQL query).
 
+        `status` (opt-in, default None) additionally requires that column to
+        equal the given value. The default keeps every existing caller
+        (plan drafts, chat context, alias resolution, …) seeing courses of
+        ANY status; only callers that explicitly ask get the narrower read.
+        For "which of these ids are indexed" prefer `indexed_ids()`, which
+        skips parsing the JSON payload entirely.
+
         中文:一次 SQL 往返取回多门课程。
         返回 {course_id: Course},只包含实际存在的 ID;缺失的 ID 被静默
         忽略(是报错还是跳过,由调用方自行决定)。HybridRetriever.search
         用它来避免 N+1 查询 —— 取 k=20 个命中结果如果发 20 条独立
         SELECT,在负载下延迟会明显变差。
         输入为空 → 直接返回空字典(不发 SQL 查询)。
+        `status`(可选,默认 None)额外要求该列等于给定值。默认值让所有现有
+        调用方(计划草稿、聊天上下文、别名解析等)照旧看到任意 status 的
+        课程;只有显式传入的调用方才会拿到更窄的结果。若只是想知道"这些 id
+        里哪些是 indexed",优先用 `indexed_ids()` —— 它完全不用解析 JSON。
         """
         if not course_ids:
             return {}
@@ -193,16 +214,64 @@ class CourseRepository:
         # params, not interpolated. This is safe.
         # 中文:占位符是静态的 `?` 标记(每个 id 一个)—— 实际值通过 params
         # 参数绑定传入,而非字符串拼接,因此是安全的。
-        placeholders = ",".join("?" * len(course_ids))
+        clauses: list[str] = []
+        params: list[object] = []
+        if status is not None:
+            clauses.append("status = ?")
+            params.append(status)
+        clauses.append(f"course_id IN ({','.join('?' * len(course_ids))})")
+        params.extend(course_ids)
         rows = self._conn.execute(
-            f"SELECT generated_json FROM courses WHERE course_id IN ({placeholders})",
-            list(course_ids),
+            f"SELECT generated_json FROM courses WHERE {' AND '.join(clauses)}",
+            params,
         ).fetchall()
         out: dict[str, Course] = {}
         for row in rows:
             course = Course.model_validate_json(row["generated_json"])
             out[course.course_id] = course
         return out
+
+    def indexed_ids(self, course_ids: Sequence[str]) -> set[str]:
+        """Which of THESE course_ids currently have the eligible status?
+
+        ADR-0013 status check for a shortlist only: one bound-parameter
+        `WHERE status = ? AND course_id IN (...)` per chunk of the given ids.
+        It deliberately does NOT read the whole 'indexed' set — retrieval
+        calls this on the handful of ids a search actually returned, and the
+        full indexed-id list (~6.5k rows) must stay off the hot path. Nothing
+        is cached either: a course's status can change while the server runs.
+
+        Empty input → empty set (no SQL query). Unknown ids are simply absent
+        from the returned set.
+
+        中文:这些 course_id 里,哪些当前处于合格状态?
+        ADR-0013 的状态检查只针对给定的短名单:每块 id 一条参数绑定的
+        `WHERE status = ? AND course_id IN (...)`。它刻意不去读取完整的
+        'indexed' 集合 —— 检索路径只在"本次搜索真正拿回的那几个 id"上调用
+        它,完整列表(约 6.5k 行)绝不能上热路径。也不做缓存:服务端运行
+        期间课程状态随时可能变化。
+        输入为空 → 空集合(不发 SQL)。不认识的 id 直接不出现在结果里。
+        """
+        # Deferred import: rag.retriever imports this module, so importing
+        # rag.filters at module level here would close the cycle and break
+        # `import db.repository` as the very first import of the process.
+        # 中文:延迟导入 —— rag.retriever 会导入本模块,若在这里顶层导入
+        # rag.filters 就会形成循环导入,导致进程里第一个导入 db.repository 时失败。
+        from rag.filters import ELIGIBLE_STATUS  # noqa: PLC0415
+
+        ids = list(dict.fromkeys(course_ids))  # de-dup, order-preserving / 去重且保序
+        if not ids:
+            return set()
+        found: set[str] = set()
+        for start in range(0, len(ids), _IN_CLAUSE_CHUNK):
+            chunk = ids[start : start + _IN_CLAUSE_CHUNK]
+            placeholders = ",".join("?" * len(chunk))
+            rows = self._conn.execute(
+                f"SELECT course_id FROM courses WHERE status = ? AND course_id IN ({placeholders})",
+                [ELIGIBLE_STATUS, *chunk],
+            ).fetchall()
+            found.update(row["course_id"] for row in rows)
+        return found
 
     def exists(self, course_id: str) -> bool:
         row = self._conn.execute(

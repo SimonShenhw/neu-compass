@@ -24,8 +24,11 @@ under rag/ later (Week 5). This file is the canonical "default" retriever.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
+
+import numpy as np
 
 from db.repository import CourseRepository
 from rag.embedder import EmbedderProtocol
@@ -33,6 +36,13 @@ from rag.filters import ELIGIBLE_STATUS, filter_course_ids
 from rag.index import FaissIndex
 from rag.profiling import profiled, stage
 from schemas.course import Course
+
+# Upper bound on the `course_id IN (...)` placeholder lists the unfiltered
+# status lookups build; stays under SQLite's legacy 999-parameter limit.
+# 中文:无过滤状态查询构造的 `course_id IN (...)` 占位符数量上限,刻意低于
+# SQLite 旧版 999 的参数上限。
+_IN_CLAUSE_CHUNK = 400
+
 
 @dataclass
 class SearchHit:
@@ -73,7 +83,11 @@ class Retriever:
     ) -> list[SearchHit]:
         """Run the three-step pipeline. Returns top-k hits sorted by score.
 
-        中文:跑完三步流水线,返回按分数排序的 top-k 结果。
+        Every returned hit is status='indexed' (ADR-0013), whether or not
+        hard_filters were given — see search_ids() for how the unfiltered
+        path enforces that.
+        中文:无论是否给出 hard_filters,返回的每条命中都是 status='indexed'
+        (ADR-0013)—— 无过滤路径如何实现,见 search_ids()。
         """
         top = self.search_ids(query, hard_filters=hard_filters, k=k)
         if not top:
@@ -108,13 +122,16 @@ class Retriever:
         回填。HybridRetriever 的向量路用这个方法 —— RRF 融合只需要 ID,
         回填只在融合后的 top-k 上做一次。
         """
-        # Only hit SQLite when filters actually narrow the pool. The old
-        # unconditional call fetched all ~6.5k indexed ids on EVERY
-        # unfiltered search and then threw the list away — pure waste on
-        # the common path.
-        # 中文:只有过滤条件真正会缩小候选池时才查 SQLite。旧版无条件调用
-        # 会在每次无过滤搜索时都取出全部约 6.5k 个 indexed id 再整体丢弃——
-        # 在最常见的路径上纯属浪费。
+        # Only hit SQLite for the hard filter when filters actually narrow
+        # the pool. The old unconditional call fetched all ~6.5k indexed ids
+        # on EVERY unfiltered search and then threw the list away — pure
+        # waste on the common path. The unfiltered path still consults SQLite,
+        # but only about the ids FAISS actually handed back (see
+        # _search_ids_indexed), never the full indexed list.
+        # 中文:只有过滤条件真正会缩小候选池时才为硬过滤查 SQLite。旧版无条件
+        # 调用会在每次无过滤搜索时都取出全部约 6.5k 个 indexed id 再整体丢弃
+        # —— 在最常见的路径上纯属浪费。无过滤路径同样会查 SQLite,但只查
+        # FAISS 真正返回的那几个 id(见 _search_ids_indexed),绝不查全量列表。
         if hard_filters:
             candidate_ids = self.filter_ids(hard_filters)
             # Empty candidate set after filter -> no results possible
@@ -129,7 +146,93 @@ class Retriever:
         with stage('embedding'):
             query_vec = self._embedder.encode([query])[0]
         with stage('vector_search'):
-            return self._index.search(query_vec, k=k, candidate_course_ids=candidates)
+            if candidates is not None:
+                return self._index.search(
+                    query_vec, k=k, candidate_course_ids=candidates,
+                )
+            return self._search_ids_indexed(query_vec, k=k)
+
+    def _search_ids_indexed(
+        self, query_vec: np.ndarray, *, k: int,
+    ) -> list[tuple[str, float]]:
+        """Unfiltered FAISS search, restricted to status='indexed' (ADR-0013).
+
+        Why this is needed at all: FAISS is only refreshed by the ingest
+        pipeline, so it can still hold the vector of a course that
+        CourseRepository.upsert() put back to 'pending' (re-ingestion) or that
+        later ended up 'failed'. Before this method the filtered path honoured
+        ADR-0013 while the unfiltered path happily returned those stale rows —
+        the two paths could disagree on the same query.
+
+        How it stays cheap: FAISS is asked for a window of candidates, only
+        the statuses of the ids in that window are looked up (one
+        bound-parameter `status = ? AND course_id IN (...)` per chunk of NEW
+        ids, never the ~6.5k indexed list), and the window doubles only when
+        excluded courses actually pushed indexed ones out of the top k — so a
+        clean search is one FAISS pass + one small status query. The result is
+        the true top-k among indexed courses with the same scores and order a
+        filtered search (whose filter every course passes) would produce.
+
+        中文:无过滤的 FAISS 搜索,限定在 status='indexed' 内(ADR-0013)。
+        为什么必须有这一步:FAISS 只由入库流水线刷新,因此它可能仍留着被
+        CourseRepository.upsert() 改回 'pending'(重新入库)、或后来变成
+        'failed' 的那门课的向量。在此之前,过滤路径遵守 ADR-0013 而无过滤
+        路径却照单返回这些过期行 —— 同一个查询两条路径答案可能不一致。
+        为什么它依然便宜:先让 FAISS 给出一个候选窗口,只查这个窗口里 id 的
+        status(每批"新 id"一条参数绑定的 `status = ? AND course_id IN (...)`,
+        绝不取约 6.5k 的 indexed 全量列表),只有当被排除的课程确实把 indexed
+        课程挤出了 top k 时,窗口才翻倍 —— 干净的一次搜索就是一次 FAISS +
+        一次小状态查询。最终结果就是 indexed 课程中的真实 top-k,分数与顺序
+        与"所有课程都能通过的过滤搜索"完全一致。
+        """
+        if k <= 0:
+            return []
+        total = self._index.count
+        if total == 0:
+            return []
+
+        known: dict[str, bool] = {}  # id -> indexed, for ids already checked
+        window = k
+        while True:
+            batch = self._index.search(query_vec, k=window)
+            if not batch:
+                break
+            fresh = [cid for cid, _ in batch if cid not in known]
+            if fresh:
+                indexed = self._indexed_subset(fresh)
+                known.update((cid, cid in indexed) for cid in fresh)
+            kept = [(cid, score) for cid, score in batch if known[cid]]
+            if len(kept) >= k:
+                return kept[:k]
+            # batch shorter than the window => the index is exhausted; there
+            # is nothing left to widen into.
+            # 中文:batch 比窗口短 => 索引已取尽,再放大也没有新结果。
+            if len(batch) < window or window >= total:
+                return kept
+            window = min(total, window * 2)
+
+    def _indexed_subset(self, course_ids: Sequence[str]) -> set[str]:
+        """Status check for just these ids: one bound-parameter query per chunk.
+
+        Reuses the exact same filter contract as the filtered path
+        (rag.filters.filter_course_ids with an empty filter dict → the
+        status='indexed' clause only), so both paths agree by construction.
+        Chunked so a wide candidate window can never exceed SQLite's bound
+        parameter limit.
+
+        中文:只查这些 id 的状态:每块一条参数绑定的查询。复用与过滤路径完全
+        相同的过滤契约(rag.filters.filter_course_ids 传空过滤字典 → 只剩
+        status='indexed' 条件),因此两条路径天然一致。分块以免宽的候选窗口
+        撞上 SQLite 参数数量上限。
+        """
+        ids = list(course_ids)
+        found: set[str] = set()
+        for start in range(0, len(ids), _IN_CLAUSE_CHUNK):
+            chunk = ids[start : start + _IN_CLAUSE_CHUNK]
+            found.update(
+                filter_course_ids(self._conn, {}, candidate_course_ids=chunk)
+            )
+        return found
 
     # === Hard filter ===
     # 中文:=== 硬过滤 ===
