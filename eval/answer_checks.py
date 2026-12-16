@@ -19,7 +19,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
-CHECKER_VERSION = "2.8-prereq-caveat-words"
+CHECKER_VERSION = "2.9-prereq-relation-gaps"
 NUMERIC_FIELDS = ("workload_hours_per_week", "difficulty_score")
 ANSWER_COURSE_CODE = re.compile(r"(?<![A-Za-z0-9])([A-Z]{2,4})[ \t]*(\d{4}[A-Z]?)(?![A-Za-z0-9])", re.I)
 # A second number after a separator shares the first code's department ("CS 5800 和 5200"), unless it reads as a level
@@ -167,13 +167,25 @@ AND_JOIN = re.compile(JOIN_LEAD + r"(?:以及|加上|和|与|及|跟|&|\+|\b(?:a
 PREREQ_RELATION = re.compile(r"任选|任一|任意一门|其中(?:任)?一门|二选一|择一|只需(?:要)?(?:修过?)?(?:一门|其一)|都要|都需要|"
                              r"都得|都必须|均需|均须|全部(?:都)?(?:需要|要|必修|修完)|两门都|缺一不可|"
                              r"\b(?:either|both|any one|any of|each of|all of)\b", re.I)
+# The English "both" of that list needs a word of taking courses (PREREQ_CUE) in its own clause: it also just
+# describes the two courses ("CS 5800 and CS 7800 are both algorithms courses"). 中文：里面那个英文「both」要同一个
+# 分句里有讲修课的词（PREREQ_CUE）才算：它也常常只是在说这两门课本身（"CS 5800 and CS 7800 are both algorithms
+# courses"）。
+RELATION_BOTH = re.compile(r"both", re.I)
 PREREQ_CUE = re.compile(r"先修|先决|前置|前提|修过|修完|学过|需要|要求|条件|基础|即可|就行|就够|"
                         r"\b(?:prereq\w*|requir\w*|need\w*|take|taken|taking|complet\w*|background|before|eligib\w*|"
                         r"enroll\w*)\b", re.I)
 CLAUSE_MARK = re.compile(r"[，,；;：:]")
+# The brackets of a sentence: a caveat written inside them speaks about what the brackets say, not about what
+# stands beside them. 中文：句子的括号：写在括号里的说明只管括号里说的话，不管括号外的说法。
+PAREN_OPEN = re.compile(r"[（(]")
+PAREN_CLOSE = re.compile(r"[）)]")
 # A word that says something is not stated or not known, or asks whether: enough of a caveat in a clause that names the
 # alternatives itself ("没有说明是要修 X 还是 Y", "does not say whether you need X or Y"). 中文：说某事没写明、不知道，或在问
 # 是否的词；分句自己列出了选项时（「没有说明是要修 X 还是 Y」），有它就算说明。
+# In the relation check (checker 2.9) a word of this kind inside brackets counts only for a join or a relation
+# word in the same brackets (_clause_caveat). 中文：关系检查里（检查器 2.9），这类词写在括号中时只算给同一个括号里
+# 的连接词或关系词（_clause_caveat）。
 UNSTATED = re.compile(r"不清楚|不明确|无法确定|无法判断|不确定|未知|是否|" + UNSTATED_ZH + r"|"
                       r"\b(?:unclear|unknown|not (?:specified|indicated|stated|clear|recorded)|"
                       r"doesn't (?:say|specify|indicate|state)|does not (?:say|specify|indicate|state)|"
@@ -696,20 +708,52 @@ def _clause(sentence: str, start: int, end: int) -> tuple[int, int]:
     return begin, stop
 
 
+def _paren_spans(sentence: str) -> list[tuple[int, int]]:
+    """The bracketed spans of a sentence: each 「（」 or 「(」 up to the next 「）」 or 「)」, the two marks' own
+    positions. 中文：句子里括号的范围：每个「（」或「(」到下一个「）」或「)」，取这两个符号自己的位置。"""
+    spans = []
+    for opening in PAREN_OPEN.finditer(sentence):
+        closing = next((mark.start() for mark in PAREN_CLOSE.finditer(sentence, opening.end())), None)
+        if closing is not None:
+            spans.append((opening.start(), closing))
+    return spans
+
+
+def _clause_caveat(sentence: str, parens: list[tuple[int, int]], begin: int, stop: int,
+                   focus: tuple[int, int]) -> bool:
+    """Whether the clause [begin, stop) has an UNSTATED word that speaks for the join or relation word at focus: one
+    outside brackets, or one inside brackets with that word in the same brackets. A caveat written in brackets beside an
+    asserted 「或」 is about what the brackets say, not about the assertion next to them.
+    中文：分句 [begin, stop) 里有没有能替 focus 那个连接词／关系词说话的 UNSTATED 词：括号外的，或者在某个括号里、而那个
+    词也在同一个括号里的。写在括号里的说明只管括号里说的话，替不了括号旁边的断言。"""
+    for word in UNSTATED.finditer(sentence, begin, stop):
+        holders = [(left, right) for left, right in parens if left <= word.start() and word.end() <= right]
+        if not holders or any(left <= focus[0] and focus[1] <= right for left, right in holders):
+            return True
+    return False
+
+
 def _prereq_relations(parts: list[str], context: AnswerContext) -> list[dict] | None:
     """Sentences that say how the codes of a course's flat prerequisite list combine, which the prompt said the record
     does not (CONTENT-01: "先决条件是 CS 5800 或 CS 7800。"): two of its codes joined by an OR word in a clause with no
-    word of the unstated or unknown (UNSTATED: "does not say whether you need X or Y" asks, it does not state); by an AND
-    word in a sentence about taking courses (PREREQ_CUE) without the unknown-relation caveat (PREREQ_LOGIC) anywhere in
-    it, since "lists X and Y as prerequisites but does not say whether both are needed" is a plain list; or a relation
-    word (PREREQ_RELATION) in a clause without an UNSTATED word that names one of the codes, or names no code right after
-    a clause that names two and has no UNSTATED word either ("X、Y，任选一门即可"). None for a context that did not record
-    the flat lists. A signal for a person to read, not proof.
+    word of the unstated or unknown (UNSTATED: "does not say whether you need X or Y" asks, it does not state; such a
+    word inside brackets counts only for a join inside the same brackets, so "CS 5800 或 CS 7800（记录没有说明……）" is
+    still an assertion); by an AND word in a sentence about taking courses (PREREQ_CUE) without the unknown-relation
+    caveat (PREREQ_LOGIC) anywhere in it, since "lists X and Y as prerequisites but does not say whether both are
+    needed" is a plain list; or a relation word (PREREQ_RELATION) in a clause without a counting UNSTATED word that
+    names one of the codes — the English "both" only where that clause is about taking courses (PREREQ_CUE), since
+    "X and Y are both algorithms courses" describes the courses — or names no code while the earlier clauses of the
+    same sentence name two between them, stopping at the first clause with a caveat ("X、Y，如果你想选这门课，两门都要修过"),
+    or names no code and ends with a colon while the rest of the sentence names two ("Either one works: CS 5800,
+    CS 7800"). None for a context that did not record the flat lists. A signal for a person to read, not proof.
     中文：说出某门课平铺先修列表里课号之间怎么组合的句子；提示词说过记录里没有这个关系。三种：两个课号用「或」类词连起来，
-    而这个分句没有「没写明、不知道、是否」这类词（「没有说明要修 X 还是 Y」是在问，不是断言）；用「和」类词连起来，句子在讲
-    修课，整句都没有「关系不明」的说明（「列出 X 和 Y 两门先修课，但没说明是否都要」只是列举）；分句里有关系词、没有那类词，
-    并且点到了其中一门课，或者自己没有课号、而前一个分句点到了两门且也没有那类词（「X、Y，任选一门即可」）。上下文没记录
-    平铺列表时返回 None。只是给人看的信号。"""
+    而这个分句没有「没写明、不知道、是否」这类词（「没有说明要修 X 还是 Y」是在问，不是断言）；这类词写在括号里时，只算给
+    同一个括号里的连接词，所以「CS 5800 或 CS 7800（记录没有说明……）」仍然是断言；用「和」类词连起来，句子在讲修课，整句
+    都没有「关系不明」的说明（「列出 X 和 Y 两门先修课，但没说明是否都要」只是列举）；分句里有关系词、没有能算数的说明词，
+    并且点到了其中一门课——英文的「both」要那个分句在讲修课（PREREQ_CUE）才算，「X 和 Y 都是算法课」只是在说课本身——或者
+    自己没有课号、而同一句里更早的分句加起来点到了两门（遇到有说明的那一分句就停、也不算它，「X、Y，如果你想选这门课，两门
+    都要修过」），或者自己没有课号、分句以冒号结尾、冒号后面点到两门（"Either one works: CS 5800, CS 7800"）。上下文没
+    记录平铺列表时返回 None。只是给人看的信号。"""
     if context.flat_prereqs is None:
         return None
     lists = [(course, {_normal_code(code) for code in codes}) for course, codes in context.flat_prereqs]
@@ -717,26 +761,42 @@ def _prereq_relations(parts: list[str], context: AnswerContext) -> list[dict] | 
     found = []
     for sentence in parts:
         spans = _code_spans(sentence, known)
+        parens = _paren_spans(sentence)
         for course, codes in lists:
             named = [span for span in spans if span[0] in codes]
             kinds = set()
             for (_, start1, end1), (_, start2, end2) in zip(named, named[1:]):
                 between = sentence[end1:start2]
                 begin, stop = _clause(sentence, start1, end2)
-                if OR_JOIN.fullmatch(between) and not UNSTATED.search(sentence, begin, stop):
+                if OR_JOIN.fullmatch(between) and not _clause_caveat(sentence, parens, begin, stop, (end1, start2)):
                     kinds.add("or")
                 elif AND_JOIN.fullmatch(between) and PREREQ_CUE.search(sentence) and not PREREQ_LOGIC.search(sentence):
                     kinds.add("and")
             for relation in PREREQ_RELATION.finditer(sentence):
                 begin, stop = _clause(sentence, relation.start(), relation.end())
-                if UNSTATED.search(sentence, begin, stop):
+                focus = (relation.start(), relation.end())
+                if _clause_caveat(sentence, parens, begin, stop, focus):
                     continue
+                if RELATION_BOTH.fullmatch(relation.group()) and not PREREQ_CUE.search(sentence, begin, stop):
+                    continue  # "both" describing the courses, not what has to be taken. 「both」只是在说这两门课。
                 if any(begin <= start < stop for _, start, _ in named):
                     kinds.add("relation word")
-                elif begin and not any(begin <= start < stop for _, start, _ in spans):
-                    before, _ = _clause(sentence, begin - 1, begin - 1)
-                    if (sum(before <= start < begin for _, start, _ in named) >= 2
-                            and not UNSTATED.search(sentence, before, begin)):
+                elif not any(begin <= start < stop for _, start, _ in spans):
+                    # The clause names no code: two of the list's codes after the colon this clause ends with, or two
+                    # among the earlier clauses of the sentence — the walk back stops at, and does not count, the first
+                    # clause with a caveat. 中文：这个分句没有课号：它结尾的冒号后面点到列表里的两门课，或者同一句里更早的
+                    # 分句加起来点到两门（往回走时遇到有说明的那一分句就停，那一分句也不算）。
+                    if (stop < len(sentence) and sentence[stop] in "：:"
+                            and sum(stop < start for _, start, _ in named) >= 2):
+                        kinds.add("relation word")
+                    codes_before, cursor = 0, begin
+                    while codes_before < 2 and cursor:
+                        before, _ = _clause(sentence, cursor - 1, cursor - 1)
+                        if _clause_caveat(sentence, parens, before, cursor, focus):
+                            break
+                        codes_before += sum(before <= start < cursor for _, start, _ in named)
+                        cursor = before
+                    if codes_before >= 2:
                         kinds.add("relation word")
             if kinds:
                 found.append({"course": course, "codes": sorted({code for code, _, _ in named}),
