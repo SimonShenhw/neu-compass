@@ -100,9 +100,26 @@ from schemas.plan_selection import PLAN_SELECTION_MESSAGES
 # program_required_courses），而不是靠混合检索去猜。ASCII 标志位与
 # query_normalizer 的修复思路一致 —— CJK 字符不算单词字符，因此 '基础' 的
 # 边界匹配才能正常工作。
+#
+# N25: 基础 / 入门 on their own are not that intent ("机器学习需要什么数学基础"
+# asks about background, not about courses). They count only when the same
+# sentence asks about choosing courses: 基础 / 入门 naming a course (基础课,
+# 基础一点的课, 入门级的课), or 选 / 推荐 / 哪些 / 有没有 anywhere in that
+# sentence, before or after. A sentence ends at 。！？!? or a line break.
+# English and the other signals are unchanged.
+# 中文（N25）：单独的「基础」「入门」不算这种意图（「机器学习需要什么数学基础」问的是
+# 背景知识，不是选课）。只有同一句里明确在问选课才算：「基础／入门」直接说的是课
+# （基础课、基础一点的课、入门级的课），或者这句里前后有「选／推荐／哪些／有没有」。
+# 一句话到 。！？!? 或换行为止。英文和其他信号不变。
+_SAME_SENTENCE = r"[^。！？!?\r\n]*"
+_ZH_BASICS = r"(?:基础|入门)"
+_ZH_CHOOSING = r"(?:选|推荐|哪些|有没有)"
 _FOUNDATIONAL_INTENT_RE = re.compile(
-    r"(?:first[- ]?semester|foundational|core course|入门|基础|"
-    r"第一(?:个)?学期|第一年|first[- ]?year|recommended for new|刚入学)",
+    r"(?:first[- ]?semester|foundational|core course|"
+    r"第一(?:个)?学期|第一年|first[- ]?year|recommended for new|刚入学|"
+    rf"{_ZH_BASICS}(?:一点|一些|点|些)?(?:级|类)?的?课|"
+    rf"{_ZH_CHOOSING}{_SAME_SENTENCE}{_ZH_BASICS}|"
+    rf"{_ZH_BASICS}{_SAME_SENTENCE}{_ZH_CHOOSING})",
     re.IGNORECASE,
 )
 
