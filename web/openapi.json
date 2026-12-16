@@ -536,6 +536,7 @@
         "description": "Body for POST /coop. visibility_level is set server-side from content\npresence (interview / technical / salary), so clients don't pick their\nown tier.\nPOST /coop 的请求体。visibility_level 由服务端根据内容是否存在\n（interview / technical / salary）来设定，客户端无法自选分层。",
         "properties": {
           "company": {
+            "maxLength": 200,
             "minLength": 1,
             "title": "Company",
             "type": "string"
@@ -543,6 +544,7 @@
           "coop_term": {
             "anyOf": [
               {
+                "maxLength": 40,
                 "type": "string"
               },
               {
@@ -588,12 +590,15 @@
           },
           "related_courses": {
             "items": {
+              "maxLength": 32,
               "type": "string"
             },
+            "maxItems": 20,
             "title": "Related Courses",
             "type": "array"
           },
           "role": {
+            "maxLength": 200,
             "minLength": 1,
             "title": "Role",
             "type": "string"

@@ -14,9 +14,9 @@ API 模型这一层，这样我们才能掌控对外契约。
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from schemas.coop import Industry
 from schemas.course import Course
@@ -211,12 +211,19 @@ class CoopUploadRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    company: str = Field(min_length=1)
-    role: str = Field(min_length=1)
-    coop_term: str | None = None
+    # Length caps count characters after leading and trailing whitespace is stripped: the validators below strip
+    # company, role and coop_term, and each related course is stripped before its own cap. Only this upload body is
+    # capped; the stored CoopExperience is not.
+    # 中文：长度上限数的是去掉两端空白以后的字符：company、role、coop_term 由下面的校验器去掉两端空白，
+    # related_courses 的每一项先去掉两端空白再查上限。只有这个上传请求体有上限，存储用的 CoopExperience 没有。
+    company: str = Field(min_length=1, max_length=200)
+    role: str = Field(min_length=1, max_length=200)
+    coop_term: str | None = Field(default=None, max_length=40)
     industry: Industry | None = None
     duration_months: int | None = Field(default=None, ge=1, le=8)
-    related_courses: list[str] = Field(default_factory=list)
+    related_courses: list[Annotated[str, StringConstraints(strip_whitespace=True, max_length=32)]] = Field(
+        default_factory=list, max_length=20,
+    )
     interview_summary: str | None = Field(default=None, max_length=10_000)
     technical_questions: str | None = Field(default=None, max_length=10_000)
     salary_range_usd: str | None = Field(default=None, max_length=10_000)
