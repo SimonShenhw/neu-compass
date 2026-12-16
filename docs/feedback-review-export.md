@@ -1,6 +1,6 @@
 # 06B-2 — 离线反馈候选导出与审查入口
 
-2026-10-03 本地实现；变更与测试结果统一记在 [开发修改记录](development-change-log.md)。本工具没有公开读取端点，不操作生产库、不迁移表、不导入评测集，也不发布用户原文。
+2026-10-03 本地实现；变更与测试结果统一记在 [开发修改记录](development-change-log.md)。2026-12-16（N5）加了翻页，见「[翻页](#翻页)」。本工具没有公开读取端点，不操作生产库、不迁移表、不导入评测集，也不发布用户原文。
 
 只读快照、新文件发布、仓库内目录限制和来源分类的代码，2026-10-07 起与 [查询日志导出](query-log-export.md) 共用，在 `scripts/private_export.py`。搬过去时行为没有变，之后按审查补了三处加固，本工具也一样适用：判断「在不在仓库里」时也看文件身份（WSL 上大小写不同的写法是同一个目录）；路径里有 symlink 循环时打印固定的一行，不再打印带路径的 traceback；`--origin eval` 的 SQL 对含 NUL 字符的标记也和逐行分类一致。详见 [修改记录](development-change-log.md) 第 15 节。
 
@@ -39,9 +39,38 @@
 - `--origin unmarked` 是默认：原 `query_log.user_id IS NULL`，仅表示没有 `X-Eval-Run`，**不证明真人或 organic**。`eval` 仅匹配非空 `eval:<run>`；`eval:` 空值和其他 marker 是 `unknown`，只由 `all` 纳入。来源从原查询关联，不取反馈请求 header，也不重新运行 search／chat。
 - 文件保留 `traffic_kind`，评测组仅提供完整 marker 的 SHA-256，不导出 raw user_id／run 名。哈希仍能跨样本关联，不能当匿名化证明。后续分组隔离评测流量，不能靠去掉 header 把合成记录变成真实样本。
 - `--since YYYY-MM-DD` 包含当日 UTC 00:00:00，`--until` 不包含当日 UTC 00:00:00；两者按 **feedback.updated_at** 选择，覆盖评价修正而不是按查询日期筛选。存储时间必须是有效的 SQLite UTC 秒级时间，输出规范化成 `YYYY-MM-DDTHH:MM:SSZ`。
-- `limit` 默认 200、范围 1–1000；按 updated_at、answer_id 稳定排序，多看一行设置 has_more。has_more 不代表已审核后续记录；当前没有游标／自动分页，需缩小时间窗口或显式调整 limit，不能把截断子集当全量覆盖。
+- `limit` 默认 200、范围 1–1000；按 updated_at、answer_id 稳定排序，多看一行设置 has_more。has_more 不代表已审核后续记录；一页放不下的用下面「翻页」一节的游标接着导，不能把截断子集当全量覆盖。
 - LEFT JOIN 检查实际关联；被选中行有孤立回答／查询、非 chat 来源、坏文本 hash、时间次序错误、非白名单上下文字段、重复 JSON key 或坏类型时，**整次失败，不跳过坏行制造“干净样本”**。只验证本次选中行，不保证筛选／limit 之外的全库完整性。
 - 请求上下文仍遵守 06B 的 8192 字符上限；额外导出预算为结果 ID JSON ≤65536 字符／1000 项，整份候选 JSONL ≤32 MiB。超限需缩小选择，不截断文本、ID 或上下文。回答仍 ≤64000 字符、查询 ≤500 字符，不另给合法课程 ID 发明短长度限制。
+
+## 翻页
+
+2026-12-16（N5）加的三个参数：把一个选择分成几页导出，每一条只出现一次、一条都不少。都不给时，选择、计数和文件都跟以前一样。
+
+- 游标：`--after-updated-at` 和 `--after-answer-id`，两个一起给，照抄上一页文件**最后一行**的 `feedback_updated_at`（原样的 `YYYY-MM-DDTHH:MM:SSZ`）和 `answer_id`。这一页从排序（updated_at、answer_id）上那一行之后开始；同一秒的几条按 answer_id 接着排，跨页也不会重复或漏掉。
+- 快照上界：`--updated-before YYYY-MM-DDTHH:MM:SSZ`，只选 updated_at **早于**它的评价（不含这一秒）。一轮翻页每一页都给同一个值，取开始翻页时的 UTC 时间或更早（比如 `date -u +%Y-%m-%dT%H:%M:%SZ`）。
+  - 翻页途中有人改了评价，这一条的 updated_at 变成之后的时间，落到上界之外：已经导过的不会在后面的页里再出现，还没导到的这一轮不导；
+  - 下一轮从上一轮最后一行的游标接着导、换一个更晚的上界，改过的评价和新的评价各导一次；
+  - 不给上界时游标照样能用，只是翻页途中改过的评价会带着新的 updated_at 在后面的页里再出现一次；
+  - 翻页途中被到期清理删掉的评价就不再出现，其余的行不受影响。
+- 其他参数（来源、窗口、limit、原文开关）每一页保持一样，每一页写一个新文件。
+- 报告里的 `candidate_count` 和两个计数照旧只算这一页；`has_more` 是这一页之后（上界以内）还有没有。报告照抄 `updated_before`，**不回显游标**：成功的 stdout 照旧不含源行 ID，游标要从上一页的文件里取。
+- 时间只认文件里的写法：SQLite 的 `YYYY-MM-DD HH:MM:SS`、只有日期、不存在的日期都失败；answer_id 要是 32 位小写十六进制。只给一半游标也失败。失败照旧只打一行，不回显参数值。
+
+```bash
+# 第一页；上界取开始翻页的时刻。
+.venv/bin/python scripts/export_answer_feedback.py \
+  --db-path /tmp/neu-compass-feedback-copy.sqlite3 --limit 200 \
+  --updated-before 2026-12-16T20:00:00Z \
+  --out data/raw/feedback_review/metadata-page-1.jsonl
+
+# 下一页：上界不变，游标照抄上一页最后一行的 feedback_updated_at 和 answer_id。
+.venv/bin/python scripts/export_answer_feedback.py \
+  --db-path /tmp/neu-compass-feedback-copy.sqlite3 --limit 200 \
+  --updated-before 2026-12-16T20:00:00Z \
+  --after-updated-at <最后一行的 feedback_updated_at> --after-answer-id <最后一行的 answer_id> \
+  --out data/raw/feedback_review/metadata-page-2.jsonl
+```
 
 ## 文件契约与写入边界
 
