@@ -1,8 +1,14 @@
-"""Read-only feedback candidates: counts by default, explicit private JSONL only."""
+"""Read-only feedback candidates: counts by default, explicit private JSONL only.
+
+Pages: hold one --updated-before for the whole walk and give each next page the
+feedback_updated_at and answer_id of the previous file's last line as --after-updated-at and
+--after-answer-id. Contract: docs/feedback-review-export.md.
+"""
 
 from collections import Counter
 import json
 from pathlib import Path
+import re
 import sqlite3
 import sys
 
@@ -14,11 +20,12 @@ from schemas.feedback_candidate import (FeedbackCandidate, PrivateCandidateText,
     ReviewRequestContext, context_sha256, text_sha256)
 from scripts.private_export import (ORIGINS, SafeArgumentParser, date_window,  # noqa: E402
     open_read_snapshot, origin_clauses, private_destination, publish_new_file, query_log_compatible,
-    result_course_ids, retrieval_mode, strict_json, traffic_kind, utc_timestamp)
+    result_course_ids, retrieval_mode, sqlite_timestamp, strict_json, traffic_kind, utc_timestamp)
 
 MAX_EXPORT_BYTES = 32 * 1024 * 1024
 PRIVATE_DIRECTORY = ROOT / 'data/raw/feedback_review'
 QUERY_COLUMNS = {'log_id', 'route', 'query', 'user_id', 'matched_via', 'result_course_ids', 'created_at'}
+ANSWER_ID = re.compile('[0-9a-f]{32}')  # FeedbackCandidate.answer_id: uuid4().hex
 
 # Do not select feedback_token_hash, expires_at, OAuth fields or arbitrary columns.
 SELECT_SQL = '''
@@ -77,8 +84,24 @@ def _candidate(row, include_private_text):
                              private_text=private if include_private_text else None)
 
 
+def _cursor(updated_at, answer_id):
+    """The previous file's last line, as written: feedback_updated_at and answer_id, both or neither."""
+    if updated_at is None and answer_id is None:
+        return None
+    if updated_at is None or answer_id is None:
+        raise ValueError('A cursor needs both the update time and the answer ID')
+    if not isinstance(answer_id, str) or not ANSWER_ID.fullmatch(answer_id):
+        raise ValueError('Invalid cursor answer ID')
+    return sqlite_timestamp(updated_at), answer_id
+
+
 def export_feedback(db_path, *, out=None, origin='unmarked', since=None, until=None,
-                    limit=200, include_private_text=False, ack_private_data=False):
+                    limit=200, include_private_text=False, ack_private_data=False,
+                    after_updated_at=None, after_answer_id=None, updated_before=None):
+    """The cursor (after_updated_at, after_answer_id) starts the page after that row in the
+    (updated_at, answer_id) order. updated_before is the walk's snapshot bound: only feedback last
+    updated strictly before it, so a vote changed during the walk moves past the bound instead of
+    reappearing on a later page; the next walk, continuing from this walk's last row, takes it."""
     if type(limit) is not int or not 1 <= limit <= 1000 or origin not in ORIGINS:
         raise ValueError('Invalid selection')
     if type(include_private_text) is not bool or type(ack_private_data) is not bool:
@@ -86,6 +109,8 @@ def export_feedback(db_path, *, out=None, origin='unmarked', since=None, until=N
     if include_private_text != ack_private_data or (include_private_text and out is None):
         raise ValueError('Private text requires output and paired acknowledgement')
     lower, upper = date_window(since, until)
+    after = _cursor(after_updated_at, after_answer_id)
+    bound = sqlite_timestamp(updated_before) if updated_before is not None else None
     destination = private_destination(out, PRIVATE_DIRECTORY) if out is not None else None
     conn = open_read_snapshot(db_path)
     candidates, lines, byte_count, has_more = [], [], 0, False
@@ -100,6 +125,13 @@ def export_feedback(db_path, *, out=None, origin='unmarked', since=None, until=N
         if upper is not None:
             clauses.append('f.updated_at<?')
             parameters.append(upper)
+        if bound is not None:
+            clauses.append('f.updated_at<?')
+            parameters.append(bound)
+        if after is not None:
+            # Strictly after the cursor row in the ORDER BY below, ties on the second included.
+            clauses.append('(f.updated_at>? OR (f.updated_at=? AND f.answer_id>?))')
+            parameters.extend((after[0], after[0], after[1]))
         sql = SELECT_SQL + (' WHERE ' + ' AND '.join(clauses) if clauses else '')
         sql += ' ORDER BY f.updated_at, f.answer_id LIMIT ?'
         cursor = conn.execute(sql, (*parameters, limit + 1))
@@ -118,9 +150,10 @@ def export_feedback(db_path, *, out=None, origin='unmarked', since=None, until=N
         conn.close()
     # Every selected row has been validated before ANY output file is created.
     cleanup_incomplete = publish_new_file(destination, lines, '.feedback-review-') if destination is not None else False
+    # The cursor is not echoed: success stdout carries no source row ID.
     return dict(
         candidate_count=len(candidates), has_more=has_more, origin=origin, since=since, until=until,
-        limit=limit, privacy_mode='private_text' if include_private_text else 'metadata',
+        limit=limit, updated_before=updated_before, privacy_mode='private_text' if include_private_text else 'metadata',
         review_state='pending', ground_truth=False, written=destination is not None,
         temporary_cleanup_incomplete=cleanup_incomplete,
         traffic_counts=dict(Counter(row.traffic_kind for row in candidates)),
@@ -140,6 +173,12 @@ def cli(argv=None):
     parser.add_argument('--since', help='Inclusive feedback.updated_at UTC date, YYYY-MM-DD')
     parser.add_argument('--until', help='Exclusive feedback.updated_at UTC date, YYYY-MM-DD')
     parser.add_argument('--limit', type=int, default=200)
+    parser.add_argument('--after-updated-at',
+                        help='Cursor, with --after-answer-id: feedback_updated_at of the previous file\'s last line')
+    parser.add_argument('--after-answer-id',
+                        help='Cursor, with --after-updated-at: answer_id of the previous file\'s last line')
+    parser.add_argument('--updated-before',
+                        help='Snapshot bound of a walk: exclusive feedback.updated_at UTC time, YYYY-MM-DDTHH:MM:SSZ')
     parser.add_argument('--include-private-text', action='store_true')
     parser.add_argument('--ack-private-data', action='store_true')
     args = parser.parse_args(argv)

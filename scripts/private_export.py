@@ -4,7 +4,9 @@ The database must already exist and is read in one read-only snapshot: no databa
 nothing is migrated or written (SQLite may still add its -wal/-shm files next to a WAL database).
 Callers validate every row they write before any output exists. Output is a new .jsonl file
 published without overwriting; inside the repository only the tool's ignored private directory is
-allowed. The original X-Eval-Run marker is classified, never exported.
+allowed. The original X-Eval-Run marker is classified, never exported. Both tools page with a
+cursor (the sort key of the last row of the previous file) and a snapshot upper bound held for the
+whole walk; paging only adds parameters, the row format and the existing report fields stay.
 """
 
 import argparse
@@ -47,6 +49,17 @@ def utc_timestamp(value):
     if parsed.strftime('%Y-%m-%d %H:%M:%S') != value:
         raise ValueError('Canonical SQLite UTC timestamp required')
     return parsed.strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def sqlite_timestamp(value):
+    """The inverse of utc_timestamp(): a UTC time spelled as the exports write it
+    (YYYY-MM-DDTHH:MM:SSZ), as the SQLite timestamp it is compared with; any other spelling fails."""
+    if not isinstance(value, str):
+        raise ValueError('Invalid timestamp')
+    parsed = datetime.strptime(value, '%Y-%m-%dT%H:%M:%SZ')
+    if parsed.strftime('%Y-%m-%dT%H:%M:%SZ') != value:
+        raise ValueError('Canonical UTC timestamp required')
+    return parsed.strftime('%Y-%m-%d %H:%M:%S')
 
 
 def strict_json(value, budget):

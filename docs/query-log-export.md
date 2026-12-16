@@ -1,6 +1,6 @@
 # OPT-01 — 查询日志的私有导出
 
-2026-10-07 本地实现，10-08 按两路审查修正；变更与测试结果记在 [开发修改记录](development-change-log.md) 第 15 节。本工具不操作生产库、不迁移表、不导入评测集，也不发布用户原文。
+2026-10-07 本地实现，10-08 按两路审查修正；变更与测试结果记在 [开发修改记录](development-change-log.md) 第 15 节。2026-12-16（N5）加了翻页，见「[翻页](#翻页)」。本工具不操作生产库、不迁移表、不导入评测集，也不发布用户原文。
 
 旧版 `scripts/export_query_log.py` 有四个问题：
 
@@ -21,7 +21,7 @@
 | 加 `--out 新文件.jsonl` | 元数据 JSONL：没有查询原文、拒答原因和原始来源标记 |
 | 再加 `--include-private-text --ack-private-data` | 元数据加 `private_text`（查询原文和拒答原因） |
 
-两个原文开关必须一起给，而且必须有 `--out`；只给一个、或者想把原文打到 stdout，都会失败。成功的 stdout 不含查询原文、来源标记、未知的模式字符串或输出路径。失败只打印固定的一行，不回显参数值或异常原文。
+两个原文开关必须一起给，而且必须有 `--out`；只给一个、或者想把原文打到 stdout，都会失败。成功的 stdout 不含查询原文、来源标记、未知的模式字符串或输出路径；翻页用的几个 `log_id`（见「翻页」）是行号，会出现在 stdout 里。失败只打印固定的一行，不回显参数值或异常原文。
 
 下面的路径是示例；本批只在合成的临时库上跑过，没有读真实用户数据：
 
@@ -50,7 +50,7 @@ WSL 重启时会清空 `/tmp`，上面两个 `/tmp` 下的文件只是临时的�
 
 ## 统计
 
-- `selected_row_count` 是本次选择（来源 + 时间窗口）的全部行数，**不受 `--limit` 限制**。
+- `selected_row_count` 是本次选择（来源 + 时间窗口，给了 `--max-log-id` 时再加上这个上界）的全部行数，**不受 `--limit` 和游标限制**：同一轮翻页，每一页报的计数都一样。
 - `traffic_counts`、`route_counts`、`retrieval_mode_counts` 各自加起来都等于 `selected_row_count`，可以互相核对；只列出现过的取值。
 - 统计只读 `log_id`、`created_at`、`route`、`matched_via`、`user_id` 五列，不读查询原文和拒答原因。
 - 行数是请求数，不是人数，空结果也不能说明没有人用。
@@ -62,11 +62,43 @@ WSL 重启时会清空 `/tmp`，上面两个 `/tmp` 下的文件只是临时的�
 - `eval` 也只是自报的：任何客户端都能带 `X-Eval-Run` 头。要确认是自己跑的评测，用 `eval_run_sha256` 对照自己的评测名称。
 - `/search`、`/chat` 只把合格式的 `X-Eval-Run` 原样记成 `eval:<run>`（N22，`api/eval_marker.py`）：1–64 个 ASCII 字符，字母或数字开头，后面只有字母、数字、下划线、加号、连字符，和评测工具检查 label 的规则一样，现有的标记（包括 `opt06-` 开头的）都合。别的值一律记成同一个占位 `eval:invalid`：照样算 `eval`，不存原值，也不存它的哈希；导出里这些行的 `eval_run_sha256` 都是 `eval:invalid` 的哈希，对不上任何评测名称。没带这个头或者头是空的，照旧是 NULL。校验写在路由里，没有用 `Header(pattern=…)`，所以 OpenAPI 不变，坏标记也不会变成 422。
 - `--since YYYY-MM-DD` 含当天 UTC 00:00:00，`--until` 不含，都按 `query_log.created_at`；`--since` 不早于 `--until` 时直接失败。存储时间必须是 SQLite 的 UTC 秒级格式，输出成 `YYYY-MM-DDTHH:MM:SSZ`。
-- 文件按 `log_id` 升序，最多 `--limit` 行（默认 200，范围 1–1000）；选择里还有更多时 `has_more=true`。没有游标，只能缩小时间窗口，而窗口按整天算：同一天、同一来源超过 1000 行时，后面的行导不出来。
+- 文件按 `log_id` 升序，最多 `--limit` 行（默认 200，范围 1–1000）；选择里（给了游标时，游标之后）还有更多时 `has_more=true`。一页放不下的选择用游标翻页，见下一节「翻页」。
 - 被选中的行字段不对时，**整次失败，不跳过坏行**：
   - 统计阶段检查时间格式、route、来源标记和检索模式的类型；
   - 导出阶段另外检查查询原文（1–500 字）、结果 ID（JSON 数组，≤1000 个非空字符串，≤65536 字符）、k（空值或 1–50）、耗时（空值或有限的非负数）和拒答原因（空值或 1–1000 字）。
-- 只验证本次选中的行：窗口外、来源不符，或排在 `limit` 之后的行不读这些字段，不保证全库完整。
+- 只验证本次选中的行：窗口外、来源不符、在快照上界之上的行两个阶段都不读；游标之前、排在 `limit` 之后的行只在统计阶段读分类字段，不读导出阶段的那些字段。不保证全库完整。
+
+## 翻页
+
+2026-12-16（N5）加的两个参数：把一个选择分成几页导出，每一行只出现一次、一行都不少。两个都不给时，统计、文件和执行的 SQL 都跟以前一样。
+
+- `--max-log-id`：快照上界。选择（连同统计）只到这个 `log_id` 为止。`log_id` 是 AUTOINCREMENT，只增、不复用，翻页途中新记的行都在上界之上：不会挤进这一轮，也不会改变页怎么分。
+- `--after-log-id`：游标。文件只写 `log_id` 大于它的行；统计不受它影响。
+- 报告多三个键：
+  - `after_log_id`：照抄给的游标，没给是 null；
+  - `max_log_id`：这次用的上界。给了就是它；没给就是选中行里最大的 `log_id`，没有选中的行时是 null；
+  - `next_after_log_id`：`has_more=true` 时是这个文件最后一行的 `log_id`，否则是 null。
+- 一轮翻页：
+  1. 第一页不给这两个参数，记下报告里的 `max_log_id`；
+  2. 之后每一页都带上这个 `max_log_id`，游标用上一页报告的 `next_after_log_id`；
+  3. `has_more=false` 的那一页是最后一页。
+  - 来源、窗口、`--limit` 和原文开关每一页都保持一样，每一页写一个新文件。
+- 每一页报的计数都是整轮的计数，各页的 `exported_row_count` 加起来等于 `selected_row_count`，可以拿来核对没有重复、没有遗漏。坏行照旧整次失败：统计每一页都会读整个选择的分类字段。
+- 之后要接着导新记的行：游标用上一轮最后一行的 `log_id`，上界不给（或者给新的）。来源和窗口不变的话，上一轮导过的不会再导，之后新记、又落在这个选择里的行一行不漏。
+- 这几个 `log_id` 是行号，不是原文，但能跟私有文件里的行对上，和元数据文件一样按受控追溯的规矩管。
+
+```bash
+# 第一页：记下报告里的 max_log_id 和 next_after_log_id。
+.venv/bin/python scripts/export_query_log.py \
+  --db-path /tmp/neu-compass-copy.sqlite3 --origin all --limit 1000 \
+  --out data/raw/query_log_review/metadata-page-1.jsonl
+
+# 第二页起：上界用第一页的 max_log_id，游标用上一页的 next_after_log_id（数字只是示例）。
+.venv/bin/python scripts/export_query_log.py \
+  --db-path /tmp/neu-compass-copy.sqlite3 --origin all --limit 1000 \
+  --max-log-id 5234 --after-log-id 1043 \
+  --out data/raw/query_log_review/metadata-page-2.jsonl
+```
 
 ## 文件契约
 
