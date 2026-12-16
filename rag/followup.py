@@ -57,8 +57,13 @@ _CODE_RE = re.compile(r"[A-Za-z]{2,4}\s?\d{3,4}", re.ASCII)
 # 复合词和习语里的频率,比 这门课 这类名词短语要低,但周围"无课程代码"
 # 的要求让误判的代价很低(最坏情况:上下文课程连同一个本可回答的查询
 # 一起被喂给了 LLM)。
+# The one compound carved out is 其它 ("other"): "有没有其它类似的课" asks
+# for OTHER courses, so that 它 never points back. A 它 elsewhere in the
+# same query still counts ("它和其它课比哪个难").
+# 中文:唯一单独排除的复合词是 其它:"有没有其它类似的课" 问的是别的课,
+# 这个 它 不指上一门课。同一句里别处的 它 仍算指代("它和其它课比哪个难")。
 _REFERENT_RE = re.compile(
-    r"(?:这门课|那门课|这课|该课|这门|此课|这[个两三]课|它|"
+    r"(?:这门课|那门课|这课|该课|这门|此课|这[个两三]课|(?<!其)它|"
     r"上面(?:这|那|的)|刚才(?:这|那|的)|前面(?:这|那|的)|"
     r"\bthis (?:course|class|one)\b|\bthat (?:course|class|one)\b|"
     r"\bthe (?:course|class)\b|\bit\b|\bthem\b|\bthese\b|\bboth\b)",
