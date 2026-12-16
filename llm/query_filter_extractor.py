@@ -74,15 +74,19 @@ KNOWN_PROGRAM_PREFIXES: frozenset[str] = frozenset({
 
 # Prefixes that double as ordinary English words. Case-insensitive matching
 # turned "any info on machine learning courses" into program_prefix='INFO'
-# (→ hard filter primary_code LIKE 'INFO %', silently hiding everything
-# else). For these we only accept the ALL-CAPS spelling — a user naming the
-# Information Systems program writes "INFO", prose writes "info".
+# and "any good math courses?" into program_prefix='MATH' (→ hard filter
+# primary_code LIKE 'INFO %' / 'MATH %', silently hiding everything else).
+# For these we only accept the ALL-CAPS spelling — a user naming the
+# Information Systems / Mathematics / Statistics program writes "INFO",
+# "MATH", "STAT"; prose writes "info", "math", "stat".
 # 中文:同时也是普通英文单词的前缀。大小写不敏感的匹配曾把 "any info on
-# machine learning courses" 误判成 program_prefix='INFO'(→ 硬过滤
-# primary_code LIKE 'INFO %',悄悄隐藏了其余所有课程)。对这些前缀,我们
-# 只接受全大写拼写 —— 说 Information Systems 专业的用户会写 "INFO",
-# 普通行文则写 "info"。
-AMBIGUOUS_PREFIXES: frozenset[str] = frozenset({"INFO", "IE"})
+# machine learning courses" 误判成 program_prefix='INFO'、把 "any good math
+# courses?" 误判成 program_prefix='MATH'(→ 硬过滤 primary_code LIKE
+# 'INFO %' / 'MATH %',悄悄隐藏了其余所有课程)。对这些前缀,我们
+# 只接受全大写拼写 —— 说 Information Systems / Mathematics /
+# Statistics 专业的用户会写 "INFO"、"MATH"、"STAT",普通行文则写
+# "info"、"math"、"stat"。
+AMBIGUOUS_PREFIXES: frozenset[str] = frozenset({"INFO", "IE", "MATH", "STAT"})
 
 # `re.ASCII` so CJK chars don't act as word chars (same fix we made in
 # query_normalizer for the '那aai' case). The {2,5} bound covers the
