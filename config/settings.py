@@ -34,6 +34,10 @@ class Settings(BaseSettings):
     # === LLM ===
     # 中文:大语言模型(LLM)相关配置。
     gemini_api_key: str = Field(repr=False)
+    # The model the Gemini calls use when the caller names none; GEMINI_MODEL overrides it. Its default is the code's
+    # DEFAULT_MODEL in llm/gemini_client.py. 中文：调用方没指明模型时，Gemini 调用用的模型；可用 GEMINI_MODEL 覆盖。
+    # 默认值就是 llm/gemini_client.py 里的 DEFAULT_MODEL。
+    gemini_model: str = "gemini-2.5-flash"
 
     # === Reddit (scraper-only; NEVER runs in the prod containers) ===
     # 中文:Reddit 配置(仅供爬虫脚本使用,绝不在生产容器中运行)。
