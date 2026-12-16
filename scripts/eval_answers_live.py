@@ -1,6 +1,7 @@
 """Ask the real model the way /chat does and check the answers (eval/answer_checks.py).
 
-Evidence comes only from the live API's GET /course/{id} (read-only, and tagged with X-Eval-Run so
+Evidence comes only from the live API's GET /course/{id}, plus GET /program/{program_id} when a run asks
+the selected-plan questions and must confirm the plan each one names (read-only, and tagged with X-Eval-Run so
 it is never mistaken for a student). Prompts come from the local llm/prompts/chat_v4.py, built like
 api/routes/chat.py builds them. Answers come from llm.gemini_client.generate_text_stream with the
 defaults /chat uses. Writes results.json, one Markdown file per answer, and summary.md to --out.
@@ -10,6 +11,14 @@ Run from the repo root in the project venv (config.settings reads GEMINI_API_KEY
     python scripts/eval_answers_live.py --api-base http://<api-host>:8000 --out /tmp/answer-eval
     python scripts/eval_answers_live.py --api-base http://<api-host>:8000 --out /tmp/x --dry-run
     python scripts/eval_answers_live.py --rescore /tmp/answer-eval/results.json --out /tmp/answer-recheck
+    python scripts/eval_answers_live.py --api-base http://<api-host>:8000 --out /tmp/plan-eval --plan-questions
+
+The selected-plan questions (PLAN_QUESTIONS) are a group of their own: a default run never asks them and reads
+no plan, --plan-questions asks them and reads each named program once (GET /program/{program_id}) to confirm
+the exact reviewed plan the question names, the way /chat does before it answers.
+中文：带所选方案的问法（PLAN_QUESTIONS）自成一组：默认运行从不问它们、也不读任何方案；给了 --plan-questions 才会问，
+并按 /chat 作答前的同样做法，把每个问题指名的项目各读一次（GET /program/{program_id}），核对问题指名的那份已核对方案。
+
 Exit code: 0 every planned answer was checked and none failed a hard check (or a dry run), 1 some
 answer failed a hard check, 2 setup, argument or input error (an unreachable API or a non-200 GET,
 a missing or malformed --questions or --rescore file, a payload that does not fit, an --out folder
@@ -21,7 +30,9 @@ model call. --rescore keeps the original run's errors and requires a new --out d
 GET /course/{id}（只读，并带 X-Eval-Run 标记，不会被当成学生查询）；提示词用本地的
 llm/prompts/chat_v4.py，构造方式与 api/routes/chat.py 相同；回答来自
 llm.gemini_client.generate_text_stream，参数与 /chat 一样。结果写到 --out：results.json、每个
-回答一个 Markdown 文件、summary.md。不会打印 API key。退出码：0 计划的每个回答都检查过且没有硬失败
+回答一个 Markdown 文件、summary.md。不会打印 API key。带所选方案的问法（PLAN_QUESTIONS）自成一组，只有
+--plan-questions 才会问，那时才按 /chat 作答前的同样做法读 GET /program/{program_id}，核对问题指名的那份已核对方案。
+退出码：0 计划的每个回答都检查过且没有硬失败
 （或空跑），1 有回答没过硬检查，2 准备阶段、参数或输入出错（API 连不上或 GET 不是 200、--questions
 或 --rescore 文件缺失或格式不对、数据对不上、--out 目录建不了或写不进），3 不完整（有模型调用失败、
 调用上限提前停止，或没有任何回答可检查）。第一次调用模型之前会先构造并保存好全部提示词和上下文。
@@ -62,6 +73,31 @@ DEFAULT_QUESTIONS = [
 ]
 
 
+# The questions that ask about a selected program plan: a group of their own, asked only with --plan-questions.
+# Each names one reviewed plan exactly as data/program_plan_seed stores it: same plan_id and scope, and
+# plan_content_sha256 = db.program_plan_repository.content_hash(ProgramPlan.model_validate(<that plan>)).
+# 中文：带所选培养方案的问题：它们自成一组，只有 --plan-questions 才会问。每个问题都指名 data/program_plan_seed
+# 里一份已核对（source_checked）方案的原样：plan_id 与范围相同，plan_content_sha256 就是那份方案算出的 content_hash。
+PLAN_QUESTIONS = [
+    {"qid": "P1", "lang": "zh", "query": "按我选的培养方案，CS 5800 算在哪一组要求里？",
+     "course_ids": ["neu-cs-5800"], "route": "alias", "notices": [],
+     "plan": {"program_id": "cs-ms", "plan_id": "cs-ms-boston-2026-2027-standard", "campus": "boston",
+              "catalog_year": "2026-2027", "pathway": "standard", "concentration": None,
+              "plan_content_sha256": "dc499847e1b5d6aff24c9500d0448480824284fec680a53256d6da1d9740c167"}},
+    {"qid": "P2", "lang": "en", "query": "In the plan I selected, which requirement group do CS 5800 and CS 6140 "
+                                         "belong to? Are they alternatives to each other?",
+     "course_ids": ["neu-cs-5800", "neu-cs-6140"], "route": "alias", "notices": [],
+     "plan": {"program_id": "ds-ms", "plan_id": "ds-ms-boston-2026-2027-standard", "campus": "boston",
+              "catalog_year": "2026-2027", "pathway": "standard", "concentration": None,
+              "plan_content_sha256": "7bd103fa8c1922254d60c0a7bea352787908d856fd42fdb516294d8bd3ff83e4"}},
+    {"qid": "P3", "lang": "zh", "query": "按我选的 Align 方案，CS 5002 和 CS 5800 各自算在哪一部分要求里？",
+     "course_ids": ["neu-cs-5002", "neu-cs-5800"], "route": "alias", "notices": [],
+     "plan": {"program_id": "cs-ms", "plan_id": "cs-ms-boston-2026-2027-align", "campus": "boston",
+              "catalog_year": "2026-2027", "pathway": "align", "concentration": None,
+              "plan_content_sha256": "357b4e58ed370f5100cf7e0ba0554d1da145c260b64ae9ff6189c00ba119b184"}},
+]
+
+
 def fetch_courses(client, course_ids: Iterable[str]) -> dict[str, dict]:
     """GET /course/{id} for each id; the client carries base_url and the X-Eval-Run header."""
     payloads = {}
@@ -71,6 +107,74 @@ def fetch_courses(client, course_ids: Iterable[str]) -> dict[str, dict]:
             raise RuntimeError(f"GET /course/{course_id} returned {response.status_code}")
         payloads[course_id] = response.json()
     return payloads
+
+
+PLAN_SCOPE_KEYS = ("program_id", "campus", "catalog_year", "pathway", "concentration")
+
+
+def resolve_plan(program: dict, selection: dict, qid: str) -> tuple:
+    """Confirm a question's plan selection the way db.program_plan_repository.resolve_selection() does, from
+    what GET /program/{program_id} returned: exactly one plan with that plan_id, its scope, its content version
+    (also the page's own `plan_revisions` entry when it has one) and a source_checked review. Anything else is a
+    setup error: /chat answers 409 for such a selection and does not answer, so the eval never answers without
+    the plan or with another version of it.
+    中文：按 db.program_plan_repository.resolve_selection() 的标准，用 GET /program/{program_id} 返回的内容核对
+    问题指名的方案：只有一个同 plan_id 的方案、范围一致、内容版本一致（页面自己给出的 plan_revisions 有条目时也要一致）、
+    已完成来源对照。任何一条不满足都是准备阶段的错误：/chat 对这种选择回 409 并且不作答，所以评测也绝不没有方案就回答，
+    或者换一份别的版本来回答。"""
+    from db.program_plan_repository import content_hash  # noqa: PLC0415
+    from schemas.plan_selection import PlanSelection  # noqa: PLC0415
+    from schemas.program_plan import ProgramPlan  # noqa: PLC0415
+
+    chosen = PlanSelection.model_validate(selection)
+    plans = program.get("plans")
+    if not isinstance(plans, list):
+        raise ValueError(f"{qid}: GET /program/{chosen.program_id} returned no plans")
+    matches = [item for item in plans if isinstance(item, dict) and item.get("plan_id") == chosen.plan_id]
+    if len(matches) != 1:
+        raise ValueError(f"{qid}: {chosen.program_id} has {len(matches)} plans with plan_id "
+                         f"{chosen.plan_id}; the exact plan is not there")
+    try:
+        plan = ProgramPlan.model_validate(matches[0])
+    except ValueError as exc:
+        raise ValueError(f"{qid}: plan {chosen.plan_id} is not a readable program plan: {exc}") from exc
+    if plan.scope_key() != chosen.scope_key():
+        raise ValueError(f"{qid}: plan {chosen.plan_id} has another scope than the question asked "
+                         f"({', '.join(PLAN_SCOPE_KEYS)})")
+    revisions = program.get("plan_revisions") or {}
+    digest = content_hash(plan)
+    if digest != chosen.plan_content_sha256 or revisions.get(chosen.plan_id) not in (None, digest):
+        raise ValueError(f"{qid}: plan {chosen.plan_id} is not the content version the question named")
+    if plan.review_status != "source_checked":
+        raise ValueError(f"{qid}: plan {chosen.plan_id} is {plan.review_status}, not source_checked")
+    full_name = program.get("full_name")
+    if not isinstance(full_name, str) or not full_name.strip():
+        raise ValueError(f"{qid}: GET /program/{chosen.program_id} returned no full_name")
+    return plan, full_name
+
+
+def fetch_plans(client, questions: list[dict]) -> dict[str, tuple]:
+    """GET /program/{program_id} once per program the plan questions name (read-only, same X-Eval-Run tag), and
+    resolve every question's selection against it. A program or a plan that cannot be confirmed is a setup error,
+    found before any model call. 中文：为带方案的问题按项目各发一次 GET /program/{program_id}（只读，带同一个
+    X-Eval-Run 标记），再用它核对每个问题指名的方案。项目或方案核对不过，就是准备阶段的错误，在任何模型调用之前发现。"""
+    programs: dict[str, dict] = {}
+    resolved: dict[str, tuple] = {}
+    for question in questions:
+        selection = question.get("plan")
+        if selection is None:
+            raise ValueError(f"question {question['qid']}: a plan question needs a plan")
+        program_id = selection["program_id"]
+        if program_id not in programs:
+            response = client.get(f"/program/{program_id}")
+            if response.status_code != 200:
+                raise RuntimeError(f"GET /program/{program_id} returned {response.status_code}")
+            programs[program_id] = response.json()
+        # Each question's own selection is confirmed, also when an earlier question named the same plan_id: one
+        # that names another version or scope of it is refused, never answered with the earlier question's plan.
+        # 中文：每个问题自己的选择都要核对，前面的问题点过同一个 plan_id 也一样：点了别的版本或范围的就拒绝，不拿前面那份来答。
+        resolved[selection["plan_id"]] = resolve_plan(programs[program_id], selection, question["qid"])
+    return resolved
 
 
 def course_parts(payload: dict):
@@ -249,7 +353,53 @@ def conflict_values(records: list[dict]) -> tuple:
     return tuple(conflicts)
 
 
-def context_from_records(block: str, evidence: list[dict], *, lang: str, notices=()):
+PLAN_BLOCK_HEADER = "# Selected program plan (JSON DATA)\n"
+
+
+def _rule_codes(node, found: set[str]) -> set[str]:
+    """Course codes a projected rule tree names: a course node's `course`, a select node's `course_codes`,
+    `excluded_course_codes` and its areas' `course_codes` (llm/prompts/chat_v4.format_plan_block). Subjects
+    and code ranges are not codes, so they are not collected.
+    中文：投影后的规则树点名的课号：course 节点的 course、select 节点的 course_codes、excluded_course_codes
+    和各 areas 的 course_codes（见 llm/prompts/chat_v4.format_plan_block）。专业前缀和课号区间不是课号，不收。"""
+    if isinstance(node, dict):
+        code = node.get("course")
+        if isinstance(code, str) and code.strip():
+            found.add(code)
+        select = node.get("select")
+        if isinstance(select, dict):
+            for name in ("course_codes", "excluded_course_codes"):
+                found.update(item for item in (select.get(name) or []) if isinstance(item, str) and item.strip())
+            for area in select.get("areas") or []:
+                if isinstance(area, dict):
+                    found.update(item for item in (area.get("course_codes") or [])
+                                 if isinstance(item, str) and item.strip())
+        for name, value in node.items():
+            if name != "select":
+                _rule_codes(value, found)
+    elif isinstance(node, list):
+        for item in node:
+            _rule_codes(item, found)
+    return found
+
+
+def plan_codes_from_prompt(prompt: str) -> tuple[str, ...] | None:
+    """The course codes the prompt's own plan block names in its rules: None when it carries no plan ("null"),
+    () when the plan shows no rules (rules_not_shown). Read from the block the prompt actually carries, so the
+    context says what the prompt supplied. 中文：提示词自己的方案块在规则里点名的课号：没有方案（null）时是
+    None，方案没有显示规则（rules_not_shown）时是 ()。从提示词真正带的那个块读，上下文说的就是提示词给过的。"""
+    if PLAN_BLOCK_HEADER not in prompt:
+        return None
+    block = prompt.split(PLAN_BLOCK_HEADER, 1)[1].split("\n\n# Conversation history", 1)[0].strip()
+    if not block or block == "null":
+        return None
+    data = json.loads(block)
+    if not isinstance(data, dict) or "rules" not in data:
+        return ()
+    return tuple(sorted(_rule_codes(data["rules"], set())))
+
+
+def context_from_records(block: str, evidence: list[dict], *, lang: str, notices=(), plan_codes: tuple | None = None):
     """Shared fixed-evidence/actual-route context projection; no API/model work.
     中文：固定证据与实际路由共用上下文投影，不请求 API 或模型。"""
     from eval.answer_checks import AnswerContext  # noqa: PLC0415
@@ -276,7 +426,7 @@ def context_from_records(block: str, evidence: list[dict], *, lang: str, notices
         unstated_values=tuple(sorted({value for _, _, value in unstated})),
         course_codes=tuple(record["primary_code"] for record in records), unstated=unstated,
         conflicts=conflict_values(records), prompt_keys=frozenset(_keys(records, set())),
-        flat_prereqs=tuple((code, codes) for code, codes in flat if codes),
+        flat_prereqs=tuple((code, codes) for code, codes in flat if codes), plan_codes=plan_codes,
     )
 
 
@@ -311,24 +461,63 @@ def code_identity() -> dict:
         name: hashlib.sha256((PROJECT_ROOT / name).read_bytes()).hexdigest() for name in files}}
 
 
-def build_case(question: dict, payloads: dict[str, dict]):
-    """(prompt, AnswerContext) for one question, mirroring api/routes/chat.py without a selected plan: questions
-    carry no plan, so the plan block is null and the checks know nothing about plan-only course codes.
-    中文：按 api/routes/chat.py 的方式组装，但没有所选方案：问题里不带方案，方案块是 null，检查也不认识方案里才有的课号。"""
+def course_requisites(payload: dict, course, selected_year: str | None):
+    """The year rules of one course, from the detail payload's `course_requisites` listing, the way
+    rag.answer_evidence.build_answer_evidence() builds them (including a listing whose schema is not available).
+    中文：一门课的年度规则，取自详情数据里的 course_requisites 列表，构造方式和 rag.answer_evidence
+    .build_answer_evidence() 相同（包括列表本身没有可用结构的那种情况）。"""
+    from rag.answer_evidence import requisite_evidence  # noqa: PLC0415
+    from schemas.answer_evidence import RequisiteEvidence  # noqa: PLC0415
+    from schemas.course_requisite_document import CourseRequisiteListing  # noqa: PLC0415
+
+    listing = payload.get("course_requisites")
+    if listing is None:  # An API that does not send the listing at all. 中文：接口根本没有这一项。
+        return RequisiteEvidence(storage="schema_missing", selected_year=selected_year)
+    listing = CourseRequisiteListing.model_validate(listing)
+    # As read_batch() tells them apart: no table is schema_missing, a table that cannot be read (the listing's
+    # warning) is schema_unusable. 中文：和 read_batch() 一样区分：没有表是 schema_missing，表读不了（列表的警告）是 schema_unusable。
+    if not listing.schema_available:
+        return RequisiteEvidence(storage="schema_missing", selected_year=selected_year)
+    if "structured_requisite_schema_unusable" in listing.warnings:
+        return RequisiteEvidence(storage="schema_unusable", selected_year=selected_year)
+    return requisite_evidence(course, listing.documents, listing.unusable_records, selected_year=selected_year)
+
+
+def build_case(question: dict, payloads: dict[str, dict], *, plans: dict[str, tuple] | None = None):
+    """(prompt, AnswerContext) for one question, mirroring api/routes/chat.py. Without a plan the plan block is
+    null, as it always was; with one the prompt carries the plan the way /chat does: the plan block with the
+    program's name and the courses' placements, and the requisites of the plan's catalog year. `plans` maps a
+    plan_id to the (validated ProgramPlan, full_name) the live API confirmed.
+    中文：按 api/routes/chat.py 的方式组装一个问题的（提示词，上下文）。不带方案时方案块仍是 null；带方案时提示词
+    和 /chat 一样带上方案：方案块里有项目全名和这些课的位置，年度规则按所选方案的目录年度取。plans 把 plan_id
+    映射到线上 API 已核对过的（ProgramPlan 对象，项目全名）。"""
     from llm.prompts.chat_v4 import build_prompt, format_courses_block  # noqa: PLC0415
-    from rag.answer_evidence import course_answer_evidence  # noqa: PLC0415
+    from rag.answer_evidence import build_plan_context, course_answer_evidence  # noqa: PLC0415
     from rag.retriever import SearchHit  # noqa: PLC0415
 
+    selection = question.get("plan")
+    if selection is not None and not plans:
+        raise ValueError(f"question {question['qid']}: a plan question needs its plan resolved first")
+    plan, program_name = plans[selection["plan_id"]] if selection is not None else (None, None)
     parts = {course_id: course_parts(payloads[course_id]) for course_id in question["course_ids"]}
     hits = [SearchHit(course=course, score=1.0) for course, _, _ in parts.values()]
-    evidence = {course.course_id: course_answer_evidence(course, catalog, program_seed=question["route"] == "program",
-                                                         requisites=requisites)
-                for course, catalog, requisites in parts.values()}
-    prompt = build_prompt(question["query"], hits, history=None, evidence=evidence,
-                          retrieval_mode=question["route"], notices=question["notices"])
+    evidence = {course.course_id: course_answer_evidence(
+        course, catalog, program_seed=question["route"] == "program",
+        requisites=(requisites if plan is None
+                    else course_requisites(payloads[course.course_id], course, plan.catalog_year)))
+        for course, catalog, requisites in parts.values()}
+    if plan is None:
+        prompt = build_prompt(question["query"], hits, history=None, evidence=evidence,
+                              retrieval_mode=question["route"], notices=question["notices"])
+    else:
+        prompt = build_prompt(question["query"], hits, history=None, evidence=evidence,
+                              retrieval_mode=question["route"], notices=question["notices"], plan=plan,
+                              plan_context=build_plan_context(plan, [hit.course for hit in hits]),
+                              program_name=program_name)
     block = format_courses_block(hits, evidence)
     context = context_from_records(block, [item.model_dump(mode="json") for item in evidence.values()],
-                                   lang=question["lang"], notices=question["notices"])
+                                   lang=question["lang"], notices=question["notices"],
+                                   plan_codes=plan_codes_from_prompt(prompt))
     return prompt, context
 
 
@@ -352,6 +541,8 @@ def context_from_json(data: dict):
                                   for item in values[name]))
     if values.get("flat_prereqs") is not None:
         values["flat_prereqs"] = tuple((code, tuple(codes)) for code, codes in values["flat_prereqs"])
+    if values.get("plan_codes") is not None:
+        values["plan_codes"] = tuple(values["plan_codes"])  # Absent or null: no plan, as a context before it.
     return AnswerContext(**values)
 
 
@@ -442,6 +633,8 @@ def _context_ok(context: object) -> bool:
             and (context.get("flat_prereqs") is None or isinstance(context["flat_prereqs"], list) and all(
                 isinstance(item, list) and len(item) == 2 and isinstance(item[0], str) and isinstance(item[1], list)
                 and all(isinstance(code, str) for code in item[1]) for item in context["flat_prereqs"]))
+            and (context.get("plan_codes") is None or isinstance(context["plan_codes"], list)
+                 and all(isinstance(code, str) and bool(code.strip()) for code in context["plan_codes"]))
             and all(_is(context[flag], bool) for flag in CONTEXT_FLAGS if flag in context))
 
 
@@ -491,10 +684,15 @@ QUESTION_KEYS = ("qid", "lang", "query", "course_ids", "route", "notices")
 QID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
-def validate_questions(questions: object) -> list[dict]:
+def validate_questions(questions: object, *, plan_questions: bool = False) -> list[dict]:
     """A --questions file must be a non-empty list of questions shaped like DEFAULT_QUESTIONS; a bad
-    one is a setup error, found before any request. 中文：--questions 文件必须是非空列表，每个问题
-    的形状和 DEFAULT_QUESTIONS 一样；不合格是准备阶段的错误，在发任何请求之前就发现。"""
+    one is a setup error, found before any request. A question may carry one extra key, `plan`, and the
+    two groups never mix: `plan_questions` (--plan-questions) means every question carries a PlanSelection,
+    without it no question may carry one. 中文：--questions 文件必须是非空列表，每个问题的形状和
+    DEFAULT_QUESTIONS 一样；不合格是准备阶段的错误，在发任何请求之前就发现。问题可以多带一个 plan 键，
+    两组绝不混在一起：给了 --plan-questions 就每个问题都要带一个 PlanSelection，没给就任何问题都不许带。"""
+    from schemas.plan_selection import PlanSelection  # noqa: PLC0415
+
     if not isinstance(questions, list) or not questions:
         raise ValueError("the questions file must hold a non-empty JSON list")
     seen: set[str] = set()
@@ -515,14 +713,31 @@ def validate_questions(questions: object) -> list[dict]:
             raise ValueError(f"question {index}: course_ids must be a non-empty list of course IDs")
         if not isinstance(question["notices"], list):
             raise ValueError(f"question {index}: notices must be a list")
+        selection = question.get("plan")
+        if selection is None:
+            if plan_questions:
+                raise ValueError(f"question {index}: --plan-questions asks plan questions, so each question "
+                                 "needs a plan (the built-in group is PLAN_QUESTIONS)")
+            continue
+        if not plan_questions:
+            raise ValueError(f"question {index}: a question with a plan is a plan question; ask it with "
+                             "--plan-questions")
+        try:
+            PlanSelection.model_validate(selection)
+        except ValueError as exc:
+            raise ValueError(f"question {index}: plan must be a PlanSelection (program_id, plan_id, campus, "
+                             f"catalog_year, pathway, concentration, plan_content_sha256): {exc}") from exc
     return questions
 
 
-def prepare(questions: list[dict], payloads: dict[str, dict]) -> list[tuple[dict, str, object]]:
+def prepare(questions: list[dict], payloads: dict[str, dict], *,
+            plans: dict[str, tuple] | None = None) -> list[tuple[dict, str, object]]:
     """(question, prompt, context) for every question, built before the first model call, so a bad
-    question or payload stops the run before it costs anything. 中文：在第一次调用模型之前先为每个
-    问题构造（问题，提示词，上下文），坏的问题或数据在花钱之前就让运行停下。"""
-    return [(question, *build_case(question, payloads)) for question in questions]
+    question or payload stops the run before it costs anything. `plans` is the confirmed plan_id ->
+    (ProgramPlan, full_name) map a plan run resolved from the live API.
+    中文：在第一次调用模型之前先为每个问题构造（问题，提示词，上下文），坏的问题或数据在花钱之前就让运行停下。
+    plans 是带方案的运行从线上 API 核对好的 plan_id ->（ProgramPlan，项目全名）映射。"""
+    return [(question, *build_case(question, payloads, plans=plans)) for question in questions]
 
 
 def save_prompts(out: Path, cases: list[tuple[dict, str, object]]) -> None:
@@ -543,12 +758,13 @@ def redact(message: str, secret: str | None) -> str:
 
 
 def run(questions: list[dict], payloads: dict[str, dict], *, out: Path, runs: int, max_calls: int,
-        stream_fn: Callable[[str], Iterable[str]] | None, secret: str | None = None) -> dict:
+        stream_fn: Callable[[str], Iterable[str]] | None, secret: str | None = None,
+        plans: dict[str, tuple] | None = None) -> dict:
     """Ask each question `runs` times (stream_fn None = dry run: prompts only) and check every answer."""
     from eval.answer_checks import check_answer  # noqa: PLC0415
     from llm.prompts.chat_v4 import PROMPT_VERSION  # noqa: PLC0415
 
-    cases = prepare(questions, payloads)
+    cases = prepare(questions, payloads, plans=plans)
     save_prompts(out, cases)
     records, calls = [], 0
     for question, prompt, context in cases:
@@ -559,6 +775,8 @@ def run(questions: list[dict], payloads: dict[str, dict], *, out: Path, runs: in
             record = {"qid": question["qid"], "run": attempt, "lang": question["lang"], "query": question["query"],
                       "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
                       "context": context_to_json(context)}
+            if question.get("plan"):  # The plan the question asked with, exactly as it was named.
+                record["plan"] = dict(question["plan"])  # 中文：问题带着哪个方案问的，照原样记下。
             try:
                 answer = "".join(stream_fn(prompt))
             except Exception as exc:  # noqa: BLE001 - recorded, never raised with the key in it
@@ -589,13 +807,17 @@ def run(questions: list[dict], payloads: dict[str, dict], *, out: Path, runs: in
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--api-base", help="live API base URL (GET /course only)")
+    parser.add_argument("--api-base", help="live API base URL (GET /course, and GET /program with --plan-questions)")
     parser.add_argument("--out", type=Path, help="output directory (created)")
     parser.add_argument("--rescore", type=Path, metavar="RESULTS_JSON",
                         help="re-check the answers saved in a previous results.json; no API or model calls")
     parser.add_argument("--eval-run", default=f"answer-eval-{datetime.now(timezone.utc):%Y%m%d}",
                         help="X-Eval-Run tag for the GET requests")
-    parser.add_argument("--questions", type=Path, help="JSON list of questions (default: the built-in five)")
+    parser.add_argument("--questions", type=Path,
+                        help="JSON list of questions (default: DEFAULT_QUESTIONS, or PLAN_QUESTIONS with --plan-questions)")
+    parser.add_argument("--plan-questions", action="store_true",
+                        help="ask the selected-plan question group instead of the default one; each question "
+                             "carries a plan the live API must confirm (GET /program/{program_id})")
     parser.add_argument("--runs", type=int, default=2)
     parser.add_argument("--max-calls", type=int, default=25)
     parser.add_argument("--dry-run", action="store_true",
@@ -631,12 +853,17 @@ def main(argv: list[str] | None = None) -> int:
 
     headers = {"X-Eval-Run": args.eval_run, "User-Agent": "neu-compass-answer-eval/1"}
     try:
-        questions = (validate_questions(json.loads(args.questions.read_text(encoding="utf-8"))) if args.questions
-                     else DEFAULT_QUESTIONS)
+        # The two groups never mix, and a question that does not fit the flag is a setup error found here,
+        # before any request. 中文：两组绝不混在一起；和这个标记对不上的问题在这里就是准备阶段的错误，在任何请求之前。
+        questions = (validate_questions(json.loads(args.questions.read_text(encoding="utf-8")),
+                                        plan_questions=args.plan_questions) if args.questions
+                     else (PLAN_QUESTIONS if args.plan_questions else DEFAULT_QUESTIONS))
         with httpx.Client(base_url=args.api_base.rstrip("/"), headers=headers, timeout=30.0) as client:
             payloads = fetch_courses(client, (cid for question in questions for cid in question["course_ids"]))
+            # Only a plan run reads the programs; a default run asks for courses and nothing else.
+            plans = fetch_plans(client, questions) if args.plan_questions else None
         # Every prompt and context is built and saved (folders created) before the first model call.
-        save_prompts(args.out, prepare(questions, payloads))
+        save_prompts(args.out, prepare(questions, payloads, plans=plans))
     except (*setup_errors, RuntimeError, httpx.HTTPError) as exc:
         print(f"setup error: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
@@ -647,7 +874,7 @@ def main(argv: list[str] | None = None) -> int:
 
         stream_fn, secret = generate_text_stream, settings.gemini_api_key
     report = run(questions, payloads, out=args.out, runs=args.runs, max_calls=args.max_calls,
-                 stream_fn=stream_fn, secret=secret)
+                 stream_fn=stream_fn, secret=secret, plans=plans)
     print(json.dumps({"prompt_version": report["prompt_version"], "status": report["status"],
                       "planned_calls": report["planned_calls"], "model_calls": report["model_calls"],
                       "errors": report["errors"], "summary": report["summary"]}, ensure_ascii=False))
