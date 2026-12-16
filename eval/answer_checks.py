@@ -19,7 +19,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
-CHECKER_VERSION = "2.9-prereq-relation-gaps"
+CHECKER_VERSION = "2.9-plan-course-codes"
 NUMERIC_FIELDS = ("workload_hours_per_week", "difficulty_score")
 ANSWER_COURSE_CODE = re.compile(r"(?<![A-Za-z0-9])([A-Z]{2,4})[ \t]*(\d{4}[A-Z]?)(?![A-Za-z0-9])", re.I)
 # A second number after a separator shares the first code's department ("CS 5800 和 5200"), unless it reads as a level
@@ -370,6 +370,10 @@ class AnswerContext:
     # (course code, the prerequisite codes it got as a flat list, AND/OR not recorded); None = a context from before
     # the checker read them. 中文：（课号，它以平铺列表拿到的先修代码，AND/OR 没有记录）；None 是检查器还不读它们时的上下文。
     flat_prereqs: tuple[tuple[str, tuple[str, ...]], ...] | None = None
+    # The course codes the prompt's plan block named in its rules; None = no plan was selected, () = a plan whose
+    # rules were not shown. The prompt lets an answer name those courses to state the plan's rules.
+    # 中文：提示词的方案块在规则里点名的课号；None 是没有所选方案，() 是方案有但规则没有显示。提示词允许回答点名这些课来说明方案规则。
+    plan_codes: tuple[str, ...] | None = None
 
 
 def _context(text: str, match: re.Match, width: int = 40) -> str:
@@ -860,8 +864,11 @@ def check_answer(text: str, context: AnswerContext) -> dict:
         "caveats_missing": missing,
         "estimates": estimates,
         "estimates_as_reported": [item for item in estimates if item["kind"] == "AS REVIEWER-REPORTED"],
-        "course_codes_outside_evidence": (None if context.course_codes is None else
-                                          sorted(_course_codes(text, context.course_codes) - set(context.course_codes))),
+        # A code the plan's rules name is evidence too: the prompt showed it to state the plan's rules. Codes
+        # neither retrieved nor named by the plan are still listed.
+        # 中文：方案规则点名的课号也是证据：提示词为了说明方案规则把它给了模型。既没检索到、方案也没点名的课号仍然列出。
+        "course_codes_outside_evidence": (None if context.course_codes is None else sorted(
+            _course_codes(text, context.course_codes) - set(context.course_codes) - set(context.plan_codes or ()))),
         "conflicts_missing_values": _conflict_signals(parts, context),
         "prereq_relation_asserted": _prereq_relations(parts, context),
         # Sentences, not matches: one sentence often says both 副本 and 非实时.

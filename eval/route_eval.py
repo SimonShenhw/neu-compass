@@ -19,7 +19,7 @@ from pathlib import Path
 from eval.answer_checks import HARD_FAILURES, check_answer, summarize
 from eval.route_ui import SEARCH_K, context_course_ids, failure_detail, recent_history
 from scripts.eval_answers_live import (checker_identity, code_identity, context_from_records,
-                                       context_to_json, course_records)
+                                       context_to_json, course_records, plan_codes_from_prompt)
 
 ROOT = Path(__file__).resolve().parents[1]
 CASE_FILE = ROOT / "eval/route_cases_v1.json"
@@ -141,7 +141,7 @@ def context_from_chat(meta, prompt, lang):
     if notices != meta.get("notices", []):
         raise ValueError("prompt/meta notice mismatch")
     return context_from_records(block, [item["answer_evidence"] for item in meta["results"]],
-                                lang=lang, notices=notices)
+                                lang=lang, notices=notices, plan_codes=plan_codes_from_prompt(prompt))
 
 
 def score_retrieval(expected, actual):

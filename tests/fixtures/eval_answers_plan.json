@@ -1,0 +1,50 @@
+[
+  {
+    "plan_id": "cs-ms-boston-2026-2027-standard",
+    "program_id": "cs-ms",
+    "campus": "boston",
+    "catalog_year": "2026-2027",
+    "pathway": "standard",
+    "coverage": "partial",
+    "review_status": "source_checked",
+    "checked_by": "codex-source-crosscheck",
+    "checked_on": "2026-10-01",
+    "source_url": "https://catalog.northeastern.edu/graduate/computer-information-science/computer-science/computer-science-mscs/",
+    "source_title": "Computer Science, MSCS (Boston), 2026-2027 Edition",
+    "source_catalog_year": "2026-2027",
+    "source_excerpt": "CS 5010\nand CS 5011\n…\nCS 5800",
+    "captured_on": "2026-10-01",
+    "notes": "仅普通 MSCS 的 core 课程关系片段。不是 Align，也不包含首学期排课建议；配套关系不是课程先修顺序。来源代码为短摘录，非完整页面存档。",
+    "requirements": {
+      "kind": "all_of",
+      "label": "普通 MSCS 局部规则（非完整培养方案）",
+      "children": [
+        {
+          "kind": "all_of",
+          "label": "Core 课程组合",
+          "children": [
+            {
+              "kind": "course",
+              "label": "Programming 主课",
+              "course_code": "CS 5010"
+            },
+            {
+              "kind": "course",
+              "label": "Programming recitation 配套",
+              "course_code": "CS 5011"
+            },
+            {
+              "kind": "course",
+              "label": "Algorithms",
+              "course_code": "CS 5800"
+            }
+          ]
+        },
+        {
+          "kind": "unmodeled",
+          "label": "广度领域选择、选修学分、毕业出口、总学分与 GPA 等尚未完整建模；不能据此判毕业。"
+        }
+      ]
+    }
+  }
+]
