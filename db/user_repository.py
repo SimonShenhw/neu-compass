@@ -9,12 +9,16 @@ Key method: `upsert_login()` is the single entry point the OAuth callback
 uses. It either creates the row (first login) or just stamps last_login_at
 + refreshes display_name. Email/domain are required; we trust the OAuth
 layer (api/google_oauth.py) to have already vetted them against the whitelist
-before calling this.
+before calling this. A login whose email already belongs to a different user_id
+(compared without regard to case) raises EmailLinkedToOtherAccount before
+anything is written.
 
 关键方法:`upsert_login()` 是 OAuth 回调唯一的入口。它要么新建这一行
 (首次登录),要么只是刷新 last_login_at + display_name(后续登录)。
 email/domain 是必填的;这里信任 OAuth 层(api/google_oauth.py)在调用本方法前
-已经用白名单校验过它们。
+已经用白名单校验过它们。若这个邮箱已经属于另一个 user_id(不区分大小写),
+`upsert_login()` 在写任何东西之前抛出 EmailLinkedToOtherAccount:已有该邮箱的
+账号原样不动,也不会建出第二个账号。
 
 contribution_count is NOT touched by upsert_login — it's modified by
 increment_contribution_count() when the user submits a Co-op record
@@ -36,6 +40,15 @@ class UserNotFound(LookupError):
     """Raised when a user_id is expected to exist but doesn't.
 
     中文:当某个 user_id 预期应该存在、但实际查无此记录时抛出。
+    """
+
+
+class EmailLinkedToOtherAccount(Exception):
+    """Raised when a login's email already belongs to a different user_id, so the login is refused and nothing is
+    written. The message names no account: no email, no user id, no display name.
+
+    中文:当一次登录的邮箱已经属于另一个 user_id 时抛出——登录被拒,什么都不写。消息里不出现任何账号信息:没有邮箱、
+    没有 user_id、没有显示名。
     """
 
 
@@ -89,6 +102,11 @@ class UserRepository:
         last_login_at never moves backwards: a login does not set it earlier
         than the time already stored.
 
+        A login whose email already belongs to a DIFFERENT user_id (emails
+        compared without regard to case) is refused with
+        EmailLinkedToOtherAccount before anything is written: the account that
+        has the email stays exactly as it is, and no second account is made.
+
         Caller is responsible for domain whitelist enforcement (see
         api.google_oauth.is_email_allowed) BEFORE calling this — the repo trusts
         what it gets.
@@ -96,6 +114,9 @@ class UserRepository:
         中文:首次登录时新建用户行,后续登录时只刷新 last_login_at +
         display_name。返回落库后的 User。last_login_at 只进不退:登录不会
         把它改得比库里已有的时间更早。
+
+        若一次登录的邮箱已经属于另一个 user_id（邮箱不区分大小写比较）,在写任何东西之前就抛出
+        EmailLinkedToOtherAccount:已有这个邮箱的账号原样不动,也不会建出第二个账号。
 
         调用方在调用本方法之前,必须自行完成域名白名单校验
         (参见 api.google_oauth.is_email_allowed)—— 本仓储无条件信任传入的数据。
@@ -124,6 +145,21 @@ class UserRepository:
         # 排序就是时间先后。contribution_count 完全没有出现在这条语句里 ——
         # 登录绝不能重置用户已经攒下的贡献计数,只有
         # increment_contribution_count() 才能写这一列。
+        # A login may not take an email another account already has: refuse it before writing anything, so the
+        # account that owns the email is untouched and no second row appears. Emails compare case-insensitively, so
+        # `Alice@husky.neu.edu` and `alice@husky.neu.edu` are the same email (the UNIQUE constraint on users.email is
+        # case-sensitive, so it alone would let the second spelling through). The account's own email — in any case —
+        # is not another account's email, so a plain re-login still goes through.
+        # 中文:登录不能拿走另一个账号已经拥有的邮箱:在写任何东西之前拒绝它,于是拥有这个邮箱的账号原样不动,也不会
+        # 多出第二行。邮箱不区分大小写比较,所以 `Alice@husky.neu.edu` 与 `alice@husky.neu.edu` 是同一个邮箱
+        # （users.email 上的 UNIQUE 约束区分大小写,单靠它会放过第二种拼写）。账号自己的邮箱——无论什么大小写——不算
+        # 别人的邮箱,所以普通重新登录照常通过。
+        if self._conn.execute(
+            "SELECT 1 FROM users WHERE email = ? COLLATE NOCASE AND user_id <> ?",
+            (email, user_id),
+        ).fetchone() is not None:
+            raise EmailLinkedToOtherAccount
+
         self._conn.execute(
             """
             INSERT INTO users (
@@ -199,4 +235,4 @@ class UserRepository:
         )
 
 
-__all__ = ["UserNotFound", "UserRepository"]
+__all__ = ["EmailLinkedToOtherAccount", "UserNotFound", "UserRepository"]

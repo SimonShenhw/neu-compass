@@ -62,9 +62,9 @@ GOOGLE_ISSUERS = ("https://accounts.google.com", "accounts.google.com")
 
 
 class OAuthError(RuntimeError):
-    """Seven stable reasons; public text never includes provider text or identity.
+    """Eight stable reasons; public text never includes provider text or identity.
 
-    中文：七种稳定原因；对外文字不包含上游原文或身份信息。
+    中文：八种稳定原因；对外文字不包含上游原文或身份信息。
     """
 
     MESSAGES = {
@@ -75,6 +75,7 @@ class OAuthError(RuntimeError):
         "claims_invalid": "ID token email/sub claims are invalid.",
         "email_unverified": "Google reports email is not verified.",
         "domain_not_allowed": "Email domain not allowed. Restricted to husky.neu.edu / northeastern.edu.",
+        "email_linked_to_other_account": "This email is already linked to a different Google account. Please sign in with the original account.",
     }
 
     def __init__(self, message: str | None = None, *, reason: str = "claims_invalid",

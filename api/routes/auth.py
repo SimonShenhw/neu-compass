@@ -61,7 +61,7 @@ from api.session_cookie import (
 )
 from api.google_oauth import OAuthError
 from api.error_fields import safe_error_fields
-from db.user_repository import UserRepository
+from db.user_repository import EmailLinkedToOtherAccount, UserRepository
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -161,17 +161,27 @@ def oauth_callback(
         )
     except OAuthError as e:
         log.info("auth.callback.rejected", **e.log_fields(), **safe_error_fields(e))
-        # R2b: the 401 says which of the seven reasons, so the front end can tell the student. 中文：401 说出是哪种原因。
+        # R2b: the 401 says which of the stable reasons, so the front end can tell the student. 中文：401 说出是哪种原因。
         return oauth_rejection_response(e)
 
     email = identity["email"]
     domain = email.partition("@")[2].lower()
-    user = user_repo.upsert_login(
-        user_id=identity["user_id"],
-        email=email,
-        domain=domain,
-        display_name=identity.get("name") or None,
-    )
+    try:
+        user = user_repo.upsert_login(
+            user_id=identity["user_id"],
+            email=email,
+            domain=domain,
+            display_name=identity.get("name") or None,
+        )
+    except EmailLinkedToOtherAccount:
+        # The email already belongs to another account: this login is refused the way the other refusals are, with
+        # nothing committed and no session issued, and the account that has the email left exactly as it was. The line
+        # names no account — the reason and at most the school domain (batch T, A24 L1).
+        # 中文：这个邮箱已经属于另一个账号：这次登录和其他拒绝一样被拒，什么都不提交、不签发会话，拥有该邮箱的账号原样
+        # 不动。这一行不记账号——只有原因，至多加上学校域名。
+        refused = OAuthError(reason="email_linked_to_other_account", email_domain=domain)
+        log.info("auth.callback.rejected", **refused.log_fields())
+        return oauth_rejection_response(refused)
     conn.commit()
 
     # No account id: the API log rotates by size, not by time, and deleting an account cannot reach it, so a login line
