@@ -30,9 +30,15 @@ Design choice: generate_structured() accepts an explicit `client` parameter
 so tests can pass a fake without monkey-patching globals. The default factory
 _build_default_client() reads settings.gemini_api_key.
 
+The model is not fixed: a call that names no `model_name` uses settings.gemini_model
+(setting GEMINI_MODEL), read when the call is made; its default is DEFAULT_MODEL.
+
 设计选择:generate_structured() 接受一个显式的 `client` 参数,这样测试
 可以直接传入一个假实现,而不需要 monkey-patch 全局对象。默认的工厂
 函数 _build_default_client() 读取 settings.gemini_api_key。
+
+模型不是写死的:没给 `model_name` 的调用用 settings.gemini_model(环境变量
+GEMINI_MODEL),在调用时读取;它的默认值就是 DEFAULT_MODEL。
 
 Cost discipline (PLAN §8 budget): caller is responsible for managing prompt
 length + retries. This wrapper does NOT auto-retry on quota errors — Gemini
@@ -54,6 +60,9 @@ from pydantic import BaseModel
 
 T = TypeVar("T", bound=BaseModel)
 
+# The model a call falls back to when settings.gemini_model is at its default; the setting (GEMINI_MODEL) can
+# name another. 中文：调用没给模型、且 settings.gemini_model 还是默认值时用的模型；这个设置（GEMINI_MODEL）
+# 可以换成别的。
 DEFAULT_MODEL = "gemini-2.5-flash"
 DEFAULT_TEMPERATURE = 0.2  # low for extraction; high for creative tasks
 # 中文:提取任务用低温;创造性任务用高温。
@@ -193,6 +202,22 @@ def _build_client_with_timeout(timeout_ms: int) -> _ClientLike:
 
 def _build_default_client() -> _ClientLike:
     return _build_client_with_timeout(DEFAULT_HTTP_TIMEOUT_MS)
+
+
+def _resolve_model_name(model_name: str | None) -> str:
+    """Which model a call uses: the `model_name` the caller gave, otherwise settings.gemini_model read at call time
+    (not at import), whose default is DEFAULT_MODEL. config is imported here, not at module level, so importing this
+    module still needs no GEMINI_API_KEY.
+
+    中文：一次调用用哪个模型：调用方给了 `model_name` 就用它，否则用 settings.gemini_model —— 在调用时读，不是
+    import 时读，它的默认值就是 DEFAULT_MODEL。config 在这里 import，不在模块顶层，这样 import 本模块仍然不需要
+    GEMINI_API_KEY。
+    """
+    if model_name is not None:
+        return model_name
+    from config import settings  # noqa: PLC0415
+
+    return settings.gemini_model
 
 
 # Schema keywords Gemini's Schema proto doesn't accept. Pydantic v2's
@@ -419,7 +444,7 @@ def generate_structured(
     *,
     schema: type[T],
     client: _ClientLike | None = None,
-    model_name: str = DEFAULT_MODEL,
+    model_name: str | None = None,
     temperature: float = DEFAULT_TEMPERATURE,
     max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
     thinking_budget: int | None = None,
@@ -427,7 +452,8 @@ def generate_structured(
     """Call Gemini, parse JSON response, validate against `schema`.
 
     Caller may inject `client` for testing. Otherwise uses cached default
-    (lazy SDK import + config from settings.gemini_api_key).
+    (lazy SDK import + config from settings.gemini_api_key). `model_name`
+    names the model; left None it uses settings.gemini_model (GEMINI_MODEL).
 
     Raises GeminiError on:
       - API call failure (network / quota / auth)
@@ -436,7 +462,8 @@ def generate_structured(
 
     中文:调用 Gemini,解析 JSON 响应,并按 `schema` 校验。
     调用方可以注入 `client` 用于测试;否则使用缓存的默认值(懒加载 SDK
-    + 来自 settings.gemini_api_key 的配置)。
+    + 来自 settings.gemini_api_key 的配置)。`model_name` 指定模型;不给
+    就用 settings.gemini_model(GEMINI_MODEL)。
     以下情况会抛出 GeminiError:
       - API 调用失败(网络 / 配额 / 鉴权)
       - 响应不是合法 JSON
@@ -455,7 +482,7 @@ def generate_structured(
 
     try:
         response = client.models.generate_content(
-            model=model_name,
+            model=_resolve_model_name(model_name),
             contents=prompt,
             config=config,
         )
@@ -477,7 +504,7 @@ def generate_text(
     prompt: str,
     *,
     client: _ClientLike | None = None,
-    model_name: str = DEFAULT_MODEL,
+    model_name: str | None = None,
     temperature: float = DEFAULT_TEMPERATURE,
     max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
     timeout_ms: int | None = None,
@@ -485,6 +512,8 @@ def generate_text(
     """Plain text response (no JSON schema). Use for prompts that don't need
     structured output — e.g., quick summary or paraphrase tasks.
 
+    model_name: the model to call; left None it uses settings.gemini_model
+    (GEMINI_MODEL), read when the call is made.
     timeout_ms: per-call HTTP budget override. Latency-sensitive callers
     (the HyDE rescue sits INSIDE a /search request) must not inherit the
     120s default — a hung Gemini call would pin a threadpool worker and
@@ -492,6 +521,8 @@ def generate_text(
 
     中文:返回纯文本响应(没有 JSON schema)。用于不需要结构化输出的
     prompt —— 比如快速摘要或改写任务。
+    model_name:要调用的模型;不给就用 settings.gemini_model(GEMINI_MODEL),
+    在调用时读取。
     timeout_ms:按次调用覆盖 HTTP 预算。对延迟敏感的调用方(HyDE 的
     rescue 就运行在一个 /search 请求内部)不能继承 120 秒的默认值 ——
     一次卡住的 Gemini 调用会把一个线程池 worker 和用户一起拖住两分钟。
@@ -510,7 +541,7 @@ def generate_text(
 
     try:
         response = client.models.generate_content(
-            model=model_name,
+            model=_resolve_model_name(model_name),
             contents=prompt,
             config=config,
         )
@@ -524,13 +555,15 @@ def generate_text_stream(
     prompt: str,
     *,
     client: _ClientLike | None = None,
-    model_name: str = DEFAULT_MODEL,
+    model_name: str | None = None,
     temperature: float = DEFAULT_TEMPERATURE,
     max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
 ) -> Iterator[str]:
     """Yield text chunks as Gemini produces them.
 
     Used by /chat to stream the answer token by token to the front end.
+    `model_name` names the model; left None it uses settings.gemini_model
+    (GEMINI_MODEL).
     Caller must consume the iterator promptly — Gemini disconnects idle
     streams after a few seconds.
 
@@ -545,6 +578,7 @@ def generate_text_stream(
 
     中文:随 Gemini 产出逐块 yield 文本。
     供 /chat 把回答逐 token 流式送给前端。
+    `model_name` 指定模型;不给就用 settings.gemini_model(GEMINI_MODEL)。
     调用方必须及时消费这个迭代器 —— Gemini 会在闲置几秒后断开流。
     如果 SDK 在流初始化时抛错,或响应从未产出任何文本(安全拦截、空
     completion),都会抛出 GeminiError。流中途逐块出现的错误也会作为
@@ -563,7 +597,7 @@ def generate_text_stream(
 
     try:
         stream = client.models.generate_content_stream(
-            model=model_name,
+            model=_resolve_model_name(model_name),
             contents=prompt,
             config=config,
         )
