@@ -224,7 +224,7 @@ def chat(
             DeliveryMode(req.delivery_mode)
         except ValueError as e:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Invalid delivery_mode",
             ) from e
 
