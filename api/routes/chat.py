@@ -58,6 +58,7 @@ from api.dependencies import (
     get_program_repo,
     get_reranker,
 )
+from api.eval_marker import eval_user_id
 from api.exceptions import ChatConflict
 from api.models import ChatRequest
 from api.query_fields import query_fields
@@ -322,9 +323,11 @@ def chat(
             k=req.k, latency_ms=round(retrieval_ms, 2),
             result_course_ids=[h.course.course_id for h in hits],
             rejection_reason=rejection_reason,
-            # Same eval-vs-organic split as /search: NULL = organic.
-            # 中文：与 /search 相同的评测 vs 真实用户区分：NULL = 真实用户。
-            user_id=f"eval:{x_eval_run}" if x_eval_run else None,
+            # Same eval-vs-organic split as /search: NULL = organic; a malformed
+            # label becomes 'eval:invalid' (api/eval_marker.py, N22).
+            # 中文：与 /search 相同的评测 vs 真实用户区分：NULL = 真实用户；格式
+            # 不对的 label 记成 'eval:invalid'（见 api/eval_marker.py，N22）。
+            user_id=eval_user_id(x_eval_run),
         )
 
         answer_evidence = build_answer_evidence(

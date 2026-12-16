@@ -59,6 +59,7 @@ from api.dependencies import (
     get_hyde_rescue_fn,
     get_reranker,
 )
+from api.eval_marker import eval_user_id
 from api.models import SearchHitOut, SearchRequest, SearchResponse
 from api.query_fields import query_fields
 from api.routes.common import (
@@ -154,11 +155,14 @@ def search(
 
     # Eval-harness traffic (scripts/eval_via_api.py) self-identifies via
     # X-Eval-Run so query_log mining can separate it from organic users:
-    # user_id IS NULL = organic, 'eval:<label>' = our own measurement runs.
+    # user_id IS NULL = organic, 'eval:<label>' = our own measurement runs. A
+    # label outside the eval tools' format is stored as the placeholder
+    # 'eval:invalid' (still eval traffic; api/eval_marker.py, N22).
     # 中文：评测脚手架（scripts/eval_via_api.py）的流量通过 X-Eval-Run 自报家门，
     # 这样挖掘 query_log 时能把它和真实用户区分开：user_id IS NULL = 真实用户，
-    # 'eval:<label>' = 我们自己的测量跑。
-    telemetry_user = f"eval:{x_eval_run}" if x_eval_run else None
+    # 'eval:<label>' = 我们自己的测量跑。不合评测工具格式的 label 记成占位
+    # 'eval:invalid'（照样算评测流量；见 api/eval_marker.py，N22）。
+    telemetry_user = eval_user_id(x_eval_run)
 
     # Validate enum-typed filter early (FastAPI Pydantic accepts the str via
     # SearchRequest, but DeliveryMode would 500 if mistyped at the retriever).
