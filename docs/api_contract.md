@@ -306,12 +306,12 @@ curl -s -X POST https://compass.<zone>.com/api/coop \
 
 | Field                | Type     | Required | Notes                              |
 |----------------------|----------|----------|------------------------------------|
-| `company`            | string   | yes      | 1+ chars                           |
-| `role`               | string   | yes      | 1+ chars                           |
-| `coop_term`          | string   | no       | e.g. `"Spring 2025"`               |
+| `company`            | string   | yes      | 1–200 chars, trimmed               |
+| `role`               | string   | yes      | 1–200 chars, trimmed               |
+| `coop_term`          | string   | no       | ≤40 chars, trimmed ("Spring 2025") |
 | `industry`           | enum     | no       | `quant_fintech` / `big_tech` / etc |
 | `duration_months`    | int      | no       | 1–8                                |
-| `related_courses`    | list[str]| no       | course_ids (default `[]`)          |
+| `related_courses`    | list[str]| no       | ≤20 course_ids (≤32 chars, trimmed)|
 | `interview_summary`  | string   | no       | ≤10000 chars                       |
 | `technical_questions`| string   | no       | ≤10000 chars                       |
 | `salary_range_usd`   | string   | no       | free-form ("$8k/mo")               |
