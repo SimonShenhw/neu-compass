@@ -135,7 +135,11 @@ def backfill(conn: sqlite3.Connection, *, commit: bool) -> dict[str, int]:
 
 def cli() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--db-path", default=None)
+    ap.add_argument(
+        "--db-path", default=None,
+        help="An existing SQLite database (default: settings.sqlite_path). "
+             "A missing file is an error; nothing is created.",
+    )
     ap.add_argument(
         "--commit", action="store_true",
         help="Apply changes. Default is dry-run (counts only, rolled back).",
@@ -150,6 +154,16 @@ def cli() -> int:
     from config import settings  # noqa: PLC0415
 
     db_path = args.db_path or settings.sqlite_path
+    # sqlite3.connect() creates a missing file: a mistyped path used to leave
+    # an empty database behind and only then fail on the missing table. So a
+    # path that is not an existing file is an error, and nothing is created.
+    # 中文:sqlite3.connect() 遇到不存在的文件会直接新建 —— 路径写错时,过去
+    # 会先留下一个空库,再因为缺表报错。所以路径不是已有的文件就直接报错,
+    # 什么都不建。
+    if not Path(db_path).is_file():
+        print(f"!! database not found: {db_path}; pass --db-path or set "
+              "SQLITE_PATH. Nothing was created.", file=sys.stderr)
+        return 1
     conn = sqlite3.connect(db_path)
     conn.execute("PRAGMA foreign_keys = ON")
     conn.row_factory = sqlite3.Row
