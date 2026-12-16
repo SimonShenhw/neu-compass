@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sqlite3
 import sys
 from collections import Counter
 from pathlib import Path
@@ -145,34 +146,85 @@ def cli() -> int:
     ap.add_argument("--db-path", default=None)
     args = ap.parse_args()
 
-    payload = json.loads(Path(args.file).read_text(encoding="utf-8"))
+    # A path that is not an existing file is an error and creates nothing:
+    # sqlite3.connect() (via db.connection.connect) happily creates an empty
+    # database for a mistyped --db-path, so the check runs before any connect.
+    # A dry run never opens the database, so it still works without one.
+    # 中文:路径不是已有的文件就直接报错、什么都不建 —— sqlite3.connect()
+    # (经 db.connection.connect)会为写错的 --db-path 顺手建出一个空库,
+    # 所以这项检查必须在任何连接之前。dry run 不打开数据库,没有库也照跑。
+    if not Path(args.file).is_file():
+        print(f"!! seed file not found: {args.file}. Nothing was created.",
+              file=sys.stderr)
+        return 1
+
+    db_path = args.db_path or settings.sqlite_path  # read at run time, not import time
+    if args.commit and not Path(db_path).is_file():
+        print(f"!! database not found: {db_path}; pass --db-path or set "
+              "SQLITE_PATH. Nothing was created.", file=sys.stderr)
+        return 1
+
+    try:
+        payload = json.loads(Path(args.file).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"!! {args.file} could not be read as JSON: "
+              f"{type(exc).__name__}: {exc}. Nothing was written.", file=sys.stderr)
+        return 1
+
     if isinstance(payload, list):
         raw_records = payload
+    elif isinstance(payload, dict) and isinstance(payload.get("records"), list):
+        raw_records = payload["records"]
     else:
-        raw_records = payload.get("records", [])
+        print(f"!! {args.file}: expected a JSON array of records, or an object "
+              "with a 'records' array. Nothing was written.", file=sys.stderr)
+        return 1
 
     if not raw_records:
         print(f"=> {args.file} contains no records (looked under .records and root).")
         return 1
 
-    db_path = args.db_path or settings.sqlite_path
     print(f"=> validating {len(raw_records)} record(s) from {args.file}")
 
     validated: list[CoopExperience] = []
     errors: list[tuple[str, str]] = []
     industry_counter: Counter[str] = Counter()
+    seen_coop_ids: set[str] = set()
 
     n_v1_normalized = 0
     for idx, raw in enumerate(raw_records):
+        # A record has to be a JSON object before anything else touches it.
+        # 中文:记录必须是 JSON 对象,否则先记错、不做任何后续处理。
+        if not isinstance(raw, dict):
+            errors.append((f"<index {idx}>",
+                           f"record must be a JSON object, got {type(raw).__name__}"))
+            continue
+
         # Strip non-schema metadata from template (_comment etc).
         record = {k: v for k, v in raw.items() if not k.startswith("_")}
 
         # Curated-v1 (team's actual format) → CoopExperience shape.
         if _is_curated_v1(record):
-            record = _normalize_curated_v1(record)
+            try:
+                record = _normalize_curated_v1(record)
+            except (KeyError, TypeError, ValueError) as exc:
+                errors.append((f"<index {idx}>",
+                               f"curated-v1 record is malformed: "
+                               f"{type(exc).__name__}: {exc}"))
+                continue
             n_v1_normalized += 1
 
         coop_id = record.get("coop_id", f"<index {idx}>")
+
+        # Two records sharing a coop_id would collide on the UNIQUE key: the
+        # whole file is rejected before anything is written.
+        # 中文:两条记录共用一个 coop_id 会撞上 UNIQUE 键 —— 整份文件在
+        # 任何写入之前就整体被拒。
+        if isinstance(coop_id, str):  # a non-string id fails validation below
+            if coop_id in seen_coop_ids:
+                errors.append((coop_id, "duplicate coop_id in the seed file"))
+                continue
+            seen_coop_ids.add(coop_id)
 
         # Server-side derivations override any author setting.
         record["is_seed_data"] = True
@@ -232,6 +284,16 @@ def cli() -> int:
         conn.commit()
         print(f"\n=> committed: {added} new + {upserted} upserted "
               f"({len(validated)} total)")
+    except sqlite3.Error as exc:
+        # Nothing from this run is kept: the whole write is one transaction,
+        # rolled back on the first database error.
+        # 中文:本次写入是一个事务,遇到第一个数据库错误就整体回滚,
+        # 本次运行的数据一条都不留。
+        conn.rollback()
+        print(f"!! database error while writing {db_path}: "
+              f"{type(exc).__name__}: {exc}; rolled back, nothing was committed.",
+              file=sys.stderr)
+        return 1
     finally:
         conn.close()
 
