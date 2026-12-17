@@ -106,17 +106,17 @@ def private_words() -> tuple[str, ...]:
     )
 
 
-def tracked_texts() -> dict[str, str]:
+def tracked_texts(root: Path = ROOT) -> dict[str, str]:
     """Every tracked file but the lock files, by path: binary files (a NUL byte) are left out.
 
     中文：除锁文件外每个跟踪的文件，按路径；二进制文件（含 NUL 字节）不算。
     """
     listing = subprocess.run(
-        ["git", "-C", str(ROOT), "ls-files", "-z"], capture_output=True, check=True
+        ["git", "-C", str(root), "ls-files", "-z"], capture_output=True, check=True
     ).stdout
     texts = {}
     for path in listing.decode("utf-8").split("\0"):
-        file = ROOT / path
+        file = root / path
         if not path or path in GENERATED or not file.is_file():
             continue
         data = file.read_bytes()
@@ -272,6 +272,20 @@ def test_a_file_is_reported_by_its_own_line_numbers_and_its_path_as_line_0():
     in_path, in_text = _ipv4(10, 9, 8, 7), _ipv4(192, 168, 0, 9)
     found = file_findings(f"eval/run_{in_path}.json", f"one\r\ntwo {in_text}\r\n", ())
     assert found == [(0, "private address", in_path), (2, "private address", in_text)]
+
+
+def test_only_tracked_text_files_are_read(tmp_path):
+    """Binary files, lock files and untracked files are left out. 中文：二进制、锁文件和未跟踪的文件不读。"""
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    address = _ipv4(10, 1, 1, 1)
+    (tmp_path / "notes.txt").write_bytes(f"see {address}\n".encode())
+    (tmp_path / "picture.png").write_bytes(b"\x89PNG\x00" + address.encode())
+    (tmp_path / "uv.lock").write_bytes(f'version = "{address}"\n'.encode())
+    (tmp_path / "untracked.txt").write_bytes(f"see {address}\n".encode())
+    subprocess.run(
+        ["git", "-C", str(tmp_path), "add", "notes.txt", "picture.png", "uv.lock"], check=True
+    )
+    assert tracked_texts(tmp_path) == {"notes.txt": f"see {address}\n"}
 
 
 def test_private_words_come_from_the_environment(monkeypatch):
