@@ -371,6 +371,45 @@ it('at their caps, counted in characters once trimmed, company, role and term ar
     }),
   );
 });
+// At the ends of a field the API strips U+0085 and U+001C (Python's str.strip(); pydantic's strip_whitespace takes
+// U+0085 but not U+001C) and keeps U+FEFF; String.prototype.trim() does the opposite. The form strips all three, so
+// it counts what the API counts and sends nothing the API would strip.
+const NEL = String.fromCharCode(0x85),
+  FS = String.fromCharCode(0x1c),
+  BOM = String.fromCharCode(0xfeff);
+it('a required field of nothing but what the API strips is empty', async () => {
+  const { input } = page();
+  await required();
+  fireEvent.change(field(/^公司/), { target: { value: `${NEL}${FS}` } });
+  await userEvent.click(screen.getByRole('button', { name: '提交经验' }));
+  expect(input.onSubmit).not.toHaveBeenCalled();
+  expect(field(/^公司/)).toHaveAccessibleDescription('公司和职位是必填项。');
+});
+it('what the API strips from the ends is neither counted nor sent', async () => {
+  const { input } = page();
+  await required();
+  fireEvent.change(field(/^公司/), {
+    target: { value: `${'a'.repeat(200)}${NEL}` },
+  });
+  fireEvent.change(field(/^职位/), {
+    target: { value: `${BOM}Data Co-op${BOM}` },
+  });
+  fireEvent.change(field(/^Co-op 学期/), {
+    target: { value: `${FS}${'b'.repeat(40)}${NEL}` },
+  });
+  fireEvent.change(field(/^相关课程/), {
+    target: { value: `${'C'.repeat(32)}${FS}, ${NEL}CS 5800` },
+  });
+  await userEvent.click(screen.getByRole('button', { name: '提交经验' }));
+  expect(input.onSubmit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      company: 'a'.repeat(200),
+      role: 'Data Co-op',
+      coop_term: 'b'.repeat(40),
+      related_courses: ['C'.repeat(32), 'CS 5800'],
+    }),
+  );
+});
 const codes = (n: number) =>
   Array.from({ length: n }, (_, i) => `CS ${5000 + i}`);
 it('more than 20 related courses are refused, saying how many fit; repeats count once', async () => {
