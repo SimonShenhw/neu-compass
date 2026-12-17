@@ -1,11 +1,11 @@
 {
   "case": "chat-sample-3",
-  "notes": "Sample 3 (database management systems): the hybrid route.",
+  "notes": "Sample 3 (数据库方向的课): the hybrid route.",
   "request": {
     "method": "POST",
     "path": "/chat",
     "body": {
-      "query": "database management systems",
+      "query": "数据库方向的课",
       "k": 10,
       "allow_feedback_capture": false
     }

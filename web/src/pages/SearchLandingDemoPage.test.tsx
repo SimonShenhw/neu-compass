@@ -204,8 +204,14 @@ const samplePhrases = [
   '讲算法的设计与分析',
   '适合入门的有',
   '和数据库相关的是',
-  '机器学习方向的有',
+  '没有专讲大语言模型的课',
 ];
+it.each(SAMPLE_QUESTIONS.map((question, index) => ({ question, index })))(
+  'sample $question plays a chat recorded with its own words',
+  ({ question, index }) => {
+    expect(sampleChat(index).request.body.query).toBe(question);
+  },
+);
 it.each(SAMPLE_QUESTIONS.map((question, index) => ({ question, index })))(
   'sample $question plays its own chat sample at normal speed, and its 查看 and follow-up only write status',
   async (q) => {

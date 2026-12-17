@@ -1,11 +1,11 @@
 {
   "case": "chat-sample-2",
-  "notes": "Sample 2 (easy AI elective for ML beginner): the hybrid route.",
+  "notes": "Sample 2 (人工智能导论课): the hybrid route.",
   "request": {
     "method": "POST",
     "path": "/chat",
     "body": {
-      "query": "easy AI elective for ML beginner",
+      "query": "人工智能导论课",
       "k": 10,
       "allow_feedback_capture": false
     }

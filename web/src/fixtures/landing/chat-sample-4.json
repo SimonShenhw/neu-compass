@@ -1,11 +1,11 @@
 {
   "case": "chat-sample-4",
-  "notes": "Sample 4 (lightest workload ML class): the hybrid route.",
+  "notes": "Sample 4 (讲大语言模型的课): the hybrid route.",
   "request": {
     "method": "POST",
     "path": "/chat",
     "body": {
-      "query": "lightest workload ML class",
+      "query": "讲大语言模型的课",
       "k": 10,
       "allow_feedback_capture": false
     }
@@ -363,11 +363,11 @@
     },
     {
       "type": "token",
-      "text": "机器学习方向的有 **CS 6140**；"
+      "text": "合成目录里没有专讲大语言模型的课；最相关的是 **CS 6140** 机器学习。"
     },
     {
       "type": "token",
-      "text": "这几门课没有工作量的评价数据，没法比较轻重。\n\n这是合成的示例回答。"
+      "text": "\n\n这是合成的示例回答。"
     },
     {
       "type": "done"
@@ -727,11 +727,11 @@
     },
     {
       "type": "token",
-      "text": "机器学习方向的有 **CS 6140**；"
+      "text": "合成目录里没有专讲大语言模型的课；最相关的是 **CS 6140** 机器学习。"
     },
     {
       "type": "token",
-      "text": "这几门课没有工作量的评价数据，没法比较轻重。\n\n这是合成的示例回答。"
+      "text": "\n\n这是合成的示例回答。"
     },
     {
       "type": "done",
