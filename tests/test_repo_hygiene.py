@@ -63,7 +63,8 @@ PRIVATE_IPV4 = re.compile(
     rf"\.{_OCTET}\.{_OCTET}"
     r"(?![A-Za-z0-9]|\.\d)"
 )
-# Unique local fc00::/7 and link-local fe80::/10, a zone (%eth0) after it or not. 中文：唯一本地和链路本地。
+# IPv6 unique local (RFC 4193) and link-local addresses, a zone (%eth0) after it or not. Written in words: a prefix
+# written out here would match. 中文：IPv6 唯一本地和链路本地地址；这里不写出前缀，写出来会被自己查出来。
 PRIVATE_IPV6 = re.compile(
     r"(?i)(?<![\w:])(?:f[cd][0-9a-f]{2}|fe[89ab][0-9a-f])(?::[0-9a-f]{0,4}){2,7}(?![\w:])"
 )
