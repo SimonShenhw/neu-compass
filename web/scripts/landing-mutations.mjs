@@ -261,10 +261,10 @@ add(
   'a missing required curriculum',
 );
 add(
-  'sample sends query not label',
+  'sample asks its own words',
   ui,
-  'props.onAsk(q.query)',
-  'props.onAsk(q.label)',
+  'props.onAsk(q)',
+  'props.onAsk(SAMPLE_QUESTIONS[0])',
   view,
   'each landing button',
 );
