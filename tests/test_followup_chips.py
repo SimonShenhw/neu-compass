@@ -94,6 +94,14 @@ def test_these_courses_point_back(query):
         "一共要修几门课",
         # 这些 alone is not about courses.
         "这些年 AI 方向的课变化大吗",
+        # Nor is 这些课 inside a longer word.
+        "哪些课讲这些课题：强化学习、计算机视觉？",
+        "这些课外活动多吗",
+        # Besides these: OTHER courses.
+        "除了这些课，还有哪些数据库课？",
+        "除了这几门，还有别的数据库课吗",
+        "除这些课以外有没有讲强化学习的",
+        "除去那几门课还剩哪些选修",
     ],
 )
 def test_which_or_how_many_courses_is_a_new_question(query):
@@ -168,3 +176,4 @@ def test_with_aai_selected_n25_and_qita_still_route_as_before(api_client, empty_
     )
     assert _meta(api_client, "推荐几门基础课", SEVERAL, selection)["matched_via"] == "program"
     assert _meta(api_client, "有没有其它类似的课？", SEVERAL, selection)["matched_via"] != "context"
+    assert _meta(api_client, "除了这些课，还有哪些数据库课？", SEVERAL, selection)["matched_via"] != "context"
