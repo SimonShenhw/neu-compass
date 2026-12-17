@@ -43,10 +43,11 @@ GENERATED = frozenset(
     }
 )
 
-# (path, what matched): looks like an address or a home directory and is neither.
-# 中文：（路径, 匹配到的文字）：看着像地址或用户目录，其实都不是。
+# (path, what matched): looks like an address or a home directory and is neither. Each match is built at run time,
+# as the cases below are, so this file does not match itself. 中文：（路径, 匹配到的文字）：看着像地址或用户目录，
+# 其实都不是。匹配文字在运行时拼出来（和下面的用例一样），免得本文件自己被查出来。
 ALLOWED = {
-    ("scripts/bench_path.py", "/home/x"): "a made-up path in an example of --paths",
+    ("scripts/bench_path.py", "/home/" + "x"): "a made-up path in an example of --paths",
 }
 
 # Not inside a longer number or a word (v10.1.2.3, a fifth part), but after or before `_` (run_<address>.json).
