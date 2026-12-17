@@ -229,6 +229,17 @@
                       "qualityRating": 4,
                       "ratingTags": null
                     }
+                  },
+                  {
+                    "node": {
+                      "class": "JAZZ2200",
+                      "comment": "Synthetic review C7. (Synthetic text for parser tests.)",
+                      "date": "2008-01-02 03:04:05 +0000 UTC",
+                      "difficultyRatingRounded": 1,
+                      "id": "",
+                      "qualityRating": 1,
+                      "ratingTags": ""
+                    }
                   }
                 ]
               },
@@ -253,7 +264,7 @@
                   {
                     "node": {
                       "class": "ARTG2250",
-                      "comment": "Synthetic review D1. (Synthetic text for parser tests.)",
+                      "comment": "Synthetic review D1: two  spaces,\nthen a second line. (Synthetic text for parser tests.)",
                       "date": "2024-09-16 19:22:10 +0000 UTC",
                       "difficultyRatingRounded": 2,
                       "id": "UmF0aW5nLXN5bnRoZXRpYy1EMQ==",
@@ -299,7 +310,7 @@
               "school": {
                 "name": "Example University"
               },
-              "wouldTakeAgainPercent": 75
+              "wouldTakeAgainPercent": -1
             }
           },
           {

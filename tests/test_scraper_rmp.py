@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from pathlib import Path
 
 import httpx
@@ -192,7 +193,8 @@ EXPECTED_TEACHERS = [
         ("B4", "MATH 2331", "2024-04-20", ["Amazing lectures", "Gives good feedback", "Inspirational"], 5.0, 3.0),
         ("B5", "MATH 1341", "2023-11-01", ["Get ready to read", "Hilarious", "Accessible outside class"], 4.0, 3.0),
     ]),
-    # C5 has no id and is dropped; C6 has no class, comment, date or tags. 中文：C5 没有 id，被丢掉；C6 各项都是空的。
+    # C5 has no id and C7 an empty one, so both are dropped; C6 has no class, comment, date or tags.
+    # 中文：C5 没有 id、C7 的 id 是空的，都被丢掉；C6 各项都是空的。
     ("C", "Cy Synthetic", "Music", 2.7, 3.8, 6, 0.0, [
         ("C1", None, "2024-12-15", [], 2.0, 4.0),
         ("C2", None, "2022-05-05", ["Tough grader", "Participation matters", "Hilarious"], 1.0, 5.0),
@@ -200,7 +202,8 @@ EXPECTED_TEACHERS = [
         ("C4", None, "2008-06-26", [], 3.0, 2.0),
         ("C6", None, None, [], 4.0, 3.0),
     ]),
-    ("D", "Dee Fixture", "Graphic Design", 4.3, 1.8, 4, 75.0, [
+    # -1 is RMP's "not enough data". 中文：-1 是 RMP 的「数据不够」。
+    ("D", "Dee Fixture", "Graphic Design", 4.3, 1.8, 4, None, [
         ("D1", "ARTG 2250", "2024-09-16", ["Respected"], 3.0, 2.0),
         ("D2", "ARTG 2250", "2021-04-27", ["Gives good feedback", "Respected", "Inspirational"], 5.0, 1.0),
         ("D3", "ARTG 2250", "2020-11-19", ["Participation matters", "Caring"], 4.0, 1.0),
@@ -224,9 +227,15 @@ def test_every_teacher_in_the_fixture_parses_as_expected() -> None:
         (f"Teacher-synthetic-{key}", name, department, rating, difficulty, count, again,
          [(f"Rating-synthetic-{review[0]}", *review[1:]) for review in reviews])
         for key, name, department, rating, difficulty, count, again, reviews in EXPECTED_TEACHERS]
+    # Every comment is kept exactly as written (spaces, a line break, a trailing space), and a null one is "".
+    # 中文：评语原样保留（空格、换行、末尾空格），null 变成空串。
+    written = {_key(rating["node"]["id"]): rating["node"]["comment"]
+               for edge in edges for rating in edge["node"]["ratings"]["edges"] if rating["node"].get("id")}
     reviews = {_key(r.review_id): r for s in parsed for r in s.reviews}
-    assert reviews["Rating-synthetic-A1"].comment.endswith("tests.) ")  # kept as written. 中文：原样保留。
-    assert reviews["Rating-synthetic-B5"].comment.startswith("合成评语 B5")
+    assert {key: review.comment for key, review in reviews.items()} == {
+        key: written[key] or "" for key in reviews}
+    assert reviews["Rating-synthetic-A1"].comment.endswith("tests.) ")
+    assert "two  spaces,\nthen" in reviews["Rating-synthetic-D1"].comment
     assert reviews["Rating-synthetic-C6"].comment == ""
     assert all(r.would_take_again is None for r in reviews.values())
 
@@ -238,12 +247,16 @@ def test_the_fixtures_are_synthetic() -> None:
     """
     for edge in _fixture_json("teacher_search.json")["data"]["newSearch"]["teachers"]["edges"]:
         node = edge["node"]
-        assert node["school"] == {"name": "Example University"}
-        assert _key(node["id"]).startswith("Teacher-synthetic-")
-        for rating in node["ratings"]["edges"]:
-            review = rating["node"]
-            assert "id" not in review or _key(review["id"]).startswith("Rating-synthetic-")
-            assert review["comment"] is None or "(Synthetic text for parser tests.)" in review["comment"]
+        assert node["school"] == {"name": "Example University"} and node["legacyId"] == 0
+        teacher = _key(node["id"]).removeprefix("Teacher-synthetic-")
+        assert teacher in "ABCDE" and len(teacher) == 1
+        for number, rating in enumerate(node["ratings"]["edges"], 1):
+            review, key = rating["node"], f"{teacher}{number}"
+            assert not review.get("id") or _key(review["id"]) == f"Rating-synthetic-{key}"
+            # Each comment opens with its own key and closes with the marker. 中文：每条评语以自己的编号开头、以标记结尾。
+            assert review["comment"] is None or re.fullmatch(
+                rf"(?:Synthetic review|合成评语) {key}\b.*\(Synthetic text for parser tests\.\) ?",
+                review["comment"], re.DOTALL)
     schools = _fixture_json("school_search.json")["data"]["newSearch"]["schools"]["edges"]
     assert schools
     for edge in schools:
@@ -266,6 +279,13 @@ def test_parse_professor_node_handles_empty_ratings() -> None:
     assert summary.avg_rating is None
 
 
+def test_parse_professor_node_handles_a_node_without_ratings_department_or_count() -> None:
+    summary = _parse_professor_node({"id": "T2", "firstName": " Jane ", "lastName": None,
+                                     "department": None, "numRatings": None})
+    assert (summary.name, summary.department, summary.num_ratings, summary.reviews) == ("Jane", None, 0, [])
+    assert _parse_professor_node({"id": "T3"}).name == "Unknown"
+
+
 # === HTTP layer (mocked transport) ===
 
 
@@ -286,7 +306,7 @@ def test_search_professor_returns_summary() -> None:
         summary = search_professor("smith", client=client)
     assert summary is not None
     assert summary.name == "Ada Example"
-    assert len(summary.reviews) >= 1
+    assert len(summary.reviews) == 5
 
 
 def test_search_professor_attaches_auth_header() -> None:

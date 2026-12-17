@@ -24,21 +24,30 @@ SCHOOLS = json.loads((FIXTURES / "school_search.json").read_text(encoding="utf-8
 TEACHERS = json.loads((FIXTURES / "teacher_search.json").read_text(encoding="utf-8"))
 
 
-@pytest.fixture
-def rmp(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
-    """Every request body the probe sends; each is answered with a synthetic response. 中文：替身 RMP。"""
+def _serve(monkeypatch: pytest.MonkeyPatch, schools: dict) -> list[dict]:
+    """Every request body the probe sends; schools answer the school search, the synthetic teachers the other.
+    中文：替身 RMP：学校搜索回 schools，老师搜索回编的老师；返回探测发出的每个请求体。"""
     sent: list[dict] = []
     original = httpx.Client
 
     def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         sent.append(body)
-        return httpx.Response(200, json=SCHOOLS if "SearchSchool" in body["query"] else TEACHERS)
+        return httpx.Response(200, json=schools if "SearchSchool" in body["query"] else TEACHERS)
 
     monkeypatch.setattr(
         httpx, "Client", lambda **kwargs: original(transport=httpx.MockTransport(handler), **kwargs)
     )
     return sent
+
+
+def _schools(*nodes: dict) -> dict:
+    return {"data": {"newSearch": {"schools": {"edges": [{"node": node} for node in nodes]}}}}
+
+
+@pytest.fixture
+def rmp(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    return _serve(monkeypatch, SCHOOLS)
 
 
 def test_the_default_folder_is_ignored_by_git() -> None:
@@ -74,6 +83,28 @@ def test_save_writes_to_out_dir_when_given(rmp, tmp_path, monkeypatch) -> None:
         "teacher_search.json",
     ]
     assert not (tmp_path / "default").exists()
+
+
+def test_the_boston_campus_is_searched_when_it_is_listed(tmp_path, monkeypatch) -> None:
+    """legacyId 696, scrapers.rmp's NEU_SCHOOL_ID, wins over the first school listed. 中文：列出 696 时用它。"""
+    monkeypatch.setattr(probe_rmp, "OUT_DIR", tmp_path / "default")
+    first = {"city": "Springfield", "id": "School-synthetic-first", "legacyId": 1, "name": "Example College",
+             "state": "MA"}  # fmt: skip
+    boston = {"city": "Boston", "id": "School-synthetic-696", "legacyId": 696, "name": "Example University",
+              "state": "MA"}  # fmt: skip
+    sent = _serve(monkeypatch, _schools(first, boston))
+    assert probe_rmp.main([]) == 0
+    assert sent[1]["variables"]["query"]["schoolID"] == "School-synthetic-696"
+
+
+def test_no_school_found_stops_before_the_teacher_search_and_saves_nothing(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setattr(probe_rmp, "OUT_DIR", tmp_path / "default")
+    sent = _serve(monkeypatch, _schools())
+    assert probe_rmp.main(["--save"]) == 1
+    assert len(sent) == 1
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_without_save_nothing_is_written(rmp, tmp_path, monkeypatch) -> None:

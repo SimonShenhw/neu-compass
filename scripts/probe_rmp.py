@@ -79,8 +79,6 @@ def main(argv: list[str] | None = None) -> int:
                    help="where --save writes (default: data/raw/rmp_probe/, ignored by git)")
     args = p.parse_args(argv)
     out_dir = args.out_dir
-    if args.save:
-        out_dir.mkdir(parents=True, exist_ok=True)
 
     with httpx.Client(timeout=15.0, headers=HEADERS) as c:
         # 1) Find NEU school id
@@ -108,6 +106,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"=> NEU school id (chosen): {neu_id!r}")
 
         if args.save:
+            out_dir.mkdir(parents=True, exist_ok=True)
             (out_dir / "school_search.json").write_text(
                 json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8",
             )
