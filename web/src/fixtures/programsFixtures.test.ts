@@ -76,61 +76,61 @@ const expected = {
   'expected/collapse-space-vectors.json':
     '23027444f430819b546d3200facc1055d04287d8219bda51da32a38ccefacafb',
   'expected/cs-2025-stale.json':
-    'a52cce0a9d2a8c1b161f42c5693a37e040eefda2d41d06fd138ed83725c2fff5',
+    '06092c60e43479fca6183a09371409892ae0ad1cdc13398775b5390f08e4074b',
   'expected/cs-404.json':
     'c23045fefbb39ad68db12a867c4a6fad1df29311069b819c21ed3f94c7efc811',
   'expected/cs-503.json':
     'b03797146e75abc90b18a9e1a4bc2f99531ab3053830bd2ce1429cd655165de3',
   'expected/cs-align-not-linked.json':
-    '3a185b90f8a5320f6718feeb06bcd5d6520b9811cf08352aacb5b82ddee22357',
+    '0b8c6102d3b6b8cc00fe117a094338cddf15212837e294954c46b59023a4116a',
   'expected/cs-bad-plan.json':
-    '69c5d4220ab1b7836498ac0c7ccbdad802ce4167863579d62ff57406020d3321',
+    'd045453077e25819d5deee53a8946eec13afde845ffc1c9d781cbe041a40b0f7',
   'expected/cs-bridge-draft.json':
-    '425c7c2a9cc936c5bc341272d4e10e4b6bac8425fa47dd211770cdd2247a3d7f',
+    '585348d554ff0ea18b5ea85d871368e6c11260def7cb616d1901eeca495fc93e',
   'expected/cs-duplicate-plan.json':
-    'd70ced00df9e0026752d676d62d1fa10ba91aa5dc23d98ab8fefe0c513b0c7c0',
+    'b1289916b9ac0442752eee660b815d4f6440eeabff58b179def9650bef49459b',
   'expected/cs-duplicate-scope.json':
-    'd99bfd55336809026d016209e0d6b6726434e86872cabceb3586b7d19704c7f4',
+    '3b40a234cf07b1211921aff048a438d24af7d02b3f46e12571d3cce5496000d0',
   'expected/cs-foreign-plan.json':
-    '782dcfaae4712438919a2e28afe7a1fdf7968cad4701a190b436059c14360be6',
+    '199e933d190d0ec5fc43c5e4465ddc1738c2d8292e4e86a13fa5b2ce9a980c58',
   'expected/cs-malformed.json':
     'caf1cbcdea0be717f3febe8bd4803dc41cad885e20d1a188bcbca0d64b4a90f0',
   'expected/cs-no-plan-table.json':
-    '5e8fbe6fccbe4d7f65d70643b3673339d16b1acb7f05203b39273245ec403a1f',
+    '8823ec9fcedd5ce94db71cc6b9015e7ff68db2d5f9f4b9ede91a249f4f896cdb',
   'expected/cs-nothing-selected.json':
-    '2d6705dc3d406e03ce5f403b4f05090e56b84c6bfe08989801b46707286bbfd6',
+    '3ce8ee5c5aeadcc3712628cfce8c88896722ed26327903b63aa4a1cfe8ed3a89',
   'expected/cs-plan-revised.json':
-    'c515b53ca8ff752ff9374c831bb8137ed92d14e53b50e4dfd2b4e6bda29dcd27',
+    '1b00c98918b533ba76b72eee37a986753e861d7a31f4bb4015fd36659ef9a7c9',
   'expected/cs-selected-plan-gone.json':
-    '7209b3c98768701dfee035eae752e1bd0da9dd4bc1f2a56d2a80b631f43966a6',
+    '330cd4e2fbc6429b949231af4f52a704176847e198ffea88f70ec675085d55ce',
   'expected/cs-share-base-slashes.json':
-    'd4cd81b306c289d65ad1d9b7084405e366ebff109d308273eb682eb5a60fb74e',
+    'e2289306023ec851b8e9eec890bea42b48d234afe0fa18c2066e3ed17281bcba',
   'expected/cs-standard-policies-404.json':
-    '77749c344da5b54b2fb6617686bd6165f5aa93625ce612a9342dea1a9f4a8981',
+    '57d44957f8399c314421b504f7d40c1cb09df97a4d3c4417c6afeb16ec71c580',
   'expected/cs-standard-policies-503.json':
-    '98b8ef8bd7a33bbac880814eaa3f34a958bc8eb34ebceede0d021513bcdbf7ae',
+    '3853bf4dd134dbb76a5e4612b4853b4319dbc4e5d0f4e083be314b3a7c4b0914',
   'expected/cs-standard-policies-foreign-link.json':
-    'b0f063b21dfddacf29d6991ba5650d534b9bed1ae15a272ce4d1dc52700d0280',
+    '13212cb78c64a0b7ff7dcbd836de3f6c1423db509072e962c8698acee2f94d8e',
   'expected/cs-standard-policies-other-plan.json':
-    '522615adb85cd1dc9f0aacd6a1eba0c508069701a49585d44fa5f0fe782e475b',
+    '31252f994231980a200dd92780b99f359c801f68026e7c24c45123910429647b',
   'expected/cs-standard-policies-other-revision.json':
-    '33b2c9e9aeb7eba077207c145f6a7c131d260e36e005b530ac6e1578180cc60e',
+    'f41a65304bbe931a44dffea2af93c7fe533bf3d9dd1f4c6992c814fa888ff509',
   'expected/cs-standard-policies-review-changed.json':
-    'bfbcb645df5ae5246d33b0604c6651c0bef8294ca98be6d9f5e1078fd692cdb4',
+    'fe9afbcb0b7ef05d9d4cb064bb8013123ecb56778af72f4732630ce48f0f095f',
   'expected/cs-standard-policies-without-link.json':
-    '523f841b9089f13f639c053531ea3e45cbb85618567621d35758c0340f602cd2',
+    'c4b8f7f18c72470ed2d0f9b7247b729bf0b5f029bd36f5c94af1ff4057a8ca63',
   'expected/cs-standard-ready.json':
-    '83878d0b14bc82a17fc53efa0882f4e5ff1d534e7b1c0883e5b6247af99d52c9',
+    '640da558386675817a60b542ce0cbca40ecbdff8c16e818537893722d97ccf59',
   'expected/cs-standard-revision-unknown.json':
-    '4f3828bdd64e851bc44495264e7232d88bc9b6d0182a369833f9ca5be5fb5150',
+    '4e9a51e68a40c49b6cf09d00196e30dba261f49ce7b940020cc8625317117cb8',
   'expected/cs-standard-unavailable.json':
-    'e0c5c7c985e02aa0e821915fc92de5247fabfd49f1e14fa563f425a4b14a8b8c',
+    '0a358c6f0f688f9577e28662e5b04086407a2c3b3acc1ed5b657098974e8228a',
   'expected/cs-standard-unusable.json':
-    '66cd3fa79e212655db32d00a181f202ca8e95b32c89ad3201f857634f176d8bc',
+    'da32d6d93d34a8bdd3c1fab16f4fe6a08a8a5aae486e7a16feb33c041502106f',
   'expected/cs-text-edge.json':
-    '6a2f6bded95891a73554dcddea4d61363b558fdbfa7d0548811c547f4db1e2e3',
+    'f3f1370905a4994fc619386969f871b42a09d6dabf59dd47a08a87a553634ac2',
   'expected/cs-unknown-requirement.json':
-    'a46c8a2a1a142d3fa7b8f16ce39f98e2375ce9a28c4356202039bade9f2f3eb0',
+    '9db1ee44477fc8d8f63c0180f1a426d35c432d3feda6eb149d9b29a081894e79',
   'expected/ds-plan-selected.json':
     '27182f098f169ac91021d0159a851aa128a145e7d33fe9fbb14d718fe2a0d48b',
   'expected/failure-vectors.json':

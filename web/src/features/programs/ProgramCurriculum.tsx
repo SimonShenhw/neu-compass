@@ -83,7 +83,9 @@ function CurriculumBody({
         <h2 data-prefix>{oneLine(data.prefix)}</h2>
         <p data-name>{oneLine(data.full_name)}</p>
       </header>
-      {data.notes && <Line kind="note">{collapseSpace(data.notes)}</Line>}
+      {/* The program's own notes are not shown: every program's is the seed's English note for whoever maintains it
+          ("Seed — Layer 3 expansion beyond AAI (2026-06)…"). What it tells a student, that the semesters below are a
+          guess no one checked against the catalog, the note above the semesters says. */}
       {props.planRevised && (
         <Line kind="info">
           这个项目的版本化方案有更新，之前选的目录版本与路径已清除，请重新选择。
