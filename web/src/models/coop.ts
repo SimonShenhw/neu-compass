@@ -62,11 +62,29 @@ export const emptyDraft: CoopDraft = {
   salary_range_usd: '',
 };
 export const invalidMessage = '有一项不符合要求，请检查后再提交。';
-const longFields = [
+// The caps POST /coop holds a body to (CoopUploadRequest in api/models.py), counted as the API counts them: characters,
+// not UTF-16 code units, once the ends are trimmed. relatedCourses caps how many course codes, relatedCourse each
+// one's length. coop.test.ts checks them against openapi.json.
+export const COOP_LIMITS = {
+  company: 200,
+  role: 200,
+  coop_term: 40,
+  interview_summary: 10000,
+  technical_questions: 10000,
+  salary_range_usd: 10000,
+  relatedCourses: 20,
+  relatedCourse: 32,
+} as const;
+const cappedFields = [
+  'company',
+  'role',
+  'coop_term',
   'interview_summary',
   'technical_questions',
   'salary_range_usd',
 ] as const;
+const characters = (text: string) => Array.from(text.trim()).length;
+const tooLong = (cap: number) => `最多 ${cap.toLocaleString('en-US')} 字。`;
 export function prepareSubmission(
   draft: CoopDraft,
   durationBadInput = false,
@@ -75,6 +93,9 @@ export function prepareSubmission(
   request: CoopUploadRequest | null;
 } {
   const errors: FieldErrors = {};
+  for (const name of cappedFields)
+    if (characters(draft[name]) > COOP_LIMITS[name])
+      errors[name] = tooLong(COOP_LIMITS[name]);
   for (const name of ['company', 'role'] as const)
     if (!draft[name].trim()) errors[name] = '公司和职位是必填项。';
   const duration =
@@ -85,9 +106,20 @@ export function prepareSubmission(
       (!Number.isInteger(duration) || duration < 1 || duration > 8))
   )
     errors.duration_months = '时长只能是 1–8 的整数，或留空。';
-  for (const name of longFields)
-    if (Array.from(draft[name].trim()).length > 10000)
-      errors[name] = '最多 10,000 字。';
+  const relatedCourses = [
+    ...new Set(
+      draft.related_courses
+        .split(/[,，、]/)
+        .map((code) => code.trim())
+        .filter(Boolean),
+    ),
+  ];
+  if (relatedCourses.length > COOP_LIMITS.relatedCourses)
+    errors.related_courses = `最多 ${COOP_LIMITS.relatedCourses} 门课。`;
+  else if (
+    relatedCourses.some((code) => characters(code) > COOP_LIMITS.relatedCourse)
+  )
+    errors.related_courses = `每门课最多 ${COOP_LIMITS.relatedCourse} 字。`;
   const industry = draft.industry;
   if (industry !== '' && !Object.hasOwn(industryLabels, industry))
     errors.industry = invalidMessage;
@@ -102,14 +134,7 @@ export function prepareSubmission(
       industry:
         industry === '' ? null : (industry as CoopUploadRequest['industry']),
       duration_months: duration,
-      related_courses: [
-        ...new Set(
-          draft.related_courses
-            .split(/[,，、]/)
-            .map((code) => code.trim())
-            .filter(Boolean),
-        ),
-      ],
+      related_courses: relatedCourses,
       interview_summary: nullable(draft.interview_summary),
       technical_questions: nullable(draft.technical_questions),
       salary_range_usd: nullable(draft.salary_range_usd),
