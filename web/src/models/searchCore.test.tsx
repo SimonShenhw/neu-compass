@@ -170,6 +170,11 @@ it.each([
     paragraph({ t: 'text', v: `${catalogIndex}?q=cs` }),
   ],
   [
+    'a second slash after the index is not',
+    `${catalogIndex}/cs/`,
+    paragraph({ t: 'text', v: `${catalogIndex}/cs/` }),
+  ],
+  [
     'the index without its slash is not',
     `[目录](${catalogIndex.slice(0, -1)})`,
     paragraph({ t: 'text', v: `[目录](${catalogIndex.slice(0, -1)})` }),

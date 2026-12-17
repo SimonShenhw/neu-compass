@@ -63,29 +63,39 @@ def test_every_button_is_a_followup(text):
     assert is_followup_query(text) is True
 
 
-@pytest.mark.parametrize("query", [
-    "这几门课怎么选？",
-    "这两门课哪门更难？",
-    "那几门课的作业多吗",
-    "这三门有什么区别",
-    "这些课都要考试吗？",
-    "这些课程哪门适合零基础",
-    "那些课都在 Boston 上吗",
-])
+@pytest.mark.parametrize(
+    "query",
+    [
+        "这几门课怎么选？",
+        "这两门课哪门更难？",
+        "那几门课的作业多吗",
+        "这三门有什么区别",
+        "这五门课哪门最难",
+        "那十门都要先修吗",
+        "这些课都要考试吗？",
+        "这些课程哪门适合零基础",
+        "那些课都在 Boston 上吗",
+    ],
+)
 def test_these_courses_point_back(query):
     assert is_followup_query(query) is True
 
 
-@pytest.mark.parametrize("query", [
-    # A bare 哪门 asks a new question.
-    "哪门课讲强化学习",
-    "哪门最适合零基础？",
-    "推荐几门基础课",
-    "有哪几门机器学习的课",
-    "这学期选哪几门课好",
-    "第一门课选什么",
-    "一共要修几门课",
-])
+@pytest.mark.parametrize(
+    "query",
+    [
+        # A bare 哪门 asks a new question.
+        "哪门课讲强化学习",
+        "哪门最适合零基础？",
+        "推荐几门基础课",
+        "有哪几门机器学习的课",
+        "这学期选哪几门课好",
+        "第一门课选什么",
+        "一共要修几门课",
+        # 这些 alone is not about courses.
+        "这些年 AI 方向的课变化大吗",
+    ],
+)
 def test_which_or_how_many_courses_is_a_new_question(query):
     assert is_followup_query(query) is False
 
@@ -99,7 +109,9 @@ def _no_model(api_client):
 
 def _meta(api_client, query, context, selection):
     # Shaped as the web sends it (SearchContext.tsx): ten results, the previous turn's courses as context.
-    response = api_client.post("/chat", json={"query": query, "k": 10, "context_course_ids": context, **selection})
+    response = api_client.post(
+        "/chat", json={"query": query, "k": 10, "context_course_ids": context, **selection}
+    )
     assert response.status_code == 200, response.text
     return json.loads(response.text.splitlines()[0])
 
@@ -108,8 +120,14 @@ def _legacy_aai(conn):
     """AAI as production has it: no version-scoped rules, a seeded first semester."""
     repo = ProgramRepository(conn)
     repo.add_program(Program(program_id="aai-ms", full_name="AAI", prefix="AAI"))
-    repo.upsert_required_course(ProgramRequiredCourse(
-        program_id="aai-ms", course_id="c-aai-6600", requirement_type="core", semester_recommended=1))
+    repo.upsert_required_course(
+        ProgramRequiredCourse(
+            program_id="aai-ms",
+            course_id="c-aai-6600",
+            requirement_type="core",
+            semester_recommended=1,
+        )
+    )
     return {"program_id": "aai-ms"}
 
 
@@ -124,8 +142,10 @@ def _selection(conn, kind):
     return {"program_id": plan.program_id, "plan": selection_data(plan)}
 
 
-@pytest.mark.parametrize("kind", [
-    "nothing selected", "legacy program", "program with version-scoped rules", "plan selected"])
+@pytest.mark.parametrize(
+    "kind",
+    ["nothing selected", "legacy program", "program with version-scoped rules", "plan selected"],
+)
 def test_every_button_answers_about_the_previous_courses_in_their_order(api_client, empty_db, kind):
     selection = _selection(empty_db, kind)
     _no_model(api_client)
@@ -142,6 +162,9 @@ def test_with_aai_selected_n25_and_qita_still_route_as_before(api_client, empty_
     normal retrieval and a course-selection ask to the program tier. #50: 其它 points at other courses."""
     selection = _legacy_aai(empty_db)
     _no_model(api_client)
-    assert _meta(api_client, "机器学习需要什么数学基础", SEVERAL, selection)["matched_via"] not in ("program", "context")
+    assert _meta(api_client, "机器学习需要什么数学基础", SEVERAL, selection)["matched_via"] not in (
+        "program",
+        "context",
+    )
     assert _meta(api_client, "推荐几门基础课", SEVERAL, selection)["matched_via"] == "program"
     assert _meta(api_client, "有没有其它类似的课？", SEVERAL, selection)["matched_via"] != "context"
