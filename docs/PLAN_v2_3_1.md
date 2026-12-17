@@ -51,7 +51,7 @@ hardening,**不改 sprint 范围,只改优先级 / acceptance criteria / 顺序*
 - **Schema soft-fields require evidence_snippets**: Pydantic validator enforces
 - **k=2 anonymity for Co-op**: enforced server-side at `POST /coop`
 - **OAuth domain whitelist via `is_email_allowed`**: split-on-`@` exact match
-- **F1 compliance red lines**: no payments, no commercialization, no investor money
+- **Compliance red lines**: no payments, no commercialization, no investor money
 - **Test discipline (v2.3.1 升级)**: `uv run pytest tests/ -q` 必须 **Week 8 EOW
   ≥ 660 passed**(631 floor 仅 Week 7 ship 数;新 §3.3/3.4/3.6 应带测试自然抬到 660+)
 
@@ -116,7 +116,7 @@ KPI 5 替代了 v2.3 §2.2 的"non-blocking 等待"姿态。具体 outreach acti
 | **Total (Gemini-only path)** | | | **~$2.50** | |
 | **Total (含 cross-judge)** | | | **~$4.00** | |
 
-F1 个人预算约束: < $10 Week 8 上限,留 $6+ buffer 给 retry / debug / 1.5x 预估膨胀。
+个人预算约束: < $10 Week 8 上限,留 $6+ buffer 给 retry / debug / 1.5x 预估膨胀。
 
 ### 2.5 Risk register (NEW in v2.3.1)
 

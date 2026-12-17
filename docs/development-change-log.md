@@ -5366,7 +5366,7 @@ R4c（#39）10-28 合并以后，React 前端的每一页都接上了真实接�
 
 ### 已实现
 
-1. **侧栏**：拿掉「高级筛选」（R1 只放了入口，里面一句「筛选交互将在后续接入；R1 只保留入口。」）和它的样式。页脚补回 Streamlit 页脚里的「课程数据可能滞后」「非商业 / F1 合规」，不带品牌名（侧栏上面已经有）。
+1. **侧栏**：拿掉「高级筛选」（R1 只放了入口，里面一句「筛选交互将在后续接入；R1 只保留入口。」）和它的样式。页脚补回 Streamlit 页脚里的「课程数据可能滞后」「非商业」，不带品牌名（侧栏上面已经有）。
 2. **演示页不进构建**（`vite.config.ts`；新文件 `src/demoRoutes.tsx`、`src/demoRoutes.none.tsx`）：
    - 九个演示路由从 `App.tsx` 搬进 `demoRoutes.tsx`：`offlineDemoRoutes` 是自己的离线外壳里的三个，`shellDemoRoutes` 是真实外壳里的六个（片段）。原来九个都在正式站点上，`/privacy-demo` 还套在真的外壳里演示删号。
    - 构建（`command === 'build'`，`build` 和 `build:dev-api` 都是）用 `resolve.alias` 把 `./demoRoutes` 换成 `demoRoutes.none.tsx`（两个都是 `null`），这些地址就落到 404。替换的路径写成从项目根起的 `/src/demoRoutes.none.tsx`，Vite 从项目根解析；没用 `import.meta.url`：Vitest 在 jsdom 下按网页转换配置，那里不是 `file:`（见验证记录）。

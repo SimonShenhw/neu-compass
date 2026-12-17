@@ -94,7 +94,7 @@
 
 ---
 
-## 6. Compliance / red lines (F1)
+## 6. Compliance / red lines
 
 | 项 | 状态 |
 |---|---|

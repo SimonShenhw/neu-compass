@@ -245,7 +245,7 @@ Each line is one JSON object, in order: `meta` → `token`* → (`error`?) → `
 
 Streamlit consumer: `app.streamlit_app.stream_assistant(api, body, state)` is the canonical generator. Tests pin shape via `_FakeApi` events.
 
-### 3.7 F1 compliance red lines (PLAN §9)
+### 3.7 Compliance red lines (PLAN §9)
 
 - No payment system, no commercialization, no investor money during MVP.
 - API key never in chat / Slack / email / screenshot. detect-secrets pre-commit is strict.

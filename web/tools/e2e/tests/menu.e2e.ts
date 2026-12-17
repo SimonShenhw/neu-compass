@@ -15,7 +15,7 @@ test('the menu opens with focus in it and the footer, and Escape gives focus bac
   // Seen, not only in the menu's text (review A35).
   const footer = menu.getByText(/课程数据可能滞后/);
   await expect(footer).toBeVisible();
-  await expect(footer).toContainText('非商业 / F1');
+  await expect(footer).toContainText('非商业');
   expect(
     await menu.evaluate((dialog) => dialog.contains(document.activeElement)),
   ).toBe(true);

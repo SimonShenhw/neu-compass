@@ -50,7 +50,7 @@ CREATE TABLE user_courses (
 
 ### 1.3 不在 v3.0
 
-- 私聊 / DM:超出 F1 合规边界(社交平台嫌疑)
+- 私聊 / DM:超出合规边界(社交平台嫌疑)
 - 评分 / review:有 honor code 风险,且 RMP 已经覆盖
 - 课程推荐:跟 search 路径混淆,留到 v4.0
 
@@ -167,7 +167,7 @@ scrapers/reddit.py 已经 mock-tested + PRAW 接口稳。等 `.env` 加上 PRAW 
 
 v3.0 设计每个新功能时,过这 5 个 gate:
 
-1. **F1 合规**: 商业化嫌疑?支付?投资?— 任一是 → 不做
+1. **合规**: 商业化嫌疑?支付?投资?— 任一是 → 不做
 2. **k-anonymity**: 涉及用户数据交叉吗?有 k 阈值吗?
 3. **真数据驱动**: 用 ≥ 500 真 query log 验证过假设吗?还是凭"应该"?
 4. **Latency budget**: 加上后 p95 < 300ms 吗?

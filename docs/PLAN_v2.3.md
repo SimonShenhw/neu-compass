@@ -37,7 +37,7 @@ v2.3 是 Week 8 forward plan,定位转移:
 - **Schema soft-fields require evidence_snippets**: Pydantic validator enforces
 - **k=2 anonymity for Co-op**: enforced server-side at `POST /coop`
 - **OAuth domain whitelist via `is_email_allowed`**: split-on-`@` exact match
-- **F1 compliance red lines**: no payments, no commercialization, no investor money
+- **Compliance red lines**: no payments, no commercialization, no investor money
 - **Test discipline**: `uv run pytest tests/ -q` 必须 **631+ passed** (Week 7 ship 数);别 merge red
 
 Cold start ~70s, bimodal latency ~3ms alias / ~47ms hybrid+rerank+blend, schema 1.1 active.

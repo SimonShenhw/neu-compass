@@ -87,8 +87,7 @@ backward-compatible (subclass of Course).
   buttons.
 - Hero pill count now live from `/ready` (was a hardcoded "6,469" that
   went stale every re-scrape); sidebar brand block; friendly empty state
-  for the detail column; footer disclaimer (非官方 · 数据可能滞后 · F1
-  合规) on both pages.
+  for the detail column; footer disclaimer (非官方 · 数据可能滞后 · 非商业) on both pages.
 
 ## Verification
 

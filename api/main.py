@@ -385,7 +385,7 @@ def create_app(*, run_startup: bool = True, admission_guard: AdmissionGuard | No
     app = FastAPI(
         title="NEU-Compass API",
         version="0.1.0",
-        description="Course RAG + Co-op API. Internal MVP — F1 compliance, not commercial.",
+        description="Course RAG + Co-op API. Internal MVP — not commercial.",
         lifespan=lifespan if run_startup else None,
         # R2a: a JSON body needs a JSON Content-Type, which another origin can only send after a CORS preflight. This is
         # the first barrier against cross-site writes that ride on the session cookie; api/csrf.py is the second. It is

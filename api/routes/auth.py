@@ -92,7 +92,7 @@ def web_redirect_uris() -> set[str]:
         "**Domain whitelist** is enforced inside JWT-claim validation — "
         "non-NEU emails get 401 (PLAN §3.5: split-on-`@` exact match, NOT "
         "substring; `attacker@husky.neu.edu.evil.com` is rejected).\n\n"
-        "**F1 compliance**: no payment surface, no commercialization. The "
+        "**Non-commercial**: no payment surface, no commercialization. The "
         "Google client must be set up under the developer's personal "
         "Google Cloud project — credentials never enter version control.\n\n"
         "**Session** (R2a): `\"session\": \"token\"` (the default) returns the "

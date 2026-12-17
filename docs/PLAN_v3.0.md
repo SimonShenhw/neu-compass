@@ -30,7 +30,7 @@ v2.3 / v2.3.1 还 alive 的项目(§3.9 Streamlit WS verify、§3.1-3.10 真 tra
 
 ## 1. v2.3 invariants still in force
 
-[ADR-0001 / 0013-0016] / k=2 anonymity / OAuth domain / F1 红线 / 测试 floor 全部不变。详见 `docs/PLAN_v2.3.md` §1。
+[ADR-0001 / 0013-0016] / k=2 anonymity / OAuth domain / 非商业红线 / 测试 floor 全部不变。详见 `docs/PLAN_v2.3.md` §1。
 
 **新增 invariant** (Week 9 perf 实测后):
 - **`rag/onnx_backend.py` 是 ship-ready 的二级 backend**;`INFERENCE_BACKEND=onnx + ONNX_PROVIDERS=CUDAExecutionProvider` 在 RTX 5090 cu130 上 startup 11x 快(70s → 6s)

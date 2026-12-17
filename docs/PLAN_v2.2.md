@@ -29,7 +29,7 @@ These do **not** change in v2.2. If anything in §3 contradicts them, §1 wins.
 - **Schema soft-fields require evidence_snippets**: Pydantic validator enforces
 - **k=2 anonymity for Co-op**: enforced server-side at `POST /coop`
 - **OAuth domain whitelist via `is_email_allowed`**: exact match on `@domain`, not substring
-- **F1 compliance red lines**: no payments, no commercialization, no investor money, OAuth domain-restricted to husky.neu.edu / northeastern.edu
+- **Compliance red lines**: no payments, no commercialization, no investor money, OAuth domain-restricted to husky.neu.edu / northeastern.edu
 - **Test discipline**: `uv run pytest tests/ -q` must show **601+ passed** at all times. Don't merge red.
 
 Cold start (70s on first BGEM3 encode), bimodal latency (~3ms alias, ~45ms hybrid), SQLite parameter binding via `?`, status='indexed' filter — all still apply. See v2.1 §3 for full details.

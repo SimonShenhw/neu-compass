@@ -180,7 +180,7 @@ Mostly model load. Embedding 100 docs after warm-up is ~5s.
 - Helper: `schemas.coop.is_uniquely_identifying`.
 - **Enforce in the API layer (Week 6) before write.**
 
-### 3.5 F1 compliance red lines (PLAN §9)
+### 3.5 Compliance red lines (PLAN §9)
 
 - No payment system, no commercialization, no investor money during MVP.
 - API key never in chat / Slack / email / screenshot. detect-secrets pre-commit is strict.
