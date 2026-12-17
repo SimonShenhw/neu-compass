@@ -212,20 +212,25 @@ def test_deploy_fails_closed(scenario: str) -> None:
         assert "deploy checks failed" in result.stdout
 
 
+# (parameters, environment, what is missing). 中文：（参数, 环境变量, 缺的是哪样）。
 NO_NAS = (
-    ("", ("-NasHost", "-NasUser")),
-    ("-NasHost review-only.invalid", ("-NasUser",)),
-    ("-NasUser review-only", ("-NasHost",)),
-    ("-NasHost ' ' -NasUser review-only", ("-NasHost",)),
+    ("", "", ("-NasHost", "-NasUser")),
+    ("-NasHost review-only.invalid", "", ("-NasUser",)),
+    ("-NasUser review-only", "", ("-NasHost",)),
+    ("-NasHost ' ' -NasUser review-only", "", ("-NasHost",)),
+    ("-NasHost '' -NasUser review-only", "", ("-NasHost",)),
+    ("-NasHost review-only.invalid -NasUser ' '", "", ("-NasUser",)),
+    ("", "$env:NEU_NAS_HOST = 'review-only.invalid'", ("-NasUser",)),
+    ("", "$env:NEU_NAS_USER = 'review-only'", ("-NasHost",)),
 )
 
 
-@pytest.mark.parametrize(("nas_args", "missing"), NO_NAS)
-def test_deploy_has_no_nas_of_its_own(nas_args: str, missing: tuple[str, ...]) -> None:
+@pytest.mark.parametrize(("nas_args", "env", "missing"), NO_NAS)
+def test_deploy_has_no_nas_of_its_own(nas_args: str, env: str, missing: tuple[str, ...]) -> None:
     """No host or account is built in: without both, as parameters or NEU_NAS_HOST / NEU_NAS_USER, the deploy stops
     before it connects to anything and says what to set. 中文：脚本里没有内置的主机名和账号名；缺一样就在连接任何
     东西之前停下，并说明要设什么。"""
-    result = _run_deploy("success", nas_args=nas_args)
+    result = _run_deploy("success", nas_args=nas_args, env=env)
     assert result.returncode != 0, result.stdout + result.stderr
     assert "no NAS to deploy to: set " in result.stdout
     for name in ("-NasHost", "-NasUser"):
@@ -255,6 +260,6 @@ def test_deploy_acceptance_with_windows_powershell_5(monkeypatch: pytest.MonkeyP
         *WEB_FAILURES,
     ):
         test_deploy_fails_closed(scenario)
-    for nas_args, missing in NO_NAS:
-        test_deploy_has_no_nas_of_its_own(nas_args, missing)
+    for nas_args, env, missing in NO_NAS:
+        test_deploy_has_no_nas_of_its_own(nas_args, env, missing)
     test_deploy_takes_the_nas_from_the_environment()
