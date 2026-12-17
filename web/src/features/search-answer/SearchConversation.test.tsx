@@ -113,8 +113,10 @@ it('followups only occur on the last eligible ended turn, and busy blocks callba
   rerender(<SearchConversation {...p} turns={[a, b]} />);
   await userEvent
     .setup()
-    .click(screen.getByRole('button', { name: '先修要求是什么？' }));
-  expect(p.onFollowUp).toHaveBeenCalledExactlyOnceWith('先修要求是什么？');
+    .click(screen.getByRole('button', { name: '这门课的先修要求是什么？' }));
+  expect(p.onFollowUp).toHaveBeenCalledExactlyOnceWith(
+    '这门课的先修要求是什么？',
+  );
   if (b.meta?.kind !== 'ok') throw Error('fixture');
   for (const matched_via of ['rejected', 'empty']) {
     rerender(
