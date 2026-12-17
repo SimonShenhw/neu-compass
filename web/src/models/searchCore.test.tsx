@@ -170,6 +170,30 @@ it.each([
     paragraph({ t: 'text', v: `${catalogIndex}?q=cs` }),
   ],
   [
+    'the bare address, before an English full stop',
+    `See ${catalogIndex}.`,
+    paragraph(
+      { t: 'text', v: 'See ' },
+      { t: 'link', v: catalogIndex, href: catalogIndex },
+      { t: 'text', v: '.' },
+    ),
+  ],
+  [
+    'a %-escape written onto the index is not, bare',
+    `见 ${catalogIndex}%63s/ 一页`,
+    paragraph({ t: 'text', v: `见 ${catalogIndex}%63s/ 一页` }),
+  ],
+  [
+    'a %-escape written onto the index is not, in a markdown link',
+    `[目录](${catalogIndex}%63s/)`,
+    paragraph({ t: 'text', v: `[目录](${catalogIndex}%63s/)` }),
+  ],
+  [
+    'a %-escape written onto the index is not, in an autolink',
+    `<${catalogIndex}%63s/>`,
+    paragraph({ t: 'text', v: `<${catalogIndex}%63s/>` }),
+  ],
+  [
     'a second slash after the index is not',
     `${catalogIndex}/cs/`,
     paragraph({ t: 'text', v: `${catalogIndex}/cs/` }),
