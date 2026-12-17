@@ -22,6 +22,8 @@ POWERSHELL = next(
 pytestmark = pytest.mark.skipif(POWERSHELL is None, reason="PowerShell is not installed")
 
 MOCK_RUNNER = r"""
+Remove-Item Env:NEU_NAS_HOST, Env:NEU_NAS_USER -ErrorAction SilentlyContinue
+__ENV__
 $global:reviewScenario = '__SCENARIO__'
 $global:reviewProbeCount = 0
 $global:reviewNow = [datetime]'2026-09-30T12:00:00'
@@ -30,6 +32,7 @@ function wsl { throw 'Unexpected WSL operation in offline test' }
 function scp { throw 'Unexpected file transfer in offline test' }
 function ssh {
     $command = $args[-1]
+    Write-Host "REVIEW_SSH: $command"
     $global:LASTEXITCODE = 0
     if ($command -match 'docker compose up') {
         Write-Host "REVIEW_COMPOSE: $command"
@@ -127,7 +130,7 @@ function Invoke-WebRequest {
     throw "Unexpected HTTP operation in offline test: $Uri"
 }
 try {
-    & '__DEPLOY_SCRIPT__' -SkipCode -NoBuild -Force -NasHost review-only.invalid -ReadyTimeoutSeconds 5
+    & '__DEPLOY_SCRIPT__' -SkipCode -NoBuild -Force __NAS_ARGS__ -ReadyTimeoutSeconds 5
 } catch {
     Write-Error $_
     exit 1
@@ -146,15 +149,19 @@ WEB_FAILURES = (
 SUCCESSES = ("success", "transient", "web_policy_reordered", "web_policy_repeated_later")
 
 
-def _run_deploy(scenario: str) -> subprocess.CompletedProcess[str]:
+# The NAS the runs deploy to; NEU_NAS_HOST and NEU_NAS_USER are cleared first, so only what a test gives counts.
+# 中文：部署目标；先清掉 NEU_NAS_HOST 和 NEU_NAS_USER，只算测试自己给的。
+NAS_ARGS = "-NasHost review-only.invalid -NasUser review-only"
+
+
+def _run_deploy(scenario: str, *, nas_args: str = NAS_ARGS, env: str = "") -> subprocess.CompletedProcess[str]:
     script_path = str(PROJECT_ROOT / "scripts" / "deploy.ps1")
     if sys.platform != "win32" and POWERSHELL and POWERSHELL.lower().endswith(".exe"):
         script_path = subprocess.run(
             ["wslpath", "-w", script_path], check=True, capture_output=True, text=True,
         ).stdout.strip()
-    source = MOCK_RUNNER.replace("__SCENARIO__", scenario).replace(
-        "__DEPLOY_SCRIPT__", script_path.replace("'", "''"),
-    )
+    source = (MOCK_RUNNER.replace("__SCENARIO__", scenario).replace("__ENV__", env)
+              .replace("__NAS_ARGS__", nas_args).replace("__DEPLOY_SCRIPT__", script_path.replace("'", "''")))
     encoded = base64.b64encode(source.encode("utf-16-le")).decode("ascii")
     assert POWERSHELL is not None
     # Process-only policy override for our local fixture; never changes host policy.
@@ -205,6 +212,36 @@ def test_deploy_fails_closed(scenario: str) -> None:
         assert "deploy checks failed" in result.stdout
 
 
+NO_NAS = (
+    ("", ("-NasHost", "-NasUser")),
+    ("-NasHost review-only.invalid", ("-NasUser",)),
+    ("-NasUser review-only", ("-NasHost",)),
+    ("-NasHost ' ' -NasUser review-only", ("-NasHost",)),
+)
+
+
+@pytest.mark.parametrize(("nas_args", "missing"), NO_NAS)
+def test_deploy_has_no_nas_of_its_own(nas_args: str, missing: tuple[str, ...]) -> None:
+    """No host or account is built in: without both, as parameters or NEU_NAS_HOST / NEU_NAS_USER, the deploy stops
+    before it connects to anything and says what to set. 中文：脚本里没有内置的主机名和账号名；缺一样就在连接任何
+    东西之前停下，并说明要设什么。"""
+    result = _run_deploy("success", nas_args=nas_args)
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "no NAS to deploy to: set " in result.stdout
+    for name in ("-NasHost", "-NasUser"):
+        assert (f"{name} (or $env:NEU_NAS_" in result.stdout) == (name in missing), result.stdout
+    assert "REVIEW_SSH:" not in result.stdout and "REVIEW_PROBE:" not in result.stdout
+    assert "=== NEU-Compass deploy ===" not in result.stdout
+
+
+def test_deploy_takes_the_nas_from_the_environment() -> None:
+    result = _run_deploy("success", nas_args="",
+                         env="$env:NEU_NAS_HOST = 'review-only.invalid'; $env:NEU_NAS_USER = 'review-only'")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "target  : review-only@review-only.invalid" in result.stdout
+    assert "REVIEW_PROBE: http://review-only.invalid:8000/ready" in result.stdout and "Deploy done" in result.stdout
+
+
 @pytest.mark.skipif(shutil.which("powershell.exe") is None, reason="Windows PowerShell 5 unavailable")
 def test_deploy_acceptance_with_windows_powershell_5(monkeypatch: pytest.MonkeyPatch) -> None:
     """Legacy PowerShell must execute UTF-8 comments/code, not silently skip compose."""
@@ -218,3 +255,6 @@ def test_deploy_acceptance_with_windows_powershell_5(monkeypatch: pytest.MonkeyP
         *WEB_FAILURES,
     ):
         test_deploy_fails_closed(scenario)
+    for nas_args, missing in NO_NAS:
+        test_deploy_has_no_nas_of_its_own(nas_args, missing)
+    test_deploy_takes_the_nas_from_the_environment()
