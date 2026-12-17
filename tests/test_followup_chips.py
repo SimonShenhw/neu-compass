@@ -75,6 +75,7 @@ def test_every_button_is_a_followup(text):
         "这些课都要考试吗？",
         "这些课程哪门适合零基础",
         "那些课都在 Boston 上吗",
+        "这些课本身难吗",
     ],
 )
 def test_these_courses_point_back(query):
@@ -102,6 +103,7 @@ def test_these_courses_point_back(query):
         "除了这几门，还有别的数据库课吗",
         "除这些课以外有没有讲强化学习的",
         "除去那几门课还剩哪些选修",
+        "除开这几门，还有哪些推荐",
     ],
 )
 def test_which_or_how_many_courses_is_a_new_question(query):
