@@ -1262,7 +1262,7 @@
   - 最终结果：**2612 passed, 5 warnings in 184.95s (0:03:04)**。
   - 相比 07C（2574 项）净新增 **38 项**回归测试（2574 → 2612），全部通过，0 失败、0 跳过。
   - 5 个警告仍为 3 个已知的 Python 3.12 SWIG 类型弃用警告以及 2 个 FastAPI/AnyIO HTTP 422 常量弃用警告。
-- **依赖锁定核对**：`/home/shen_haowei/.local/bin/uv lock --check` 返回 `Resolved 220 packages in 4ms`，完全同步。
+- **依赖锁定核对**：`~/.local/bin/uv lock --check` 返回 `Resolved 220 packages in 4ms`，完全同步。
 
 ### 发布状态与全阶段收束
 
@@ -1364,7 +1364,7 @@
 ### 发布状态与下一段
 
 - 线上运行的仍是 `1c1b601` 构建的镜像；本批只改构建约束，合并后不需要单独部署。
-- 2026-10-04 约 21:55 UTC，NAS 非正常停机（没有关机记录，原因不明），22:14 UTC 自动重启，服务随之恢复、没有报错。UGOS 重启后把项目目录改回 root:root，下次部署前要先 `sudo chown -R shenhaowei:docker /volume1/docker/neu-compass`。
+- 2026-10-04 约 21:55 UTC，NAS 非正常停机（没有关机记录，原因不明），22:14 UTC 自动重启，服务随之恢复、没有报错。UGOS 重启后把项目目录改回 root:root，下次部署前要先 `sudo chown -R <nas-user>:docker /volume1/docker/neu-compass`。
 - 仍遗留（与 09 相同，本批未处理）：单独重跑 v1.5 的 core 会把 2 份方案降级；v1.6 验收清单里有 35 门占位课；验证器对旧库的 ALTER 漂移和 0 字节输入过严；`rehearse_recovery.py` 用 `hash()` 做种子；回答引用 64 位 snapshot_id 显得冗长；/chat 还没有回答质量评测集。
 
 ## 11 — v1.5 防降级与恢复演练确定性（2026-10-05）
@@ -1723,7 +1723,7 @@
 
 ### 上线记录（main `4ae60a3` = PR #2–#5，2026-10-07 11:37 UTC 起）
 
-- 部署前：NAS 约 37 小时前重启过，UGOS 又把项目目录改回 root:root（2569 个条目）。用户跑了 `sudo chown -R shenhaowei:docker /volume1/docker/neu-compass`，之后没有不属于 shenhaowei 的条目。
+- 部署前：NAS 约 37 小时前重启过，UGOS 又把项目目录改回 root:root（2569 个条目）。用户跑了 `sudo chown -R <nas-user>:docker /volume1/docker/neu-compass`，之后没有不属于部署账号的条目。
 - 步骤和 10-04 相同，构建与切换分开，构建失败不会影响线上：
   1. 线上库一致性备份 `runtime-data/backups/prerelease-20261007-113628.db`（quick_check ok；courses 6469、users 2、coop_experiences 30、query_log 1499、course_catalog_sources 6467）。给运行中的镜像打回退标签 `neu-compass:rollback-20261007`（`57464a30d708`，即 10-04 的镜像）。
   2. 上传代码，排除规则同 `deploy.ps1`。打包出来的 221 个文件逐个在 NAS 上核对 sha256，全部一致；`.env` 的哈希相同，没有覆盖。

@@ -6,7 +6,7 @@ Proposed - 2026-04-30 (Week 2 末做 latency 实测后转 Accepted)
 
 ## 背景
 
-v1.2 计划假设 PROJECT_ROOT = `/home/haowei/neu-compass`（纯 WSL2 路径），但实际开发环境项目代码 checkout 在 H:\neu-compass（Windows NTFS）。
+v1.2 计划假设 PROJECT_ROOT = `~/neu-compass`（纯 WSL2 路径），但实际开发环境项目代码 checkout 在 H:\neu-compass（Windows NTFS）。
 WSL2 通过 9P 协议访问 `/mnt/h/` 有跨文件系统 I/O 损耗，对 SQLite 高频读写 + FAISS index mmap 不友好。
 
 ## 决策

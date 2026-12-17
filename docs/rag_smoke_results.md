@@ -45,8 +45,8 @@ torch.cuda.is_available(): True
 
 ```
 => rebuilding FAISS index
-   db:    /home/shen_haowei/neu-compass-data/courses.db
-   index: /home/shen_haowei/neu-compass-data/faiss_index
+   db:    ~/neu-compass-data/courses.db
+   index: ~/neu-compass-data/faiss_index
    filter: status=indexed
 => embedded     : 1
    skipped (no raw_text): 0
@@ -203,7 +203,7 @@ uv run python scripts/seed_aai6600.py
 uv run python -c "
 from db.connection import connect
 from db.repository import CourseRepository
-conn = connect('/home/shen_haowei/neu-compass-data/courses.db')
+conn = connect('$HOME/neu-compass-data/courses.db')
 repo = CourseRepository(conn)
 if repo.get_status('neu-aai-6600') == 'pending':
     repo.mark_indexed('neu-aai-6600')
