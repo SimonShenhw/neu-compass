@@ -17,7 +17,7 @@ export interface paths {
      *
      *     **Domain whitelist** is enforced inside JWT-claim validation — non-NEU emails get 401 (PLAN §3.5: split-on-`@` exact match, NOT substring; `attacker@husky.neu.edu.evil.com` is rejected).
      *
-     *     **F1 compliance**: no payment surface, no commercialization. The Google client must be set up under the developer's personal Google Cloud project — credentials never enter version control.
+     *     **Non-commercial**: no payment surface, no commercialization. The Google client must be set up under the developer's personal Google Cloud project — credentials never enter version control.
      *
      *     **Session** (R2a): `"session": "token"` (the default) returns the signed token as `session_token`, as before. `"session": "cookie"` sets it instead as the HttpOnly cookie `__Host-nc_api_session` (Secure, Path=/, SameSite=Lax, as long as the token lasts) and returns `session_token: null`; the web front end uses this. The cookie mode must come from an allowed web origin with `X-NEU-Compass: 1`, or it gets the fixed CSRF 403 before the code is exchanged: a page elsewhere must not log the browser into an account of its choosing.
      *

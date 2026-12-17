@@ -32,7 +32,7 @@ it('the footer says what Streamlit’s does, and no filters wait to be built (R6
   );
   expect(
     screen.getByText(
-      '非官方学生工具 · 课程数据可能滞后，选课请以官方目录为准 · 非商业 / F1 合规',
+      '非官方学生工具 · 课程数据可能滞后，选课请以官方目录为准 · 非商业',
     ),
   ).toBeInTheDocument();
   expect(screen.queryByText('高级筛选')).not.toBeInTheDocument();

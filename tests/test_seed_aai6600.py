@@ -61,12 +61,14 @@ def test_build_course_workload_unset() -> None:
 # === v1.1 fields populated from syllabus ===
 
 def test_build_course_instructor_contact() -> None:
+    """The seed is public: the instructor's name, and no email, office hours or other contact.
+    中文：种子是公开的：只有教师姓名，没有邮箱、答疑时间或其他联系人。"""
     c = build_course()
     assert c.instructor_contact is not None
-    assert c.instructor_contact.name == "Dr. Hema Seshadri"
-    assert c.instructor_contact.email == "h.seshadri@northeastern.edu"
-    assert c.instructor_contact.secondary_contact is not None
-    assert "John Wilder" in c.instructor_contact.secondary_contact
+    assert c.instructor_contact.model_dump() == {
+        "name": "Dr. Hema Seshadri", "email": None, "office_hours": None, "secondary_contact": None,
+    }
+    assert "@" not in c.model_dump_json()
 
 
 def test_build_course_textbooks() -> None:

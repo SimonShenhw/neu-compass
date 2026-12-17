@@ -132,7 +132,7 @@ curl -i -X POST https://oauth2.googleapis.com/token \
 ### 3.2 更新 incident 记录
 
 - `docs/postmortem_week7.md` 已经覆盖部署期间的 8 类踩坑;secret leak 不在其中(单独事项)
-- 在私人 incident log 里记一笔(项目级 incident.md 不入 git,F1 合规):
+- 在私人 incident log 里记一笔(项目级 incident.md 不入 git):
   ```
   2026-05-05 secret rotation
   - Cause: client_secret 截图在团队 chat 暴露过(.env 操作截图)
@@ -154,4 +154,4 @@ curl -i -X POST https://oauth2.googleapis.com/token \
 - Google Cloud OAuth 2.0 client secret rotation 官方:[https://support.google.com/cloud/answer/15549257](https://support.google.com/cloud/answer/15549257)
 - 项目本地实现:[api/google_oauth.py](../api/google_oauth.py) `exchange_code_for_token`(R2a 从 app/auth.py 搬来)
 - 配置层:`config.settings.google_oauth_client_secret` (pydantic-settings,lru_cache 单例)
-- F1 合规红线:`PLAN_v2.3.md` §1 + `README.md` §红线
+- 合规红线:`PLAN_v2.3.md` §1 + `README.md` §红线

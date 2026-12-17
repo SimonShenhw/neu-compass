@@ -1,13 +1,17 @@
 """One-shot RMP GraphQL probe: confirm endpoint, find NEU school id, fetch a
-sample teacher search response. Saves the JSON to tests/fixtures/rmp/ for
-fixture-backed parser tests.
+sample teacher search response. With --save, writes both responses to
+data/raw/rmp_probe/ (ignored by git: they are real teachers and reviews), or
+to --out-dir.
 
 Run:
     uv run python scripts/probe_rmp.py
     uv run python scripts/probe_rmp.py --teacher "smith"
+    uv run python scripts/probe_rmp.py --save
 
 Not part of the regular pytest run — this is a manual probe to verify RMP's
-schema hasn't drifted.
+schema hasn't drifted. The parser tests read synthetic responses
+(tests/fixtures/rmp/); if the schema drifts, change their shape by hand to
+match what the probe saved, keeping the teachers and reviews made up.
 """
 
 from __future__ import annotations
@@ -64,16 +68,17 @@ query SearchTeacher($query: TeacherSearchQuery!) {
 }
 """
 
-OUT_DIR = PROJECT_ROOT / "tests" / "fixtures" / "rmp"
+OUT_DIR = PROJECT_ROOT / "data" / "raw" / "rmp_probe"
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--teacher", default="smith", help="teacher name search term")
-    p.add_argument("--save", action="store_true", help="save responses as fixtures")
-    args = p.parse_args()
-
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    p.add_argument("--save", action="store_true", help="save both responses as JSON")
+    p.add_argument("--out-dir", type=Path, default=OUT_DIR,
+                   help="where --save writes (default: data/raw/rmp_probe/, ignored by git)")
+    args = p.parse_args(argv)
+    out_dir = args.out_dir
 
     with httpx.Client(timeout=15.0, headers=HEADERS) as c:
         # 1) Find NEU school id
@@ -101,7 +106,8 @@ def main() -> int:
         print(f"=> NEU school id (chosen): {neu_id!r}")
 
         if args.save:
-            (OUT_DIR / "school_search.json").write_text(
+            out_dir.mkdir(parents=True, exist_ok=True)
+            (out_dir / "school_search.json").write_text(
                 json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8",
             )
 
@@ -116,10 +122,10 @@ def main() -> int:
         print(json.dumps(data, indent=2, ensure_ascii=False)[:3500])
 
         if args.save:
-            (OUT_DIR / "teacher_search.json").write_text(
+            (out_dir / "teacher_search.json").write_text(
                 json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8",
             )
-            print(f"\n=> saved fixtures to {OUT_DIR}")
+            print(f"\n=> saved responses to {out_dir}")
 
     return 0
 

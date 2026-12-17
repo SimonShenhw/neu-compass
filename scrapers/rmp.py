@@ -12,8 +12,9 @@ churned in past RMP releases:
   difficultyRating / difficultyRatingRounded   → currently `difficultyRatingRounded`
   wouldTakeAgain (per-rating bool)              → no longer surfaced; only
                                                    wouldTakeAgainPercent at teacher level
-If those drift again, refresh tests/fixtures/rmp/teacher_search.json via
-scripts/probe_rmp.py --save and update _parse_review_node accordingly.
+If those drift again, look at what scripts/probe_rmp.py --save writes (outside
+git), change the synthetic tests/fixtures/rmp/teacher_search.json to the new
+shape, and update _parse_review_node accordingly.
 """
 
 from __future__ import annotations

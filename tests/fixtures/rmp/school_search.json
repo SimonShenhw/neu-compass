@@ -6,72 +6,45 @@
           {
             "node": {
               "city": "Boston",
-              "id": "U2Nob29sLTY5Ng==",
-              "legacyId": 696,
-              "name": "Northeastern University",
+              "id": "U2Nob29sLXN5bnRoZXRpYy0x",
+              "legacyId": 1,
+              "name": "Example University",
               "state": "MA"
             }
           },
           {
             "node": {
               "city": "Seattle",
-              "id": "U2Nob29sLTE3MDg5",
-              "legacyId": 17089,
-              "name": "Northeastern University - Seattle",
+              "id": "U2Nob29sLXN5bnRoZXRpYy0y",
+              "legacyId": 2,
+              "name": "Example University - Seattle",
               "state": "WA"
             }
           },
           {
             "node": {
-              "city": "St Katharine Docks.",
-              "id": "U2Nob29sLTE5MjM2",
-              "legacyId": 19236,
-              "name": "Northeastern University London",
+              "city": "London",
+              "id": "U2Nob29sLXN5bnRoZXRpYy0z",
+              "legacyId": 3,
+              "name": "Example University London",
               "state": "LONDON"
             }
           },
           {
             "node": {
               "city": "Toronto",
-              "id": "U2Nob29sLTE4MTEx",
-              "legacyId": 18111,
-              "name": "Northeastern University - Toronto",
+              "id": "U2Nob29sLXN5bnRoZXRpYy00",
+              "legacyId": 4,
+              "name": "Example University - Toronto",
               "state": "ON"
             }
           },
           {
             "node": {
-              "city": "Muskogee",
-              "id": "U2Nob29sLTE0NDIx",
-              "legacyId": 14421,
-              "name": "Northeastern State University",
-              "state": "OK"
-            }
-          },
-          {
-            "node": {
-              "city": "San Jose",
-              "id": "U2Nob29sLTE3Mjc5",
-              "legacyId": 17279,
-              "name": "Northeastern University - Silicon Valley",
-              "state": "CA"
-            }
-          },
-          {
-            "node": {
-              "city": "Chicago",
-              "id": "U2Nob29sLTY5NA==",
-              "legacyId": 694,
-              "name": "Northeastern Illinois University",
-              "state": "IL"
-            }
-          },
-          {
-            "node": {
-              "city": "Tahlequah",
-              "id": "U2Nob29sLTY5NQ==",
-              "legacyId": 695,
-              "name": "Northeastern State University",
+              "city": "Springfield",
+              "id": "U2Nob29sLXN5bnRoZXRpYy01",
+              "legacyId": 5,
+              "name": "Example State University",
               "state": "OK"
             }
           }

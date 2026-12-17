@@ -178,7 +178,7 @@ cd /mnt/h/neu-compass
 # 假设 ONNX 文件已 export(2.2 GB on ~/neu-compass-data/onnx/)
 cat >> .env <<EOF
 INFERENCE_BACKEND=onnx
-ONNX_MODEL_DIR=/home/shen_haowei/neu-compass-data/onnx
+ONNX_MODEL_DIR=$HOME/neu-compass-data/onnx
 ONNX_PROVIDERS=CUDAExecutionProvider
 EOF
 # 重启 uvicorn → startup 6s 而不是 70s

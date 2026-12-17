@@ -12,12 +12,12 @@
 
 **为什么 Cloudflare Tunnel 而不是 ngrok / serveo / 上云?**
 
-| 方案 | 公网 URL | 免费 | F1 合规 | 团队多人共享 | 备注 |
+| 方案 | 公网 URL | 免费 | 合规 | 团队多人共享 | 备注 |
 |---|---|:---:|:---:|:---:|---|
 | **Cloudflare Tunnel** | ✅ 自定义子域 | ✅ | ✅ | ✅ | 选这个 |
 | ngrok 免费版 | ⚠️ 随机变化 | ✅ | ✅ | ❌ 单连接 | 调试用 OK |
 | 端口转发 + DDNS | ✅ | ✅ | ⚠️ ISP TOS | ✅ | 暴露 NAT 后端 |
-| Cloud (EC2/Fly) | ✅ | ⚠️ | ⚠️ 商业化嫌疑 | ✅ | F1 红线: 不商业化 |
+| Cloud (EC2/Fly) | ✅ | ⚠️ | ⚠️ 商业化嫌疑 | ✅ | 红线: 不商业化 |
 
 Cloudflare Tunnel 是 outbound-only (WSL → CF edge), NAT/防火墙穿透不需配置, 免费 tier 足够 ≤ 50 RPS 的 MVP.
 
@@ -194,7 +194,7 @@ curl -s https://compass.<your-zone>.com -o /dev/null -w "%{http_code}\n"  # 200
 
 ---
 
-## 9. F1 合规备忘
+## 9. 合规备忘
 
 - **不要在 Tunnel 上接收付款回调** — PLAN §9 红线
 - **OAuth redirect URL 必须是这个 Tunnel 子域** — Google Cloud Console 里改

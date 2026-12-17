@@ -32,15 +32,17 @@
 #   # http://api:8000 and http://web:8080 (compose service names).
 #   ssh -t ${NasUser}@${NasHost} sudo usermod -aG docker ${NasUser}
 #
-# Env var defaults (set in your PowerShell $PROFILE to avoid passing each time):
-#   $env:NEU_NAS_HOST = 'simonshen'
-#   $env:NEU_NAS_USER = 'shenhaowei'
-#   $env:NEU_NAS_PATH = '/volume1/docker/neu-compass'
+# The NAS's host and account have no default: pass -NasHost and -NasUser, or set them
+# (in your PowerShell $PROFILE, say, to avoid passing them each time). Without both
+# the script stops before it connects to anything.
+#   $env:NEU_NAS_HOST = '<nas-host>'
+#   $env:NEU_NAS_USER = '<nas-user>'
+#   $env:NEU_NAS_PATH = '/volume1/docker/neu-compass'   # optional; this is the default
 
 [CmdletBinding()]
 param(
-    [string]$NasHost     = $(if ($env:NEU_NAS_HOST) { $env:NEU_NAS_HOST } else { 'simonshen' }),
-    [string]$NasUser     = $(if ($env:NEU_NAS_USER) { $env:NEU_NAS_USER } else { 'shenhaowei' }),
+    [string]$NasHost     = $env:NEU_NAS_HOST,
+    [string]$NasUser     = $env:NEU_NAS_USER,
     [string]$NasPath     = $(if ($env:NEU_NAS_PATH) { $env:NEU_NAS_PATH } else { '/volume1/docker/neu-compass' }),
     [string]$WslDistro   = 'Ubuntu-24.04',
     [string]$WslDataDir  = '~/neu-compass-data',
@@ -54,6 +56,14 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$missing = @(
+    if ([string]::IsNullOrWhiteSpace($NasHost)) { '-NasHost (or $env:NEU_NAS_HOST)' }
+    if ([string]::IsNullOrWhiteSpace($NasUser)) { '-NasUser (or $env:NEU_NAS_USER)' }
+)
+if ($missing.Count -gt 0) {
+    Write-Host "  X no NAS to deploy to: set $($missing -join ' and ')" -ForegroundColor Red
+    exit 1
+}
 $ProjectRoot   = 'H:\neu-compass'
 $WslProject    = '/mnt/h/neu-compass'
 $NasTarget     = "${NasUser}@${NasHost}"

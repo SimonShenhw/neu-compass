@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Course RAG + Co-op MVP for NEU graduate students"
 requires-python = ">=3.11"
 readme = "README.md"
-license = { text = "MIT" }
+# No license: see README's License section. 中文：不授权，见 README 的 License 一节。
 
 dependencies = [
     # === Core framework ===

@@ -176,7 +176,7 @@ sequenceDiagram
 - **`is_email_allowed` 走 split-on-`@` 精确匹配** — 禁止子串攻击 (`attacker@husky.neu.edu.evil.com` 必拒)
 - **JWKS cache**: `lru_cache(maxsize=1)` 进程内缓存 Google JWKS;生产应在签名失败时强制刷新(MVP 接受)
 - **State token**: dev 可空,production MUST 用 per-request 随机 token + 验证(CSRF 防御)
-- **F1 合规**: OAuth 域名白名单 = husky.neu.edu / northeastern.edu only,**禁止商业化**
+- **合规**: OAuth 域名白名单 = husky.neu.edu / northeastern.edu only,**禁止商业化**
 
 ---
 

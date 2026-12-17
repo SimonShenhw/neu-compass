@@ -23,7 +23,7 @@ it multi-label queries top out below 1.0 by construction.
 
 Usage (PC WSL; needs the live API + GEMINI_API_KEY; ~100 judge calls):
   uv run python scripts/build_test_set_v04.py \
-      --base-url http://100.72.36.13:8000 \
+      --base-url http://<nas-host>:8000 \
       --db-path ~/neu-compass-data/courses.db
 """
 
