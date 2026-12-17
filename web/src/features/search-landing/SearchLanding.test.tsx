@@ -38,7 +38,7 @@ it.each(landingExpected)(
     expect(container.querySelector('a')).toBeNull();
   },
 );
-it('each landing button sends its own exact ID or query, not a display label', async () => {
+it('each landing button sends its own exact ID or question', async () => {
   const cb = callbacks(),
     user = userEvent.setup();
   render(<SearchLanding {...guest()} {...cb} />);
@@ -49,9 +49,20 @@ it('each landing button sends its own exact ID or query, not a display label', a
   await user.click(screen.getByRole('button', { name: '去看看' }));
   expect(cb.onOpenCoop).toHaveBeenCalledOnce();
   for (const q of SAMPLE_QUESTIONS)
-    await user.click(screen.getByRole('button', { name: q.label }));
+    await user.click(screen.getByRole('button', { name: q }));
+  expect(cb.onAsk.mock.calls.map(([q]) => q)).toEqual([...SAMPLE_QUESTIONS]);
+});
+it('a sample question asks exactly what its button says, so the conversation shows the question that was clicked', async () => {
+  const cb = callbacks(),
+    user = userEvent.setup();
+  const { container } = render(<SearchLanding {...guest()} {...cb} />);
+  const samples = [
+    ...container.querySelectorAll<HTMLElement>('[data-kind="sample"]'),
+  ];
+  expect(samples).toHaveLength(4);
+  for (const sample of samples) await user.click(sample);
   expect(cb.onAsk.mock.calls.map(([q]) => q)).toEqual(
-    SAMPLE_QUESTIONS.map((q) => q.query),
+    samples.map((sample) => sample.textContent),
   );
 });
 it.each(['programs', 'coop', 'aai-ms', 'cs-ms', 'ds-ms'])(

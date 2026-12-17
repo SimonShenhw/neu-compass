@@ -177,18 +177,18 @@ it('scenario and speed changes discard old timers and status, retry replays the 
   expect(screen.getByRole('button', { name: '重新加载' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'AAI · 4 门课' })).toBeNull();
 });
-it.each(SAMPLE_QUESTIONS.map((q, index) => ({ ...q, index })))(
-  'sample $label switches immediately to its real R3c synthetic conversation and hands off focus',
+it.each(SAMPLE_QUESTIONS.map((question, index) => ({ question, index })))(
+  'sample $question switches immediately to its real R3c synthetic conversation and hands off focus',
   async (q) => {
     vi.useFakeTimers();
     const result = page();
     await finish();
-    fireEvent.click(screen.getByRole('button', { name: q.label }));
+    fireEvent.click(screen.getByRole('button', { name: q.question }));
     expect(screen.queryByLabelText('搜索落地内容')).toBeNull();
     expect(screen.getByLabelText('搜索演示对话')).toHaveFocus();
     expect(
       result.container.querySelector('[data-kind="question"]'),
-    ).toHaveTextContent(q.query);
+    ).toHaveTextContent(q.question);
     expect(screen.getByText('正在查找相关的课…')).toBeInTheDocument();
     await finish();
     expect(screen.getByLabelText('回答状态')).toHaveTextContent('回答完成。');
@@ -206,13 +206,13 @@ const samplePhrases = [
   '和数据库相关的是',
   '机器学习方向的有',
 ];
-it.each(SAMPLE_QUESTIONS.map((q, index) => ({ ...q, index })))(
-  'sample $label plays its own chat sample at normal speed, and its 查看 and follow-up only write status',
+it.each(SAMPLE_QUESTIONS.map((question, index) => ({ question, index })))(
+  'sample $question plays its own chat sample at normal speed, and its 查看 and follow-up only write status',
   async (q) => {
     vi.useFakeTimers();
     page();
     await finish();
-    fireEvent.click(screen.getByRole('button', { name: q.label }));
+    fireEvent.click(screen.getByRole('button', { name: q.question }));
     await tick(399);
     expect(screen.getByText('正在查找相关的课…')).toBeInTheDocument();
     await finish();

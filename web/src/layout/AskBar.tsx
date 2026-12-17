@@ -17,8 +17,8 @@ export const QUERY_LOG_FALLBACK =
 // it are saved until it is unticked or the person logs out, which is what the API's capture notice says.
 export const CAPTURE_OFF = '回答内容不会保存（回答反馈功能目前关闭）。';
 export const CAPTURE_LABEL = '允许保存本次会话之后的回答，用于回答反馈';
-export const PLACEHOLDER =
-  '问任何课程问题：CS 5800 / 适合入门的 ML 课 / algo …';
+// Examples put to the live API on 12-16, as the landing's samples were (models/landing.ts).
+export const PLACEHOLDER = '问任何课程问题：CS 5800 / 讲深度学习的课 / algo …';
 // The custom property base.css reads for the page's scroll-margin-bottom, and the conversation's last turn for its
 // height.
 export const ASK_BAR_HEIGHT = '--ask-bar-height';

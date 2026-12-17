@@ -132,18 +132,17 @@ export function SearchLanding(props: SearchLandingProps) {
         <div className={styles.samples}>
           {SAMPLE_QUESTIONS.map((q) => (
             <Button
-              key={q.query}
+              key={q}
               data-kind="sample"
-              data-query={q.query}
-              onClick={() => props.onAsk(q.query)}
+              data-query={q}
+              onClick={() => props.onAsk(q)}
             >
-              {q.label}
+              {q}
             </Button>
           ))}
         </div>
         <p data-kind="note" className={styles.note}>
-          也可以直接用一句话问，比如「工作量最轻的 3 学分 ML
-          课」或「讲反向传播的课」。
+          也可以直接用一句话问，比如「计算机视觉的课」或「讲反向传播的课」。
         </p>
       </section>
     </section>

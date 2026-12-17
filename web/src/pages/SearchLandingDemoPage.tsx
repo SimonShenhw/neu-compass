@@ -31,7 +31,7 @@ function DemoSession({
         onFollowUp={(text) => setNotice(`演示：这里会接着问「${text}」`)}
         sourceFor={(query) =>
           demoSource(
-            sampleChat(SAMPLE_QUESTIONS.findIndex((q) => q.query === query)),
+            sampleChat(SAMPLE_QUESTIONS.findIndex((q) => q === query)),
             'normal',
             true,
           )
