@@ -369,7 +369,7 @@ neu-compass/
 
 ## 红线 (合规 + 安全)
 
-- **F1 合规**: 不商业化, 不收款, 不接受投资 (PLAN §9 红线)
+- **非商业**: 不商业化, 不收款, 不接受投资 (PLAN §9 红线)
 - **个人 API key 独立**: 不共享, 不进对话/Slack/邮件/截图
 - **pre-commit detect-secrets 严格模式**: 任何 secret 入 commit 直接 fail
 - **PII k-anonymity 强制**: 三元组 (company, role, term) 必须 ≥ 2 次出现才发布,server-side 在 `POST /coop` 强制
@@ -382,4 +382,4 @@ neu-compass/
 
 ## License
 
-MVP 阶段不发布 license。F1 合规要求项目纯 side project, 不商业化, 不接受 contribution PR until 法律审核完成 (见 PLAN §9.3 商业化前必做)。
+暂不授权：MVP 阶段不发布 license，保留所有权利；暂不接受外部 contribution PR。

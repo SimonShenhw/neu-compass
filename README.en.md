@@ -212,7 +212,7 @@ Full list: [docs/adr/](docs/adr/)
 
 ## Compliance + Security red lines
 
-- **F1 compliance**: no commercialization, no payment, no investor money (PLAN §9)
+- **Non-commercial**: no commercialization, no payment, no investor money (PLAN §9)
 - **Personal API keys are personal**: never share via chat / Slack / email / screenshot
 - **pre-commit detect-secrets in strict mode**: any detected secret fails the commit
 - **PII k-anonymity enforced**: (company, role, coop_term) triples must occur ≥ 2 times in the combined corpus before publish — server-side at `POST /coop`
@@ -224,6 +224,5 @@ Details: [docs/pii_redaction.md](docs/pii_redaction.md) + [PLAN v2.1 §3](docs/P
 
 ## License
 
-No license during MVP. F1 visa rules require this remain a non-commercial side
-project; external PR contributions are paused pending legal review (see
-PLAN §9.3 "before commercialization").
+Not licensed: no license is granted during the MVP, and all rights are
+reserved. External PR contributions are paused.
