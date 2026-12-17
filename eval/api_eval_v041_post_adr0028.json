@@ -1,7 +1,7 @@
 {
   "summary": {
     "label": "v041_post_adr0028",
-    "base_url": "http://simonshen:8000",
+    "base_url": "http://<nas-host>:8000",
     "test_set_version": "0.4",
     "k": 5,
     "recall_at_5": 0.8522,
