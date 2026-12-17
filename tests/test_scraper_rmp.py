@@ -1,12 +1,18 @@
-"""Tests for scrapers.rmp using fixture-backed real GraphQL responses.
+"""Tests for scrapers.rmp against synthetic GraphQL responses shaped like RMP's.
 
-Fixtures saved 2026-05-03 via scripts/probe_rmp.py --save:
-  tests/fixtures/rmp/school_search.json   — Northeastern listing
-  tests/fixtures/rmp/teacher_search.json  — sample teacher (Louisa Smith)
+tests/fixtures/rmp/teacher_search.json is made up: five teachers at Example University, their ids and their reviews.
+It keeps the shapes of the response scripts/probe_rmp.py saw on 2026-05-03 (codes with and without a space, in lower
+case or with a letter suffix, codes the parser cannot read, empty, single and repeated tags, dates from 2008 to 2026,
+whole and fractional percentages) and adds what a partial response can leave out. school_search.json is made up too.
+Real responses that the probe saves stay outside git (data/raw/rmp_probe/).
+
+中文：样本是编的：Example University 的五位老师、编号和评价都是假的，保留了 2026-05-03 探测到的真实响应的各种形状，
+另加了不完整响应可能缺的字段。school_search.json 也是编的。probe_rmp.py 存下的真实响应放在 git 之外。
 """
 
 from __future__ import annotations
 
+import base64
 import json
 from pathlib import Path
 
@@ -140,15 +146,15 @@ def test_clamp_percent_bounds() -> None:
 
 
 def test_parse_professor_node_against_fixture() -> None:
-    """Sanity-check shape of parser output against captured RMP response."""
+    """Sanity-check shape of parser output against the synthetic RMP response."""
     data = _fixture_json("teacher_search.json")
     edges = data["data"]["newSearch"]["teachers"]["edges"]
     assert edges, "fixture should have teacher matches"
 
     summary = _parse_professor_node(edges[0]["node"])
     assert summary.professor_id
-    assert summary.name == "Louisa Smith"
-    assert summary.department == "Health Science"
+    assert summary.name == "Ada Example"
+    assert summary.department == "Computer Science"
     assert summary.avg_rating is not None
     assert 0 <= summary.avg_rating <= 5
     assert summary.num_ratings >= 1
@@ -158,10 +164,91 @@ def test_parse_professor_node_against_fixture() -> None:
     r0 = summary.reviews[0]
     assert r0.review_id
     assert r0.comment
-    assert r0.course_code_mentioned == "PHTH 2210"
+    assert r0.course_code_mentioned == "CS 5800"
     assert r0.overall_rating is not None
     assert r0.difficulty_rating is not None
     assert r0.created_date and r0.created_date.startswith("20")
+
+
+def _key(encoded: str) -> str:
+    return base64.b64decode(encoded).decode()
+
+
+# What the parser makes of every teacher in the fixture: key, name, department, rating, difficulty, count, would take
+# again; then each review kept: key, course code, date, tags, quality, difficulty.
+# 中文：解析器对样本里每位老师的结果，以及留下的每条评价。
+EXPECTED_TEACHERS = [
+    ("A", "Ada Example", "Computer Science", 2.8, 2.4, 5, 60.0, [
+        ("A1", "CS 5800", "2025-04-24", [], 1.0, 4.0),
+        ("A2", "CS 5800", "2025-04-10", ["Clear grading criteria"], 4.0, 1.0),
+        ("A3", "CS 5800", "2025-04-06", ["Clear grading criteria", "Caring"], 5.0, 1.0),
+        ("A4", "CS 5800", "2024-12-05", ["Lecture heavy"], 2.0, 2.0),
+        ("A5", "CS 5800", "2024-12-04", ["Lecture heavy", "Graded by few things", "Online Savvy"], 2.0, 4.0),
+    ]),
+    ("B", "Ben Placeholder", "Mathematics", 4.1, 3.0, 23, 82.6087, [
+        ("B1", "MATH 1341", "2026-02-25", ["Tough grader", "Get ready to read", "Lecture heavy"], 2.0, 5.0),
+        ("B2", "MATH 1342", "2024-11-06", ["Get ready to read", "Participation matters", "Amazing lectures"], 5.0, 4.0),
+        ("B3", "DS 5230A", "2024-10-13", [], 1.0, 2.0),
+        ("B4", "MATH 2331", "2024-04-20", ["Amazing lectures", "Gives good feedback", "Inspirational"], 5.0, 3.0),
+        ("B5", "MATH 1341", "2023-11-01", ["Get ready to read", "Hilarious", "Accessible outside class"], 4.0, 3.0),
+    ]),
+    # C5 has no id and is dropped; C6 has no class, comment, date or tags. 中文：C5 没有 id，被丢掉；C6 各项都是空的。
+    ("C", "Cy Synthetic", "Music", 2.7, 3.8, 6, 0.0, [
+        ("C1", None, "2024-12-15", [], 2.0, 4.0),
+        ("C2", None, "2022-05-05", ["Tough grader", "Participation matters", "Hilarious"], 1.0, 5.0),
+        ("C3", None, "2012-11-09", [], 5.0, 5.0),
+        ("C4", None, "2008-06-26", [], 3.0, 2.0),
+        ("C6", None, None, [], 4.0, 3.0),
+    ]),
+    ("D", "Dee Fixture", "Graphic Design", 4.3, 1.8, 4, 75.0, [
+        ("D1", "ARTG 2250", "2024-09-16", ["Respected"], 3.0, 2.0),
+        ("D2", "ARTG 2250", "2021-04-27", ["Gives good feedback", "Respected", "Inspirational"], 5.0, 1.0),
+        ("D3", "ARTG 2250", "2020-11-19", ["Participation matters", "Caring"], 4.0, 1.0),
+        ("D4", "ARTG 2252", "2020-11-18", [], 5.0, 3.0),
+    ]),
+    ("E", "Eve Testcase", "Computer Science", 5.0, 3.7, 3, 100.0, [
+        ("E1", "CS 6120", "2024-01-15", ["Tough grader", "Amazing lectures", "Lecture heavy"], 5.0, 4.0),
+        ("E2", "CS 4100", "2023-04-24", ["Amazing lectures", "Lecture heavy"], 5.0, 3.0),
+        ("E3", "CS 6120", "2016-07-19", [], 5.0, 4.0),
+    ]),
+]
+
+
+def test_every_teacher_in_the_fixture_parses_as_expected() -> None:
+    edges = _fixture_json("teacher_search.json")["data"]["newSearch"]["teachers"]["edges"]
+    parsed = [_parse_professor_node(edge["node"]) for edge in edges]
+    assert [(_key(s.professor_id), s.name, s.department, s.avg_rating, s.avg_difficulty, s.num_ratings,
+             s.would_take_again_percent,
+             [(_key(r.review_id), r.course_code_mentioned, r.created_date, r.rating_tags, r.overall_rating,
+               r.difficulty_rating) for r in s.reviews]) for s in parsed] == [
+        (f"Teacher-synthetic-{key}", name, department, rating, difficulty, count, again,
+         [(f"Rating-synthetic-{review[0]}", *review[1:]) for review in reviews])
+        for key, name, department, rating, difficulty, count, again, reviews in EXPECTED_TEACHERS]
+    reviews = {_key(r.review_id): r for s in parsed for r in s.reviews}
+    assert reviews["Rating-synthetic-A1"].comment.endswith("tests.) ")  # kept as written. 中文：原样保留。
+    assert reviews["Rating-synthetic-B5"].comment.startswith("合成评语 B5")
+    assert reviews["Rating-synthetic-C6"].comment == ""
+    assert all(r.would_take_again is None for r in reviews.values())
+
+
+def test_the_fixtures_are_synthetic() -> None:
+    """Made-up teachers, schools, ids and reviews only; what scripts/probe_rmp.py saves stays outside git.
+
+    中文：样本只有编的老师、学校、编号和评价；probe_rmp.py 存下的真实响应不进 git。
+    """
+    for edge in _fixture_json("teacher_search.json")["data"]["newSearch"]["teachers"]["edges"]:
+        node = edge["node"]
+        assert node["school"] == {"name": "Example University"}
+        assert _key(node["id"]).startswith("Teacher-synthetic-")
+        for rating in node["ratings"]["edges"]:
+            review = rating["node"]
+            assert "id" not in review or _key(review["id"]).startswith("Rating-synthetic-")
+            assert review["comment"] is None or "(Synthetic text for parser tests.)" in review["comment"]
+    schools = _fixture_json("school_search.json")["data"]["newSearch"]["schools"]["edges"]
+    assert schools
+    for edge in schools:
+        assert edge["node"]["name"].startswith("Example ")
+        assert _key(edge["node"]["id"]).startswith("School-synthetic-")
 
 
 def test_parse_review_node_returns_none_without_id() -> None:
@@ -198,7 +285,7 @@ def test_search_professor_returns_summary() -> None:
     with _client_serving(payload) as client:
         summary = search_professor("smith", client=client)
     assert summary is not None
-    assert summary.name == "Louisa Smith"
+    assert summary.name == "Ada Example"
     assert len(summary.reviews) >= 1
 
 

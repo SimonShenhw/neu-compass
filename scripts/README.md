@@ -126,7 +126,7 @@
 | `eval/sweep_reject_threshold.py` | 拒答阈值的 ROC 扫描 | `--test-set --out-json --thresholds --db-path` | 读库、本地模型、写文件 | 历史（阈值 0.05 已经定了） |
 | `eval/compare_prompts.py` | 两份课程抽取结果的逐字段对比 | `--reference` | — | 历史（抽取提示词 v1、v1.1 那时用的） |
 | `scripts/bench_path.py` | 比较 Windows H: 和 WSL2 家目录的 I/O | `--paths --blob-mb --write-decision` | 临时文件读写、删除 | 历史（结论见 ADR-0014：代码放 H:，运行数据放 WSL 家目录） |
-| `scripts/probe_rmp.py` | 一次性的 RMP GraphQL 探测 | `--teacher --save` | 联网、写文件 | 历史 |
+| `scripts/probe_rmp.py` | 一次性的 RMP GraphQL 探测 | `--teacher --save --out-dir` | 联网、写文件（默认写到不进 git 的 `data/raw/rmp_probe/`） | 历史 |
 | `scripts/smoke_hybrid_compare.py` | 早期纯向量和 hybrid 的对比冒烟 | 无参数 | 读库 | 历史 |
 | `scripts/smoke_rag_query.py` | 早期的 RAG 冒烟 | 无参数 | 读库 | 历史 |
 | `scripts/seed_aai6600.py` | 第一门 ground-truth 课 | `--db-path --output-dir` | 写库、写文件 | 历史，但测试还在用，不能删 |
