@@ -108,7 +108,7 @@ def build_course() -> Course:
     reliable after Reddit/RMP ingestion in Week 2-3.
 
     v1.1 additions populated from syllabus:
-      - instructor_contact (Dr. Seshadri's NEU email + AAI lead backup)
+      - instructor_contact (the instructor's name only)
       - textbooks (1 required + 1 optional Russell & Norvig)
       - meeting_schedule (Tuesday 17:50-19:10 @ Snell 119, Jan 7 - Apr 26)
       - ai_policy (Copilot + Claude permitted, strict disclosure)
@@ -128,12 +128,9 @@ def build_course() -> Course:
         delivery_mode=DeliveryMode.HYBRID,
 
         # === L1.5 structured catalog details (v1.1) ===
-        instructor_contact=InstructorContact(
-            name="Dr. Hema Seshadri",
-            email="h.seshadri@northeastern.edu",
-            office_hours="By appointment via email; allow up to 48 hours for reply",
-            secondary_contact="John Wilder (AAI Academic Lead) <j.wilder@northeastern.edu>",
-        ),
+        # Name only: the seed is public, so it keeps no one's email, office hours or other contact.
+        # 中文：只留姓名：种子是公开的，不写任何人的邮箱、答疑时间或其他联系人。
+        instructor_contact=InstructorContact(name="Dr. Hema Seshadri"),
         textbooks=[
             Textbook(
                 title="Analytics for Business Success",
