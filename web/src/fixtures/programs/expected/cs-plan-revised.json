@@ -184,11 +184,6 @@
     },
     {
       "depth": 0,
-      "kind": "note",
-      "text": "Synthetic program notes: the per-semester list below is an early table, not checked against the catalog."
-    },
-    {
-      "depth": 0,
       "kind": "info",
       "text": "这个项目的版本化方案有更新，之前选的目录版本与路径已清除，请重新选择。"
     },

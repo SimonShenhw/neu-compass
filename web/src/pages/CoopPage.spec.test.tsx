@@ -332,6 +332,126 @@ it.each([/^面试经过/, /^技术问题/, /^薪资区间/])(
     expect(field(label)).toHaveAccessibleDescription('最多 10,000 字。');
   },
 );
+// POST /coop's caps since #81, which the page only answered with 「有一项不符合要求」 once the API refused.
+it.each([
+  [/^公司/, 200, '最多 200 字。'],
+  [/^职位/, 200, '最多 200 字。'],
+  [/^Co-op 学期/, 40, '最多 40 字。'],
+])(
+  'over its cap, %s is refused before sending, saying the cap',
+  async (label, cap, message) => {
+    const { input } = page();
+    await required();
+    fireEvent.change(field(label), {
+      target: { value: '文'.repeat(cap + 1) },
+    });
+    await userEvent.click(screen.getByRole('button', { name: '提交经验' }));
+    expect(input.onSubmit).not.toHaveBeenCalled();
+    expect(field(label)).toHaveAccessibleDescription(message);
+    expect(field(label)).toHaveAttribute('aria-invalid', 'true');
+  },
+);
+it('at their caps, counted in characters once trimmed, company, role and term are sent', async () => {
+  const { input } = page();
+  await required();
+  // Astral characters, two UTF-16 code units each, and spaces around: the API counts characters after trimming.
+  fireEvent.change(field(/^公司/), {
+    target: { value: ` ${'𠀀'.repeat(200)} ` },
+  });
+  fireEvent.change(field(/^职位/), { target: { value: '职'.repeat(200) } });
+  fireEvent.change(field(/^Co-op 学期/), {
+    target: { value: `  ${'𠀀'.repeat(40)}  ` },
+  });
+  await userEvent.click(screen.getByRole('button', { name: '提交经验' }));
+  expect(input.onSubmit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      company: '𠀀'.repeat(200),
+      role: '职'.repeat(200),
+      coop_term: '𠀀'.repeat(40),
+    }),
+  );
+});
+// At the ends of a field the API strips U+0085 and U+001C (Python's str.strip(); pydantic's strip_whitespace takes
+// U+0085 but not U+001C) and keeps U+FEFF; String.prototype.trim() does the opposite. The form strips all three, so
+// it counts what the API counts and sends nothing the API would strip.
+const NEL = String.fromCharCode(0x85),
+  FS = String.fromCharCode(0x1c),
+  BOM = String.fromCharCode(0xfeff);
+it('a required field of nothing but what the API strips is empty', async () => {
+  const { input } = page();
+  await required();
+  fireEvent.change(field(/^公司/), { target: { value: `${NEL}${FS}` } });
+  await userEvent.click(screen.getByRole('button', { name: '提交经验' }));
+  expect(input.onSubmit).not.toHaveBeenCalled();
+  expect(field(/^公司/)).toHaveAccessibleDescription('公司和职位是必填项。');
+});
+it('what the API strips from the ends is neither counted nor sent', async () => {
+  const { input } = page();
+  await required();
+  fireEvent.change(field(/^公司/), {
+    target: { value: `${'a'.repeat(200)}${NEL}` },
+  });
+  fireEvent.change(field(/^职位/), {
+    target: { value: `${BOM}Data Co-op${BOM}` },
+  });
+  fireEvent.change(field(/^Co-op 学期/), {
+    target: { value: `${FS}${'b'.repeat(40)}${NEL}` },
+  });
+  fireEvent.change(field(/^相关课程/), {
+    target: { value: `${'C'.repeat(32)}${FS}, ${NEL}CS 5800` },
+  });
+  await userEvent.click(screen.getByRole('button', { name: '提交经验' }));
+  expect(input.onSubmit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      company: 'a'.repeat(200),
+      role: 'Data Co-op',
+      coop_term: 'b'.repeat(40),
+      related_courses: ['C'.repeat(32), 'CS 5800'],
+    }),
+  );
+});
+const codes = (n: number) =>
+  Array.from({ length: n }, (_, i) => `CS ${5000 + i}`);
+it('more than 20 related courses are refused, saying how many fit; repeats count once', async () => {
+  const first = page();
+  await required();
+  fireEvent.change(field(/^相关课程/), {
+    target: { value: codes(21).join(', ') },
+  });
+  await userEvent.click(screen.getByRole('button', { name: '提交经验' }));
+  expect(first.input.onSubmit).not.toHaveBeenCalled();
+  expect(field(/^相关课程/)).toHaveAccessibleDescription('最多 20 门课。');
+  first.unmount();
+  const second = page();
+  await required();
+  fireEvent.change(field(/^相关课程/), {
+    target: { value: [...codes(20), 'CS 5000', 'CS 5019'].join('，') },
+  });
+  await userEvent.click(screen.getByRole('button', { name: '提交经验' }));
+  expect(second.input.onSubmit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ related_courses: codes(20) }),
+  );
+});
+it('a related course longer than 32 characters is refused, saying the cap; 32 is sent', async () => {
+  const first = page();
+  await required();
+  fireEvent.change(field(/^相关课程/), {
+    target: { value: `CS 5800, ${'C'.repeat(33)}` },
+  });
+  await userEvent.click(screen.getByRole('button', { name: '提交经验' }));
+  expect(first.input.onSubmit).not.toHaveBeenCalled();
+  expect(field(/^相关课程/)).toHaveAccessibleDescription('每门课最多 32 字。');
+  first.unmount();
+  const second = page();
+  await required();
+  fireEvent.change(field(/^相关课程/), {
+    target: { value: `CS 5800, ${'𠀀'.repeat(32)} ` },
+  });
+  await userEvent.click(screen.getByRole('button', { name: '提交经验' }));
+  expect(second.input.onSubmit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ related_courses: ['CS 5800', '𠀀'.repeat(32)] }),
+  );
+});
 it('10000 astral characters match backend character limits instead of UTF16 code units', async () => {
   const { input } = page();
   await required();

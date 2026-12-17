@@ -62,8 +62,18 @@ _CODE_RE = re.compile(r"[A-Za-z]{2,4}\s?\d{3,4}", re.ASCII)
 # same query still counts ("它和其它课比哪个难").
 # 中文:唯一单独排除的复合词是 其它:"有没有其它类似的课" 问的是别的课,
 # 这个 它 不指上一门课。同一句里别处的 它 仍算指代("它和其它课比哪个难")。
+# Several courses count too: 这几门 / 这两门 / 那三门 (a count of 门 after
+# 这 or 那) and 这些课 / 那些课. A bare 哪门 or 几门 does not: "哪门课讲强化学习"
+# and "推荐几门基础课" are new questions. Nor does 这些课 inside 这些课题 or
+# 这些课外 (这些课本身 still counts), nor these after 除 / 除了 / 除去 / 除开:
+# "除了这些课,还有哪些数据库课" asks for OTHER courses.
+# 中文:指几门课的也算:这几门、这两门、那三门(这/那 后面跟数量和"门"),
+# 还有 这些课、那些课。光有 哪门、几门 不算:"哪门课讲强化学习"、
+# "推荐几门基础课" 是新问题。这些课题、这些课外 里的"这些课"不算(这些课本身 仍算);
+# 跟在 除/除了/除去/除开 后面也不算:"除了这些课,还有哪些数据库课" 问的是别的课。
 _REFERENT_RE = re.compile(
     r"(?:这门课|那门课|这课|该课|这门|此课|这[个两三]课|(?<!其)它|"
+    r"(?<!除)(?<!除[了去开])(?:[这那][几两三四五六七八九十]门|[这那]些课(?![题外]))|"
     r"上面(?:这|那|的)|刚才(?:这|那|的)|前面(?:这|那|的)|"
     r"\bthis (?:course|class|one)\b|\bthat (?:course|class|one)\b|"
     r"\bthe (?:course|class)\b|\bit\b|\bthem\b|\bthese\b|\bboth\b)",

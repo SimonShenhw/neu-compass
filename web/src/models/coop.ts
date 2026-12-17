@@ -62,11 +62,44 @@ export const emptyDraft: CoopDraft = {
   salary_range_usd: '',
 };
 export const invalidMessage = '有一项不符合要求，请检查后再提交。';
-const longFields = [
+// The caps POST /coop holds a body to (CoopUploadRequest in api/models.py), counted as the API counts them: characters,
+// not UTF-16 code units, once the ends are stripped (strip, below). relatedCourses caps how many course codes,
+// relatedCourse each one's length. coop.test.ts checks them against openapi.json.
+export const COOP_LIMITS = {
+  company: 200,
+  role: 200,
+  coop_term: 40,
+  interview_summary: 10000,
+  technical_questions: 10000,
+  salary_range_usd: 10000,
+  relatedCourses: 20,
+  relatedCourse: 32,
+} as const;
+const cappedFields = [
+  'company',
+  'role',
+  'coop_term',
   'interview_summary',
   'technical_questions',
   'salary_range_usd',
 ] as const;
+// What the API strips from each end: Python's str.strip() for the text fields (its validators) and pydantic's
+// strip_whitespace for each related course strip no more than these, and String.prototype.trim() also strips
+// U+FEFF. The form strips all of them before it counts and before it sends, so the API has nothing left to strip
+// and both count the same characters. All are single UTF-16 units, so the ends are walked unit by unit.
+const EDGE_SPACE = new RegExp(
+  String.raw`^[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]$`,
+  'u',
+);
+export function strip(text: string) {
+  let start = 0,
+    end = text.length;
+  while (start < end && EDGE_SPACE.test(text[start]!)) start += 1;
+  while (end > start && EDGE_SPACE.test(text[end - 1]!)) end -= 1;
+  return text.slice(start, end);
+}
+const characters = (text: string) => Array.from(strip(text)).length;
+const tooLong = (cap: number) => `最多 ${cap.toLocaleString('en-US')} 字。`;
 export function prepareSubmission(
   draft: CoopDraft,
   durationBadInput = false,
@@ -75,8 +108,11 @@ export function prepareSubmission(
   request: CoopUploadRequest | null;
 } {
   const errors: FieldErrors = {};
+  for (const name of cappedFields)
+    if (characters(draft[name]) > COOP_LIMITS[name])
+      errors[name] = tooLong(COOP_LIMITS[name]);
   for (const name of ['company', 'role'] as const)
-    if (!draft[name].trim()) errors[name] = '公司和职位是必填项。';
+    if (!strip(draft[name])) errors[name] = '公司和职位是必填项。';
   const duration =
     draft.duration_months.trim() === '' ? null : Number(draft.duration_months);
   if (
@@ -85,31 +121,35 @@ export function prepareSubmission(
       (!Number.isInteger(duration) || duration < 1 || duration > 8))
   )
     errors.duration_months = '时长只能是 1–8 的整数，或留空。';
-  for (const name of longFields)
-    if (Array.from(draft[name].trim()).length > 10000)
-      errors[name] = '最多 10,000 字。';
+  const relatedCourses = [
+    ...new Set(
+      draft.related_courses
+        .split(/[,，、]/)
+        .map(strip)
+        .filter(Boolean),
+    ),
+  ];
+  if (relatedCourses.length > COOP_LIMITS.relatedCourses)
+    errors.related_courses = `最多 ${COOP_LIMITS.relatedCourses} 门课。`;
+  else if (
+    relatedCourses.some((code) => characters(code) > COOP_LIMITS.relatedCourse)
+  )
+    errors.related_courses = `每门课最多 ${COOP_LIMITS.relatedCourse} 字。`;
   const industry = draft.industry;
   if (industry !== '' && !Object.hasOwn(industryLabels, industry))
     errors.industry = invalidMessage;
   if (Object.keys(errors).length) return { errors, request: null };
-  const nullable = (value: string) => value.trim() || null;
+  const nullable = (value: string) => strip(value) || null;
   return {
     errors,
     request: {
-      company: draft.company.trim(),
-      role: draft.role.trim(),
+      company: strip(draft.company),
+      role: strip(draft.role),
       coop_term: nullable(draft.coop_term),
       industry:
         industry === '' ? null : (industry as CoopUploadRequest['industry']),
       duration_months: duration,
-      related_courses: [
-        ...new Set(
-          draft.related_courses
-            .split(/[,，、]/)
-            .map((code) => code.trim())
-            .filter(Boolean),
-        ),
-      ],
+      related_courses: relatedCourses,
       interview_summary: nullable(draft.interview_summary),
       technical_questions: nullable(draft.technical_questions),
       salary_range_usd: nullable(draft.salary_range_usd),

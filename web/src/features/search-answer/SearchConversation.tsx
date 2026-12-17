@@ -17,16 +17,19 @@ export interface SearchConversationProps {
   onFollowUp: (question: string) => void;
   onFeedback: (vote: FeedbackVote) => Promise<unknown>;
 }
+// Each one names the course(s) it asks about (这门课, 这几门课), so the API takes it as a follow-up about the previous
+// turn's courses (rag/followup.py); tests/test_followup_chips.py reads these texts from here and checks that it does.
+// Read-only, so no button is added anywhere but here.
 export const SINGLE_FOLLOWUPS = [
   '这门课讲什么内容？',
   '这门课作业量大吗？',
-  '先修要求是什么？',
-];
+  '这门课的先修要求是什么？',
+] as const;
 export const MULTI_FOLLOWUPS = [
   '这几门课怎么选？',
-  '哪门最适合零基础？',
-  '第一门的先修要求？',
-];
+  '这几门课里哪门最适合零基础？',
+  '这几门课里第一门的先修要求是什么？',
+] as const;
 export const SCHEDULE_NOTICE =
   '该项目已有版本化培养方案规则，但没有经过核验的学期安排；以上只是检索到的相关课程，不是官方的第一学期/基础课方案。具体规则请到「培养方案」页查看。';
 export function SearchConversation({

@@ -26,14 +26,18 @@ it.each(vectors)('answer parser and real DOM: $name', ({ text, blocks }) => {
   const { container } = render(<AnswerText text={text} />);
   expect(readAnswerDOM(container.firstElementChild!)).toEqual(blocks);
   expect(container.querySelector('h1,h2,h3,h4,h5,h6,img,script,b')).toBeNull();
+  expectOnlyCatalogLinks(container);
+});
+// A subject's page in the official catalog, or its index of subjects: nothing else is ever a link.
+function expectOnlyCatalogLinks(container: HTMLElement) {
   for (const a of container.querySelectorAll('a')) {
     expect(a.getAttribute('href')).toMatch(
-      /^https:\/\/catalog\.northeastern\.edu\/course-descriptions\/[a-z]{2,8}\/(#[A-Za-z0-9_-]{1,64})?$/,
+      /^https:\/\/catalog\.northeastern\.edu\/course-descriptions\/([a-z]{2,8}\/(#[A-Za-z0-9_-]{1,64})?)?$/,
     );
     expect(a).toHaveAttribute('target', '_blank');
     expect(a).toHaveAttribute('rel', 'noopener noreferrer');
   }
-});
+}
 it('answer parser tolerates long plain lines and delimiter runs without pathological slowdown', () => {
   const text =
     '**<b>x</b>**\n' +
@@ -123,6 +127,102 @@ it.each([
   'answer parser limit: %s',
   (_name, text, blocks) => {
     expect(answerBlocks(text)).toEqual(blocks);
+  },
+);
+// The catalog's index of subjects, which the model writes when no subject fits (seen live on 12-16), links as a
+// subject's page does, written in any of the three ways. Anything written onto the index stays text, whole.
+const catalogIndex = 'https://catalog.northeastern.edu/course-descriptions/';
+it.each([
+  [
+    'a markdown link to the catalog index',
+    `可以到[课程目录](${catalogIndex})查。`,
+    paragraph(
+      { t: 'text', v: '可以到' },
+      { t: 'link', v: '课程目录', href: catalogIndex },
+      { t: 'text', v: '查。' },
+    ),
+  ],
+  [
+    'an autolink to it',
+    `目录：<${catalogIndex}>`,
+    paragraph(
+      { t: 'text', v: '目录：' },
+      { t: 'link', v: catalogIndex, href: catalogIndex },
+    ),
+  ],
+  [
+    'the bare address, before punctuation',
+    `目录在 ${catalogIndex}。`,
+    paragraph(
+      { t: 'text', v: '目录在 ' },
+      { t: 'link', v: catalogIndex, href: catalogIndex },
+      { t: 'text', v: '。' },
+    ),
+  ],
+  [
+    'an anchor on the index is not',
+    `[目录](${catalogIndex}#cs)`,
+    paragraph({ t: 'text', v: `[目录](${catalogIndex}#cs)` }),
+  ],
+  [
+    'a query on the index is not',
+    `${catalogIndex}?q=cs`,
+    paragraph({ t: 'text', v: `${catalogIndex}?q=cs` }),
+  ],
+  [
+    'the bare address, before an English full stop',
+    `See ${catalogIndex}.`,
+    paragraph(
+      { t: 'text', v: 'See ' },
+      { t: 'link', v: catalogIndex, href: catalogIndex },
+      { t: 'text', v: '.' },
+    ),
+  ],
+  [
+    'a %-escape written onto the index is not, bare',
+    `见 ${catalogIndex}%63s/ 一页`,
+    paragraph({ t: 'text', v: `见 ${catalogIndex}%63s/ 一页` }),
+  ],
+  [
+    'a %-escape written onto the index is not, in a markdown link',
+    `[目录](${catalogIndex}%63s/)`,
+    paragraph({ t: 'text', v: `[目录](${catalogIndex}%63s/)` }),
+  ],
+  [
+    'a %-escape written onto the index is not, in an autolink',
+    `<${catalogIndex}%63s/>`,
+    paragraph({ t: 'text', v: `<${catalogIndex}%63s/>` }),
+  ],
+  [
+    'a second slash after the index is not',
+    `${catalogIndex}/cs/`,
+    paragraph({ t: 'text', v: `${catalogIndex}/cs/` }),
+  ],
+  [
+    'the index without its slash is not',
+    `[目录](${catalogIndex.slice(0, -1)})`,
+    paragraph({ t: 'text', v: `[目录](${catalogIndex.slice(0, -1)})` }),
+  ],
+  [
+    'a subject without its slash is not, not even its first part',
+    `见 ${catalogIndex}cs 一页`,
+    paragraph({ t: 'text', v: `见 ${catalogIndex}cs 一页` }),
+  ],
+  [
+    'the index on another site is not',
+    '[目录](https://catalog.northeastern.edu.evil.test/course-descriptions/)',
+    paragraph({
+      t: 'text',
+      v: '[目录](https://catalog.northeastern.edu.evil.test/course-descriptions/)',
+    }),
+  ],
+] as [string, string, AnswerBlock[]][])(
+  'answer catalog index: %s',
+  (_name, text, blocks) => {
+    expect(answerBlocks(text)).toEqual(blocks);
+    const { container } = render(<AnswerText text={text} />);
+    expect(readAnswerDOM(container.firstElementChild!)).toEqual(blocks);
+    expectOnlyCatalogLinks(container);
   },
 );
 const formats = loadExpected<

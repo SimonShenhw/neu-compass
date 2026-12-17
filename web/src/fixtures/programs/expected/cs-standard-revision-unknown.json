@@ -428,11 +428,6 @@
     },
     {
       "depth": 0,
-      "kind": "note",
-      "text": "Synthetic program notes: the per-semester list below is an early table, not checked against the catalog."
-    },
-    {
-      "depth": 0,
       "kind": "select",
       "label": "选择目录版本与路径（不自动判定你的适用年度）",
       "options": [

@@ -161,22 +161,22 @@
     },
     {
       "kind": "sample",
-      "text": "适合入门的 AI 选修课",
-      "query": "easy AI elective for ML beginner"
+      "text": "人工智能导论课",
+      "query": "人工智能导论课"
     },
     {
       "kind": "sample",
       "text": "数据库方向的课",
-      "query": "database management systems"
+      "query": "数据库方向的课"
     },
     {
       "kind": "sample",
-      "text": "课业最轻的 ML 课",
-      "query": "lightest workload ML class"
+      "text": "讲大语言模型的课",
+      "query": "讲大语言模型的课"
     },
     {
       "kind": "note",
-      "text": "也可以直接用一句话问，比如「工作量最轻的 3 学分 ML 课」或「讲反向传播的课」。"
+      "text": "也可以直接用一句话问，比如「计算机视觉的课」或「讲反向传播的课」。"
     }
   ]
 }

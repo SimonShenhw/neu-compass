@@ -271,6 +271,26 @@ it('empty curriculum notes and empty course notes show nothing', () => {
   ).toHaveAttribute('data-kind', 'select');
   expect(container.querySelector('[data-notes]')).toBeNull();
 });
+it("a program's own notes, the seed's English notes for whoever maintains it, are not shown; the note above the semesters tells a student what they mean", () => {
+  const props = curriculumProps('cs-nothing-selected');
+  if (props.curriculum.status !== 'ready') throw new Error('fixture');
+  // CS's on the live site (data/program_seed/cs_ms.json), shortened.
+  edit(
+    props.curriculum.data,
+    'notes',
+    'Seed — Layer 3 expansion beyond AAI (2026-06). Structure is best-guess from course numbering. User should verify against the official Plan of Study and revise.',
+  );
+  const { container } = render(<ProgramCurriculum {...props} />);
+  expect(container).not.toHaveTextContent('Layer 3');
+  expect(
+    container.querySelector('[data-kind="header"]')!.nextElementSibling,
+  ).toHaveAttribute('data-kind', 'select');
+  expect(
+    screen.getByText(
+      '以下是旧课程表的课程分类与学期建议，未经官方核验；校区/年度/路径未知。',
+    ),
+  ).toBeInTheDocument();
+});
 it.each(['list', 'cs-standard-ready', 'cs-text-edge', 'cs-404', 'loading'])(
   '%s has no axe violations with all disclosures expanded',
   async (name) => {

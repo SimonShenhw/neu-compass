@@ -70,51 +70,51 @@ const frozen = {
   'rejected.json':
     'fa8db0a057742694e2aca825ab9079558b353eaeb321be139112d7a1ddbba9ef',
   'expected/alias-cs-6140.json':
-    'b80e4eed4a2d504f906664bf9a94ffffabd98719444e3f76022394cb81130d6d',
+    'f3aad083dc170c91850dc78bc092223cb3a7b38b7da918a8d8175b7aaf058d7f',
   'expected/answer-markdown-edge.json':
-    'cbda34542005ad3eff8c35811c2e72932f1d22be745d51e9409d43f0fb963df9',
+    'dee4e395e8c72aea2e5e2b2d1041ce20f3c1a78bab92c2a9d66690980531f996',
   'expected/answer-text-vectors.json':
     'a6f5b4817b04461c37258e106ae6774432c7b7d0f2daa7a96af7fd35ea3ccdb2',
   'expected/context-followup.json':
-    '66f82f37a53c2e7aad11f3d83cecb8d30647e2ef762537ea6ebd60f3bbba7bc4',
+    '0f85ef50d74753b285ee030fd8821b60ec29f18713028acf0408050d7b028509',
   'expected/conversation-followup.json':
-    '4386f4edc0505526790ce80ef19b6ebbc6f781d3733cc66e358689864f9f0802',
+    'bce31ebd545a12d77e70d705fa411f68d3c4769d7fa894e9c6b700fc35cf94d2',
   'expected/conversation-four-turns.json':
-    '949f5f2b575fa7ffe1cfeb3dc56847a4918de9d5e7a721c2334dc4aecede17a3',
+    '7f042c4891eaf93069c3206bb1cdaa079da65b03c05f970b16c80385a9a693e0',
   'expected/cs-first-semester-unverified.json':
-    'c7c7f46d848c008be1d6c76ae7ff3a253da94c3f16b9765e9e9d09a49c9c123a',
+    '50e15dcce2d7df87ac23fb9f2af41ee765344910dfeead3b1b02a838ecc2091b',
   'expected/daily-limit.json':
-    'ad7a9a9da4b382e79ab41d46092d4748278f93b169506e759175909c0abd4c36',
+    'e0affdebd734dd7b8e61998db82986cdd9400b371c660f16235e66d546039dcf',
   'expected/derived-connection-lost.json':
-    'a8622a8083dd103f05f9aa53384b81ce3d7e5eb0eee8c15802e3c5d84e27bd97',
+    '77fa026d9d55ef71114b4693e3634195fd2acda6aebe6cc085aa41909963a604',
   'expected/derived-no-done.json':
-    '50813262134b8a8300bc30586fd4d6bdbbc9d86ed57a139012be108d4e81b1fe',
+    'f83970a47c7b99f8765a58b22dc6ea6ae233af0f723371d74dcfd500a3ac2fce',
   'expected/derived-silent.json':
-    '285a70edc8705f384566188a31bc1514f95f9c6425bf8cd9e212f842a302e64d',
+    '3e9a2360c80f63e4ce8a0d3ba596db7c1cc9ff2a81bf88e5c11c9cf93cfe57b5',
   'expected/derived-unreadable-line.json':
-    '158c1de956126cf4c8563429b3a5aa2162ad78180678401dd95adc9a6f175e5e',
+    '85471f57b47f8f50397b0e41bbd8cc41eeff1d29e477bb69ec6852dd784914b3',
   'expected/empty-filtered.json':
     '9d8892b6524891a8d0252661b26385fc52484345c8cf9e9a4eab1d607bf00d6a',
   'expected/feedback-receipt.json':
-    'c5266035d62558826bedfe0721e97fd4930e83afc056e513134296802e98745f',
+    '09bf3ebb990a3abe97cb7e6252c3466b2a6669c0ceb8b8c3833b081ed0ea90c7',
   'expected/format-vectors.json':
     'a395d221403dbfe03263eea00012dfe6b2c50a95b30df8c6810539140c345399',
   'expected/hybrid-neural-network.json':
-    'd89920c1bffaddc0c6559039006f3ce73a1607485e25cb57070eb04c4a4517d2',
+    '056e38b0a650f10f1326a2be62362d41a2d908159fbebc08e8e8bddf1568f5b1',
   'expected/internal-error.json':
-    '80caf4959dc9cd5157292852d8035493a33657b53c9e79f08d97b07f4cff1faa',
+    'a56ee1cdf1ccbbad1fc73b3bbf720d4929bd47d9a35af0782f3c224cefb804a0',
   'expected/model-error.json':
-    '338b520ce44dce5b33824014a8bf4be42dbbe406f73e1cb2c127b117cb7e1774',
+    'd96eb6af36f88c7fd6c2dbebbbc97d126b7da72291e852e7a5082df273784a25',
   'expected/no-answer.json':
-    '3a3215680428a13d7a958057c5e2169cd1412241d5ae9b0aaed55fc04cb739b9',
+    '3a800f0001ff10a0654a1dda296c9cc33d2f6057fd487158a5c7e2da052dd598',
   'expected/plan-cs-2026.json':
-    '731abcb70452283058ced40a308e082c7f20c587227cb8a6e77e2acd842fb818',
+    'af516db401db6c7b09461a3ec2841448c0356b95780d47f35a6f564d3533b4f5',
   'expected/plan-ds-2025-year-not-recorded.json':
-    '5c8727889cfac137f42b3ead319e3ae99ed3a60262dda5508e904935cac11427',
+    'a452ebfece5d94ba72601a758c131c0dc433cc3482b73c24f5a88ec9010b6eff',
   'expected/plan-ds-align.json':
-    '49026c3f2ead02a0f0201c4badc2a2d64102bd04e9b0e06a3f4477c793b36c6a',
+    '0fbbf415855f9acb18f12551b2daad4a7a041a0f3549b77dfcb8db3543602961',
   'expected/program-aai-first-semester.json':
-    '769380803c07de14f5c32064689a60ede00e294671e8db9c44d9dade3391e183',
+    '53d1701fcf8179c2ec2953110c1a48c41a529b773da1a40f5fcc3cbac90f0f30',
   'expected/refused-404-program.json':
     '77e8a13ad9ebffdb52053bad265ae6b176b6af09cb34442491379cedc3da3cc0',
   'expected/refused-409-plan-draft.json':

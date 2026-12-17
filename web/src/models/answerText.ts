@@ -8,7 +8,12 @@ export type AnswerBlock =
   | { type: 'list'; ordered: boolean; start: number | null; items: Inline[][] }
   | { type: 'code'; text: string };
 
-const URL = String.raw`https://catalog\.northeastern\.edu/course-descriptions/[a-z]{2,8}/(?:#[A-Za-z0-9_-]{1,64})?`;
+// The only addresses an answer links to: a subject's page in the official catalog, or the catalog's index of subjects,
+// which the model names when no subject fits. The index takes no anchor and nothing written onto it: followed by a
+// character that would carry an address on (a letter, a digit or one of _ ~ % / # ? = & + @ $ * -), it is no link, so
+// .../course-descriptions/cs without its slash, or with a %-escape, stays text rather than linking its first part.
+// Sentence punctuation may follow it.
+const URL = String.raw`https://catalog\.northeastern\.edu/course-descriptions/(?:[a-z]{2,8}/(?:#[A-Za-z0-9_-]{1,64})?|(?![A-Za-z0-9_~%/#?=&+@$*-]))`;
 const markdownLink = new RegExp(
   String.raw`\[([^\[\]\n]{1,200})\]\([ \t]{0,20}<?(${URL})>?(?:[ \t]{1,20}"[^"\n]{0,200}")?[ \t]{0,20}\)`,
   'gu',
