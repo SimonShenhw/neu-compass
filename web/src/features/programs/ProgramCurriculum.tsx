@@ -83,9 +83,8 @@ function CurriculumBody({
         <h2 data-prefix>{oneLine(data.prefix)}</h2>
         <p data-name>{oneLine(data.full_name)}</p>
       </header>
-      {/* The program's own notes are not shown: every program's is the seed's English note for whoever maintains it
-          ("Seed — Layer 3 expansion beyond AAI (2026-06)…"). What it tells a student, that the semesters below are a
-          guess no one checked against the catalog, the note above the semesters says. */}
+      {/* Program and semester course notes are for seed maintainers. The warning above the semesters stays visible.
+          中文：项目和学期课程的备注供种子数据维护者使用，学期列表上方仍保留未核验提示。 */}
       {props.planRevised && (
         <Line kind="info">
           这个项目的版本化方案有更新，之前选的目录版本与路径已清除，请重新选择。
@@ -189,7 +188,6 @@ function CurriculumBody({
                 >
                   {requirementLabel(c.requirement_type)}
                 </span>
-                {c.notes && <p data-notes>{oneLine(c.notes)}</p>}
               </div>
               <Button
                 data-kind="button"
