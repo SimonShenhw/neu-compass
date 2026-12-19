@@ -6,12 +6,12 @@
 from __future__ import annotations
 
 import json
+import re
 import unicodedata
 from typing import Any, Mapping, Sequence
 
 from llm.prompts.chat_v3 import format_history_block
 from rag.answer_evidence import build_plan_context, course_answer_evidence, source_kind
-from rag.query_normalizer import _FULL_CODE_RE
 from rag.retriever import SearchHit
 from schemas.answer_evidence import CourseAnswerEvidence
 
@@ -281,7 +281,15 @@ Answer:
 
 # Omit the instruction along with its section before inserting any quoted data.
 # 中文：没有语言这一节时，连同指向它的规则一起去掉，再填入引用数据。
-_PROMPT_WITH_STUDENT_WORDS = PROMPT_TEMPLATE.replace(_ANSWER_LANGUAGE_RULE, "")
+_PROMPT_WITHOUT_ANSWER_LANGUAGE = PROMPT_TEMPLATE.replace(_ANSWER_LANGUAGE_RULE, "")
+# A course code as students type it, for the answer language only, on NFKC-normalized text: an upper-case subject and
+# a 4-digit number with spaces, "-" or "_" between them, or a subject of either case against the number (cs5800),
+# with an optional letter after (6640A). Narrower than retrieval's pattern (rag/query_normalizer.py), where a wrong
+# match costs nothing: here the "or 6140" of "CS 5800 or 6140?" or a "Fall 2026" would wipe out the student's words.
+# 中文：只给定回答语言用的课号写法（先做 NFKC 归一）：大写院系和四位数，中间可以有空格、「-」「_」；或任意大小写的
+# 院系紧贴数字（cs5800）；数字后可带一个字母（6640A）。比检索用的那个窄：检索认错了无害，这里会把「CS 5800 or 6140?」
+# 里的「or 6140」或「Fall 2026」当成课号，抹掉学生自己的字。
+_ANSWER_CODE_RE = re.compile(r"(?<![A-Za-z0-9])(?:[A-Z]{2,4}[\s_-]*|[A-Za-z]{2,4}[_-]?)[0-9]{4}[A-Za-z]?(?![A-Za-z0-9])")
 
 
 def _rule(node: dict) -> dict:
@@ -477,7 +485,8 @@ def _words_language(text: str) -> str | None:
     character among Han and Latin letters, "English" with Latin letters only, "other" with any other letter (Hangul,
     kana, Cyrillic...). 中文：去掉课号以后这段话自己的字是什么语言：没有字母为 None；只有汉字和拉丁字母、其中有汉字为
     "Chinese"；只有拉丁字母为 "English"；有别的文字（韩文、假名、西里尔字母等）为 "other"。"""
-    names = [unicodedata.name(char, "") for char in _FULL_CODE_RE.sub("", text) if char.isalpha()]
+    text = _ANSWER_CODE_RE.sub("", unicodedata.normalize("NFKC", text))
+    names = [unicodedata.name(char, "") for char in text if char.isalpha()]
     if not names:
         return None
     if any(not (name.startswith("CJK UNIFIED IDEOGRAPH-") or "LATIN" in name) for name in names):
@@ -494,7 +503,7 @@ def _answer_language(query: str, history: Sequence[Mapping[str, str]] | None) ->
         return None
     for turn in reversed(history or ()):
         if turn.get("role") == "user":
-            language = _words_language(turn.get("content", ""))
+            language = _words_language(turn.get("content") or "")
             if language:
                 return None if language == "other" else language
     return "Chinese"
@@ -504,7 +513,7 @@ def build_prompt(query: str, hits: list[SearchHit], history: Sequence[Mapping[st
                  *, evidence: Mapping[str, CourseAnswerEvidence] | None = None, retrieval_mode: str = "unknown",
                  notices: Sequence[str] = (), plan=None, plan_context=None, program_name: str | None = None) -> str:
     language = _answer_language(query, history)
-    template = PROMPT_TEMPLATE if language else _PROMPT_WITH_STUDENT_WORDS
+    template = PROMPT_TEMPLATE if language else _PROMPT_WITHOUT_ANSWER_LANGUAGE
     return template.format(
         query=json.dumps(query, ensure_ascii=False),
         answer_language=f"\n\n# Answer language\n{language}" if language else "",
