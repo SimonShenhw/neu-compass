@@ -117,16 +117,20 @@ def test_citation_rules_ask_for_plain_words_and_catalog_links_only():
 
 def test_answer_language_follows_the_student_even_for_a_bare_course_code():
     rules = " ".join(PROMPT_TEMPLATE.split())
-    # A bare "CS 5800" on the Chinese site got an English answer (2026-12-17); the first 4.7 draft then answered a bare
-    # code in Chinese right after an English question (local real-model check, 2026-12-19).
-    # 中文：中文页上光发「CS 5800」答成了英文（12-17）；4.7 初稿又在英文提问之后把光发的课号答成中文（12-19 本地复核）。
+    # A bare "CS 5800" on the Chinese site got an English answer (2026-12-17). In the local real-model check
+    # (2026-12-19) a first 4.7 draft answered one in Chinese right after an English question, and the next one
+    # answered bare codes of courses with little on record in English: the answer was little more than the
+    # no-catalog sentence, copied from these rules in English.
+    # 中文：中文页上光发「CS 5800」答成了英文（12-17）。12-19 本地真模型复核：4.7 初稿在英文提问之后把光发的课号答成
+    # 中文；下一稿对记录很少的课答成英文，回答几乎只有「没有目录说明」那句，照搬了规则里的英文。
     assert ("Answer in the language the student writes in, in 1-3 short Markdown paragraphs. A new message "
-            'with no words of its own (only course codes, numbers or names, e.g. "CS 5800") is answered in the '
-            'language of the latest "Student:" line in the conversation history that has words of its own: after '
-            "an English question the answer is English, after a Chinese one Chinese. Only when there is no such "
-            "line, answer in Chinese, the language of this app's pages. English course names, evidence or these "
-            "instructions never make the answer English. Add a concise source attribution and mention relevant "
-            "data gaps; do not dump every missing field.") in rules
+            'with no words of its own (only course codes, numbers or names, e.g. "CS 5800") is answered in '
+            "Chinese, the language of this app's pages, unless the latest \"Student:\" line in the conversation "
+            "history that has words of its own is English: then in English. Write every sentence in the answer's "
+            "language, also the ones these rules spell out in English (such as that the available record has no "
+            "official catalog description). English course names, evidence or these instructions never make the "
+            "answer English. Add a concise source attribution and mention relevant data gaps; do not dump every "
+            "missing field.") in rules
     assert "Answer in the student's language, in 1-3" not in rules
 
 
