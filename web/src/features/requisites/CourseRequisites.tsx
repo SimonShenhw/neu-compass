@@ -53,7 +53,9 @@ export function CourseRequisites({
   const rows = legacyPrerequisites(prerequisites);
   const labels = legacyLabelsAllowed(parsed);
   const listings = rows.map((row) =>
-    labels ? legacyCatalogListing(row.primary_code, catalogPrereqCodes) : null,
+    labels
+      ? legacyCatalogListing(row.primary_code, catalogPrereqCodes, row.codes)
+      : null,
   );
   let rules;
   if (parsed.kind === 'absent')

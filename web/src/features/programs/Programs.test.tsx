@@ -260,6 +260,17 @@ it('a program card shows its prefix and full name on one line each', () => {
     screen.getByRole('button', { name: '查看课程表（CS X）' }),
   ).toBeInTheDocument();
 });
+it('keeps semester courses and their buttons without the seed notes', () => {
+  const props = curriculumProps('cs-nothing-selected');
+  if (props.curriculum.status !== 'ready') throw new Error('fixture');
+  const note = 'Algorithms — the one near-universal MSCS core';
+  edit(props.curriculum.data, 'semesters.0.courses.1.notes', note);
+  const { container } = render(<ProgramCurriculum {...props} />);
+  expect(screen.getByRole('heading', { name: 'Algorithms' })).toBeVisible();
+  expect(screen.getByRole('button', { name: '查看 CS 5800' })).toBeVisible();
+  expect(container).not.toHaveTextContent(note);
+  expect(container.querySelector('[data-notes]')).toBeNull();
+});
 it('empty curriculum notes and empty course notes show nothing', () => {
   const props = curriculumProps('cs-nothing-selected');
   if (props.curriculum.status !== 'ready') throw new Error('fixture');

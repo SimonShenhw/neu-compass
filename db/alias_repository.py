@@ -39,6 +39,7 @@ import sqlite3
 from datetime import date, datetime
 
 from schemas.alias import Alias, AliasReviewStatus
+from schemas.course import canonical_course_code
 
 
 class AliasNotFound(LookupError):
@@ -198,6 +199,35 @@ class AliasRepository:
             (primary_course_id,),
         ).fetchall()
         return [self._row_to_alias(r) for r in rows]
+
+    def cross_listed_codes(self, course_ids: list[str]) -> dict[str, set[str]]:
+        """Include both ends of a direct, approved cross-listing even if only one course names the other.
+        中文：只取已批准的直接交叉列课关系，即使只有一方列出对方，也按双向处理。
+        """
+        if not course_ids:
+            return {}
+        marks = ",".join("?" for _ in course_ids)
+        rows = self._conn.execute(
+            f"""
+            SELECT c.course_id, CASE WHEN c.course_id = a.primary_course_id
+                THEN a.alias_text ELSE owner.primary_code END AS other_code
+            FROM courses c
+            JOIN course_aliases a ON a.primary_course_id = c.course_id
+                OR a.alias_text IN (c.primary_code, replace(c.primary_code, ' ', ''))
+            JOIN courses owner ON owner.course_id = a.primary_course_id
+            WHERE c.course_id IN ({marks})
+                AND a.alias_type = 'cross_listed' AND a.review_status = 'approved'
+            """,
+            course_ids,
+        )
+        result: dict[str, set[str]] = {}
+        for row in rows:
+            try:
+                code = canonical_course_code(row["other_code"])
+            except ValueError:
+                continue
+            result.setdefault(row["course_id"], set()).add(code)
+        return result
 
     def list_by_status(
         self, status: AliasReviewStatus, *, limit: int | None = None,

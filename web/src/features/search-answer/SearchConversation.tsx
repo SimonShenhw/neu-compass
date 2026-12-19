@@ -2,6 +2,7 @@ import type { FeedbackVote } from '../../api/chat';
 import type { Turn } from '../../models/chatTurn';
 import { isRunning } from '../../models/chatTurn';
 import { BAD_RESULTS } from '../../models/chatMeta';
+import { oneLine } from '../../models/courseDetailFormat';
 import { chatFailureMessage, UNKNOWN_FAILURE } from '../../models/chatFailure';
 import { Button } from '../../components/Button';
 import { AnswerText } from './AnswerText';
@@ -17,9 +18,8 @@ export interface SearchConversationProps {
   onFollowUp: (question: string) => void;
   onFeedback: (vote: FeedbackVote) => Promise<unknown>;
 }
-// Each one names the course(s) it asks about (这门课, 这几门课), so the API takes it as a follow-up about the previous
-// turn's courses (rag/followup.py); tests/test_followup_chips.py reads these texts from here and checks that it does.
-// Read-only, so no button is added anywhere but here.
+// tests/test_followup_chips.py reads these generic questions, including the fallback, to check context routing.
+// 中文：测试从这里读取所有不带课号的追问，包括兜底问法，检查是否沿用上一轮的课程。
 export const SINGLE_FOLLOWUPS = [
   '这门课讲什么内容？',
   '这门课作业量大吗？',
@@ -30,6 +30,14 @@ export const MULTI_FOLLOWUPS = [
   '这几门课里哪门最适合零基础？',
   '这几门课里第一门的先修要求是什么？',
 ] as const;
+function multiFollowUps(firstCode: string) {
+  // The prose can start with a different course. Name the first card only when its code fits the query normalizer.
+  // 中文：回答正文可能先提到另一门课。只有列表首项的课号符合查询解析格式时，才用它提问。
+  const code = oneLine(firstCode).trim();
+  if (!/^[A-Za-z]{2,4}[ \t]?\d{4}[A-Za-z]?$/.test(code)) return MULTI_FOLLOWUPS;
+  const [choice, beginner] = MULTI_FOLLOWUPS;
+  return [choice, beginner, `${code} 的先修要求是什么？`];
+}
 export const SCHEDULE_NOTICE =
   '该项目已有版本化培养方案规则，但没有经过核验的学期安排；以上只是检索到的相关课程，不是官方的第一学期/基础课方案。具体规则请到「培养方案」页查看。';
 export function SearchConversation({
@@ -127,7 +135,7 @@ export function SearchConversation({
                   >
                     {(turn.meta.results.length === 1
                       ? SINGLE_FOLLOWUPS
-                      : MULTI_FOLLOWUPS
+                      : multiFollowUps(turn.meta.results[0]!.primary_code)
                     ).map((text) => (
                       <Button
                         key={text}

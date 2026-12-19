@@ -176,7 +176,13 @@ export function readSearch(
       if (kind === 'button')
         return e.hasAttribute('data-course-id')
           ? { ...base, text, course_id: e.dataset.courseId! }
-          : { ...base, text, disabled: (e as HTMLButtonElement).disabled };
+          : {
+              ...base,
+              text,
+              disabled:
+                (e as HTMLButtonElement).disabled ||
+                e.getAttribute('aria-disabled') === 'true',
+            };
       return { ...base, text };
     },
   );

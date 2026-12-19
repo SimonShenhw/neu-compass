@@ -120,7 +120,7 @@ function FeedbackButtons({
             key={value}
             data-kind="button"
             aria-pressed={rating === value}
-            disabled={pending || rating === value}
+            aria-disabled={pending || rating === value}
             onClick={() => {
               void vote(value);
             }}

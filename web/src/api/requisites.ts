@@ -114,6 +114,7 @@ export interface RequisiteListing {
 export interface LegacyPrerequisite {
   course_id: string;
   primary_code: string | null;
+  codes?: string[];
   primary_name: string | null;
   requirement: string;
 }

@@ -133,6 +133,35 @@ it.each([
 // subject's page does, written in any of the three ways. Anything written onto the index stays text, whole.
 const catalogIndex = 'https://catalog.northeastern.edu/course-descriptions/';
 it.each([
+  ['subject over index', catalog, catalogIndex, catalog],
+  ['index over subject', catalogIndex, catalog, catalogIndex],
+  ['different anchor', anchored, catalog, anchored],
+  ['disallowed protocol', catalog.replace('https:', 'http:'), catalog, null],
+  ['disallowed suffix', `${catalog}?q=cs`, catalogIndex, null],
+  ['same address', catalog, catalog, catalog],
+  ['same page without its final slash', catalog.slice(0, -1), catalog, catalog],
+  ['same page in capitals', catalog.toUpperCase(), catalog, catalog],
+  [
+    'index without its final slash',
+    catalogIndex.slice(0, -1),
+    catalogIndex,
+    catalogIndex,
+  ],
+  ['ordinary words', '查看课程目录', catalog, catalog],
+] as const)(
+  'markdown destination follows its visible URL: %s',
+  (_, v, target, href) => {
+    const text = `[${v}](${target})`;
+    const blocks = paragraph(
+      href === null ? { t: 'text', v } : { t: 'link', v, href },
+    );
+    expect(answerBlocks(text)).toEqual(blocks);
+    const { container } = render(<AnswerText text={text} />);
+    expect(readAnswerDOM(container.firstElementChild!)).toEqual(blocks);
+    expectOnlyCatalogLinks(container);
+  },
+);
+it.each([
   [
     'a markdown link to the catalog index',
     `可以到[课程目录](${catalogIndex})查。`,

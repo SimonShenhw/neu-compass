@@ -6,7 +6,9 @@ import sqlite3
 
 from fastapi.testclient import TestClient
 
+from db.alias_repository import AliasRepository
 from db.program_repository import ProgramRepository
+from schemas.alias import Alias, AliasReviewStatus, AliasSource, AliasType
 from schemas.program import CoursePrerequisite, Program, ProgramRequiredCourse
 
 
@@ -83,10 +85,33 @@ def test_get_course_resolves_program_context_and_prereqs(
     assert body["prerequisites"] == [{
         "course_id": "c-aai-6600",
         "primary_code": "AAI 6600",
+        "codes": ["AAI 6600"],
         "primary_name": body["prerequisites"][0]["primary_name"],
         "requirement": "recommended",
     }]
     assert body["prerequisites"][0]["primary_name"]  # resolved, non-empty
+
+
+def test_get_course_prereq_codes_include_only_approved_cross_listings(
+    api_client: TestClient, empty_db: sqlite3.Connection,
+) -> None:
+    ProgramRepository(empty_db).upsert_prerequisite(CoursePrerequisite(
+        course_id="c-aai-6600", prereq_course_id="c-cs-5800", requirement="required",
+    ))
+    aliases = AliasRepository(empty_db)
+    for course_id, text, kind, status in [
+        ("c-cs-5800", "aa5000", AliasType.CROSS_LISTED, AliasReviewStatus.APPROVED),
+        ("c-ds-5220", "CS 5800", AliasType.CROSS_LISTED, AliasReviewStatus.APPROVED),
+        ("c-cs-5800", "CS 5001", AliasType.CROSS_LISTED, AliasReviewStatus.PENDING),
+        ("c-cs-5800", "CS 5002", AliasType.SLANG, AliasReviewStatus.APPROVED),
+    ]:
+        aliases.add(Alias(alias_text=text, alias_type=kind, primary_course_id=course_id,
+                          source=AliasSource.MANUAL, review_status=status))
+    empty_db.commit()
+
+    r = api_client.get("/course/c-aai-6600")
+    assert r.status_code == 200
+    assert r.json()["prerequisites"][0].get("codes") == ["CS 5800", "AA 5000", "DS 5220"]
 
 
 def test_get_course_dangling_prereq_keeps_raw_id(
@@ -114,3 +139,4 @@ def test_get_course_dangling_prereq_keeps_raw_id(
     assert p["course_id"] == "c-ghost-9999"
     assert p["primary_code"] is None
     assert p["primary_name"] is None
+    assert p.get("codes") == []

@@ -1,12 +1,12 @@
-"""The web's follow-up buttons ("接着问" in web/src/features/search-answer/SearchConversation.tsx) are read as
-follow-ups: each one takes the context tier and gets the previous turn's courses back, in their order, with no
+"""The web's generic follow-up buttons ("接着问" in web/src/features/search-answer/SearchConversation.tsx)
+take the context tier and get the previous turn's courses back, in their order, with no
 program selected, with a program selected (a legacy family or one with version-scoped rules) and with a plan
 selected. The button texts are read from the web's source, so a text the back end does not take as a follow-up
-fails here.
+fails here. A prerequisite question naming the first listed course resolves by code instead.
 
-中文：新前端「接着问」的每个按钮都要被认成追问：走上下文那一层，按原来的顺序拿回上一轮列出的课；不选项目、
+中文：新前端「接着问」中不带课号的按钮都要被认成追问：走上下文那一层，按原来的顺序拿回上一轮列出的课；不选项目、
 选了项目（旧 seed 项目，或已有版本化规则的项目）、选了培养方案都一样。按钮的字从前端源码里读，前端改了字、
-后台认不出来，这里就会失败。
+后台认不出来，这里就会失败。写明列表第一门课课号的先修问题按课号解析。
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ def test_the_buttons_are_read_whole_from_the_web_source(name):
 
 
 @pytest.mark.parametrize("text", SINGLE + MULTI)
-def test_every_button_is_a_followup(text):
+def test_every_generic_button_is_a_followup(text):
     assert is_followup_query(text) is True
 
 
@@ -156,7 +156,7 @@ def _selection(conn, kind):
     "kind",
     ["nothing selected", "legacy program", "program with version-scoped rules", "plan selected"],
 )
-def test_every_button_answers_about_the_previous_courses_in_their_order(api_client, empty_db, kind):
+def test_every_generic_button_answers_about_the_previous_courses_in_their_order(api_client, empty_db, kind):
     selection = _selection(empty_db, kind)
     _no_model(api_client)
     for chips, context in ((SINGLE, ONE), (MULTI, SEVERAL)):
@@ -165,6 +165,17 @@ def test_every_button_answers_about_the_previous_courses_in_their_order(api_clie
             meta = _meta(api_client, text, context, selection)
             assert meta["matched_via"] == "context", text
             assert [result["course_id"] for result in meta["results"]] == context, text
+
+
+def test_named_prerequisite_question_resolves_only_the_first_listed_course(api_client):
+    _no_model(api_client)
+    history = [
+        {"role": "user", "content": "推荐几门课"},
+        {"role": "assistant", "content": "CS 5800、AAI 6600 和 DS 5220 都可以。"},
+    ]
+    meta = _meta(api_client, "DS 5220 的先修要求是什么？", SEVERAL, {"history": history})
+    assert meta["matched_via"] == "alias"
+    assert [result["course_id"] for result in meta["results"]] == ["c-ds-5220"]
 
 
 def test_with_aai_selected_n25_and_qita_still_route_as_before(api_client, empty_db):

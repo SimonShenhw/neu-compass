@@ -92,6 +92,7 @@ class CoursePrereqOut(BaseModel):
     primary_code: str | None = None
     primary_name: str | None = None
     requirement: str
+    codes: list[str] = Field(default_factory=list)
 
 
 class CourseDetailOut(Course):
