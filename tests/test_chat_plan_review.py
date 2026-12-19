@@ -149,7 +149,9 @@ def test_prompt_rules_use_the_positions_and_never_overclaim_the_plan_year():
                    "name them only to state that rule", "not the student's own rule unless the student named that year",
                    "never call it unrecorded or not applicable", "never present one as that year's rule",
                    "another catalog year that has an entry here, explain that entry as that year's course block",
-                   "only the program can confirm it", "point to the 「所选方案与课程位置」 section under the answer.",
+                   "only the program can confirm it",
+                   "If placements_not_shown is true, do not work positions out yourself; point to the 「所选方案与课程位置」 "
+                   "section under the answer.",
                    "Cite the plan in words by program_name",
                    "suggest choosing one under 「方案」, which appears once 「项目」 is set to a program with checked plans"):
         assert phrase in text, phrase
@@ -166,7 +168,9 @@ def test_prompt_names_the_plan_position_disclosure_under_the_answer():
     assert position
     label = re.search(r'<SearchDisclosure\s+label="([^"]+)">', position[0])
     assert label
-    assert f"point to the 「{label[1]}」 section under the answer." in " ".join(PROMPT_TEMPLATE.split())
+    rules = " ".join(PROMPT_TEMPLATE.split())
+    assert rules.count(f"If placements_not_shown is true, do not work positions out yourself; point to the 「{label[1]}」 "
+                       "section under the answer.") == 1
     assert "📘" not in PROMPT_TEMPLATE
 
 
