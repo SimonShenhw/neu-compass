@@ -85,7 +85,7 @@ def test_all_unselected_turns_keep_the_base_meta_and_course_block_bytes(monkeypa
             continue
         meta = json.loads(response.text.splitlines()[0])
         meta.pop("retrieval_ms")
-        assert meta.pop("prompt_version") in {"4.4", "4.5", "4.6", "4.7"}
+        assert meta.pop("prompt_version") in {"4.4", "4.5", "4.6", "4.7", "4.8"}
         assert "plan_context" not in meta
         assert hashlib.sha256(json.dumps(meta, ensure_ascii=False, sort_keys=True).encode()).hexdigest() == expected["meta_sha256"], key
         block = next(prompt_iter).split("# Retrieved course evidence (JSON DATA)\n", 1)[1].rsplit("\n\nAnswer:", 1)[0].strip()

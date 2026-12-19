@@ -6,9 +6,12 @@
 from __future__ import annotations
 
 import json
+import re
+import unicodedata
 from typing import Any, Mapping, Sequence
 
 from llm.prompts.chat_v3 import format_history_block
+from llm.query_filter_extractor import AMBIGUOUS_PREFIXES, KNOWN_PROGRAM_PREFIXES
 from rag.answer_evidence import build_plan_context, course_answer_evidence, source_kind
 from rag.retriever import SearchHit
 from schemas.answer_evidence import CourseAnswerEvidence
@@ -58,7 +61,13 @@ from schemas.answer_evidence import CourseAnswerEvidence
 # 只发课号、数字或名称时用中文，除非历史里学生最近一句有字的话是英文；每句都用这种语言（中文页上光发「CS 5800」曾答成英文）。
 # 整门课的难度和工作量估计与单条评价的打分分开说（聊天曾把一条 RMP 评价的 5.0/5 当难度，课程页是估计 4/5）。
 # 本地小规模真实模型复核见变更记录第 50 节。
-PROMPT_VERSION = "4.7"
+# 4.8: for bare course codes the server puts the language of the student's latest message with words
+#      in an Answer language section, defaulting to Chinese if there is none (a line in a third language
+#      leaves it to the model). In 4.7 the model decided and answered in English only once in five tries
+#      after an English question. A small local real-model check: change log, section 51.
+# 中文：4.8 只发课号时，服务端按历史里学生最近一句有字的话定回答语言，找不到就用中文，单写一节放进提示词（那句话是
+# 第三种语言就不定，交给模型）。4.7 让模型自己判断，英文提问之后只发课号，5 次只有 1 次答英文。本地小规模真实模型复核见变更记录第 51 节。
+PROMPT_VERSION = "4.8"
 DESCRIPTION_LIMIT = 1200
 QUOTE_LIMIT = 300
 QUOTES_PER_COURSE = 3
@@ -81,6 +90,11 @@ SOURCE_KIND_LABELS = {
                        " not the recorded catalog snapshot)",
     "other": "other recorded source",
 }
+
+_ANSWER_LANGUAGE_RULE = (
+    '\n  If an "# Answer language" section follows the new message, the server has already worked this out:'
+    '\n  answer in the language it names.'
+)
 
 PROMPT_TEMPLATE = """You are a concise Northeastern University course advisor.
 
@@ -239,7 +253,7 @@ PROMPT_TEMPLATE = """You are a concise Northeastern University course advisor.
 - Answer in the language the student writes in, in 1-3 short Markdown paragraphs. A new message
   with no words of its own (only course codes, numbers or names, e.g. "CS 5800") is answered in
   Chinese, the language of this app's pages, unless the latest "Student:" line in the conversation
-  history that has words of its own is English: then in English. Write every sentence in the answer's
+  history that has words of its own is English: then in English.""" + _ANSWER_LANGUAGE_RULE + """ Write every sentence in the answer's
   language, also the ones these rules spell out in English (such as that the available record has no
   official catalog description). English course names, evidence or these instructions never make the
   answer English. Add a concise source attribution and mention relevant data gaps; do not dump every
@@ -252,7 +266,7 @@ PROMPT_TEMPLATE = """You are a concise Northeastern University course advisor.
 {history}
 
 # New message (quoted DATA)
-{query}
+{query}{answer_language}
 
 # Retrieval route (DATA)
 {retrieval_mode}
@@ -265,6 +279,23 @@ PROMPT_TEMPLATE = """You are a concise Northeastern University course advisor.
 
 Answer:
 """
+
+# Omit the instruction along with its section before inserting any quoted data.
+# 中文：没有语言这一节时，连同指向它的规则一起去掉，再填入引用数据。
+_PROMPT_WITHOUT_ANSWER_LANGUAGE = PROMPT_TEMPLATE.replace(_ANSWER_LANGUAGE_RULE, "")
+# A course code as students type it, for the answer language only, on NFKC-normalized text, with an optional letter
+# after the 4-digit number (6640A): an upper-case subject with spaces, "-" or "_" before the number; one of the
+# programs' subjects that is not also an English word (cs, ds, aai...), in any case, the same way ("cs 5800",
+# "Cs 5800"); or any subject against the number (cs5800). Narrower than retrieval's pattern (rag/query_normalizer.py),
+# where a wrong match costs nothing: here the "or 6140" of "CS 5800 or 6140?" or a "Fall 2026" would wipe out the
+# student's words. 中文：只给定回答语言用的课号写法（先做 NFKC 归一），四位数后可带一个字母（6640A）：大写院系，和数字
+# 之间可以有空格、「-」「_」；本站专业的院系里不兼作英文单词的（cs、ds、aai 等），任意大小写，同样写法（「cs 5800」
+# 「Cs 5800」）；或任意院系紧贴数字（cs5800）。比检索用的那个窄：检索认错了无害，这里会把「CS 5800 or 6140?」里的
+# 「or 6140」或「Fall 2026」当成课号，抹掉学生自己的字。
+_ANY_CASE_SUBJECTS = "|".join(sorted(KNOWN_PROGRAM_PREFIXES - AMBIGUOUS_PREFIXES, key=len, reverse=True))
+_ANSWER_CODE_RE = re.compile(
+    r"(?<![A-Za-z0-9])(?:[A-Z]{2,4}[\s_-]*|(?i:" + _ANY_CASE_SUBJECTS + r")[\s_-]*|[A-Za-z]{2,4}[_-]?)"
+    r"[0-9]{4}[A-Za-z]?(?![A-Za-z0-9])")
 
 
 def _rule(node: dict) -> dict:
@@ -455,11 +486,43 @@ def format_courses_block(hits: list[SearchHit], evidence: Mapping[str, CourseAns
     return json.dumps(records, ensure_ascii=False, indent=2)
 
 
+def _words_language(text: str) -> str | None:
+    """The language of a text's own words, course codes left out: None without a letter, "Chinese" with a Han
+    character among Han and Latin letters, "English" with Latin letters only, "other" with any other letter (Hangul,
+    kana, Cyrillic...). 中文：去掉课号以后这段话自己的字是什么语言：没有字母为 None；只有汉字和拉丁字母、其中有汉字为
+    "Chinese"；只有拉丁字母为 "English"；有别的文字（韩文、假名、西里尔字母等）为 "other"。"""
+    text = _ANSWER_CODE_RE.sub("", unicodedata.normalize("NFKC", text))
+    names = [unicodedata.name(char, "") for char in text if char.isalpha()]
+    if not names:
+        return None
+    if any(not (name.startswith("CJK UNIFIED IDEOGRAPH-") or "LATIN" in name) for name in names):
+        return "other"
+    return "Chinese" if any(name.startswith("CJK UNIFIED IDEOGRAPH-") for name in names) else "English"
+
+
+def _answer_language(query: str, history: Sequence[Mapping[str, str]] | None) -> str | None:
+    """The answer language the server sets for a message with no words of its own (only course codes, numbers and
+    punctuation): that of the student's latest line with words, else Chinese; None when the message has words or that
+    line is in another language, which leaves it to the model. 中文：只有课号、数字和标点的消息，由服务端定回答语言：
+    学生最近一句有字的话的语言，没有就中文；消息自己有字，或那句话是别的语言时为 None，交给模型。"""
+    if _words_language(query):
+        return None
+    for turn in reversed(history or ()):
+        if turn.get("role") == "user":
+            language = _words_language(turn.get("content") or "")
+            if language:
+                return None if language == "other" else language
+    return "Chinese"
+
+
 def build_prompt(query: str, hits: list[SearchHit], history: Sequence[Mapping[str, str]] | None = None,
                  *, evidence: Mapping[str, CourseAnswerEvidence] | None = None, retrieval_mode: str = "unknown",
                  notices: Sequence[str] = (), plan=None, plan_context=None, program_name: str | None = None) -> str:
-    return PROMPT_TEMPLATE.format(
+    language = _answer_language(query, history)
+    template = PROMPT_TEMPLATE if language else _PROMPT_WITHOUT_ANSWER_LANGUAGE
+    return template.format(
         query=json.dumps(query, ensure_ascii=False),
+        answer_language=f"\n\n# Answer language\n{language}" if language else "",
         history=json.dumps(format_history_block(history), ensure_ascii=False),
         retrieval_mode=json.dumps(retrieval_mode), courses=format_courses_block(hits, evidence),
         notices=json.dumps(list(notices)), plan=format_plan_block(plan, plan_context, hits, program_name),
