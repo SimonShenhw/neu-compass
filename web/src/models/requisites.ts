@@ -280,6 +280,7 @@ export function legacyPrerequisites(value: unknown): LegacyPrerequisite[] {
         object(v) &&
         string(v.course_id) &&
         nullableString(v.primary_code) &&
+        (v.codes === undefined || strings(v.codes)) &&
         nullableString(v.primary_name) &&
         string(v.requirement),
     )
@@ -303,10 +304,12 @@ export function legacyLabelsAllowed(parsed: ParsedRequisites) {
 export function legacyCatalogListing(
   code: string | null,
   catalogCodes: readonly string[] | null,
+  codes: readonly string[] = [],
 ): 'listed' | 'unlisted' | null {
   const bare = (value: string) => value.replace(/\s+/g, '').toUpperCase();
   if (code === null || bare(code) === '' || catalogCodes === null) return null;
-  return catalogCodes.some((listed) => bare(listed) === bare(code))
+  const candidates = new Set([code, ...codes].map(bare).filter(Boolean));
+  return catalogCodes.some((listed) => candidates.has(bare(listed)))
     ? 'listed'
     : 'unlisted';
 }

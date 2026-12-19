@@ -38,8 +38,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from api.dependencies import DbConn, get_course_repo, get_program_repo
+from api.dependencies import DbConn, get_alias_repo, get_course_repo, get_program_repo
 from api.models import CourseDetailOut, CoursePrereqOut, CourseProgramEdgeOut
+from db.alias_repository import AliasRepository
 from db.program_repository import ProgramRepository
 from db.repository import CourseNotFound, CourseRepository
 from db.course_requisite_repository import CourseRequisiteRepository
@@ -87,6 +88,7 @@ def get_course(
     conn: DbConn,
     course_repo: Annotated[CourseRepository, Depends(get_course_repo)],
     program_repo: Annotated[ProgramRepository, Depends(get_program_repo)],
+    alias_repo: Annotated[AliasRepository, Depends(get_alias_repo)],
 ) -> CourseDetailOut:
     try:
         course = course_repo.get(course_id)
@@ -110,14 +112,20 @@ def get_course(
     prereq_courses = course_repo.get_batch(
         [p.prereq_course_id for p in prereq_edges],
     )
+    cross_listed = alias_repo.cross_listed_codes(list(prereq_courses))
     prerequisites = []
     for p in prereq_edges:
         resolved = prereq_courses.get(p.prereq_course_id)
+        codes = []
+        if resolved:
+            others = cross_listed.get(p.prereq_course_id, set()) - {resolved.primary_code}
+            codes = [resolved.primary_code, *sorted(others)]
         prerequisites.append(
             CoursePrereqOut(
                 course_id=p.prereq_course_id,
                 primary_code=resolved.primary_code if resolved else None,
                 primary_name=resolved.primary_name if resolved else None,
+                codes=codes,
                 requirement=p.requirement,
             )
         )

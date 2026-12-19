@@ -1021,6 +1021,13 @@
         "additionalProperties": false,
         "description": "A prerequisite edge with the prereq's display fields resolved.\ncode/name are None when the prereq course isn't in the catalog\n(dangling seed edge) — the UI then shows the raw course_id.\n一条先修边，先修课程的显示字段已解析。当先修课程不在目录中时\n（悬空的种子边），code/name 为 None —— 此时 UI 会直接显示原始\ncourse_id。",
         "properties": {
+          "codes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Codes",
+            "type": "array"
+          },
           "course_id": {
             "title": "Course Id",
             "type": "string"

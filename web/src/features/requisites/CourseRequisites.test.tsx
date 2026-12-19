@@ -195,6 +195,31 @@ it('legacy labels remain only for genuinely absent structured records, including
   expect(labels()).toHaveLength(0);
   expect(screen.queryByText(/「目录列出」/)).not.toBeInTheDocument();
 });
+it('matches any cross-listed code and still reads rows from older APIs', () => {
+  const row = {
+    course_id: 'ml',
+    primary_code: 'CS 7140',
+    primary_name: 'Advanced Machine Learning',
+    requirement: 'required',
+  };
+  const input = { ...props(), requisites: undefined };
+  const renderRow = (prerequisite: unknown, code: string) => (
+    <CourseRequisites
+      {...input}
+      prerequisites={[prerequisite]}
+      catalogPrereqCodes={[code]}
+    />
+  );
+  const listed = { ...row, codes: ['CS 7140', 'EECE 7397'] };
+  const { rerender } = render(renderRow(listed, 'eece7397'));
+  expect(screen.getByText('目录列出')).toBeVisible();
+  rerender(renderRow(listed, 'CS 5800'));
+  expect(screen.getByText('目录未列出')).toBeVisible();
+  rerender(renderRow(row, 'EECE 7397'));
+  expect(screen.getByText('目录未列出')).toBeVisible();
+  rerender(renderRow(row, 'CS 7140'));
+  expect(screen.getByText('目录列出')).toBeVisible();
+});
 const LEGACY_NOTE =
   '旧边不表达 AND/OR、最低成绩或共修；不能用它判断哪些课全部必修或能否注册。';
 const LISTING_NOTE =
