@@ -783,7 +783,7 @@
       },
       "CourseDetailOut": {
         "additionalProperties": false,
-        "description": "Course (schema v1.1, unchanged fields) + program-ontology context.\n\nCourse（schema v1.1，字段未变）+ 培养方案本体上下文。\n\nSubclass instead of wrapper so existing /course/{id} consumers keep\ntheir flat field access; the two new lists default to empty for\ncourses outside any seeded program.\n\n用子类而不是包装类，这样 /course/{id} 现有的消费方仍能保持扁平的\n字段访问方式；对不属于任何预置培养方案的课程，这两个新列表默认\n为空。",
+        "description": "Course + program-ontology context. Only the name is public in instructor_contact.\n\n课程详情和培养方案本体上下文。instructor_contact 只公开姓名。\n\nSubclass instead of wrapper so existing /course/{id} consumers keep\ntheir flat field access; the two new lists default to empty for\ncourses outside any seeded program.\n\n用子类而不是包装类，这样 /course/{id} 现有的消费方仍能保持扁平的\n字段访问方式；对不属于任何预置培养方案的课程，这两个新列表默认\n为空。",
         "properties": {
           "ai_policy": {
             "anyOf": [
@@ -892,7 +892,7 @@
           "instructor_contact": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/InstructorContact"
+                "$ref": "#/components/schemas/InstructorNameOut"
               },
               {
                 "type": "null"
@@ -2037,6 +2037,21 @@
           "name"
         ],
         "title": "InstructorContact",
+        "type": "object"
+      },
+      "InstructorNameOut": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "InstructorNameOut",
         "type": "object"
       },
       "LoginUrlResponse": {
@@ -4203,7 +4218,7 @@
     },
     "/course/{course_id}": {
       "get": {
-        "description": "Returns the rehydrated Pydantic Course (schema v1.1, see `schemas/course.py`). Includes soft fields (workload, difficulty, skill_tags, career_relevance, controversial_signals) **with their evidence_snippets** when present — the UI's evidence-bubble component uses these for source-quote display.\n\nAdditionally resolves the Layer 3 ontology context: `program_context` (programs whose curriculum lists this course) and `prerequisites` (prereq edges with display names). Both are `[]` for courses outside any seeded program.\n\nCo-op data is **not** mixed in; call `GET /coop?course_id=...` separately so visibility-tier authorization stays in one place. `answer_evidence` adds recorded catalog provenance, extracted field quotes, missing fields and source/seed warnings; no raw_text is automatically labeled official. `course_requisites` lists year-scoped clause documents separately; literal credit_hours preserve fixed/fractional/range title evidence without choosing section credits or changing the Course integer field. description keyword evidence is not an interpreted enrollment rule. Read-time program_contexts include only same-edition source-checked plans explicitly naming the course, not personal applicability or merged grades. No edition/path is auto-selected and legacy edges remain unverified.",
+        "description": "Returns course details with only the instructor's name in `instructor_contact`. Includes soft fields (workload, difficulty, skill_tags, career_relevance, controversial_signals) **with their evidence_snippets** when present — the UI's evidence-bubble component uses these for source-quote display.\n\nAdditionally resolves the Layer 3 ontology context: `program_context` (programs whose curriculum lists this course) and `prerequisites` (prereq edges with display names). Both are `[]` for courses outside any seeded program.\n\nCo-op data is **not** mixed in; call `GET /coop?course_id=...` separately so visibility-tier authorization stays in one place. `answer_evidence` adds recorded catalog provenance, extracted field quotes, missing fields and source/seed warnings; no raw_text is automatically labeled official. `course_requisites` lists year-scoped clause documents separately; literal credit_hours preserve fixed/fractional/range title evidence without choosing section credits or changing the Course integer field. description keyword evidence is not an interpreted enrollment rule. Read-time program_contexts include only same-edition source-checked plans explicitly naming the course, not personal applicability or merged grades. No edition/path is auto-selected and legacy edges remain unverified.",
         "operationId": "get_course_course__course_id__get",
         "parameters": [
           {

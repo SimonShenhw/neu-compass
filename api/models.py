@@ -2,24 +2,20 @@
 
 API 传输模型 —— 请求/响应形状。
 
-Kept distinct from schemas/* (which is the domain layer). The Course
-schema is reused as-is for /course/{id}, but anything user-typed (search
-queries, Co-op uploads) goes through the API model first so we control the
-public contract.
+Kept distinct from schemas/* (the domain layer). The API models control
+the public contract for user input and course details.
 
-与 schemas/*（领域层）保持区分。Course 这个 schema 原样复用给
-/course/{id}，但任何用户输入的内容（搜索查询、Co-op 上传）都要先经过
-API 模型这一层，这样我们才能掌控对外契约。
+与 schemas/*（领域层）保持区分。用户输入和课程详情的对外契约由 API 模型控制。
 """
 
 from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_serializer, field_validator, model_validator
 
 from schemas.coop import Industry
-from schemas.course import Course
+from schemas.course import Course, InstructorContact
 from schemas.answer_evidence import CourseAnswerEvidence
 from schemas.course_requisite_document import CourseRequisiteListing
 from schemas.plan_selection import PlanSelection
@@ -94,10 +90,16 @@ class CoursePrereqOut(BaseModel):
     requirement: str
 
 
-class CourseDetailOut(Course):
-    """Course (schema v1.1, unchanged fields) + program-ontology context.
+class InstructorNameOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
-    Course（schema v1.1，字段未变）+ 培养方案本体上下文。
+    name: str = Field(min_length=1)
+
+
+class CourseDetailOut(Course):
+    """Course + program-ontology context. Only the name is public in instructor_contact.
+
+    课程详情和培养方案本体上下文。instructor_contact 只公开姓名。
 
     Subclass instead of wrapper so existing /course/{id} consumers keep
     their flat field access; the two new lists default to empty for
@@ -111,6 +113,10 @@ class CourseDetailOut(Course):
     prerequisites: list[CoursePrereqOut] = Field(default_factory=list)
     answer_evidence: CourseAnswerEvidence = Field(default_factory=CourseAnswerEvidence)
     course_requisites: CourseRequisiteListing = Field(default_factory=CourseRequisiteListing)
+
+    @field_serializer("instructor_contact")
+    def public_instructor(self, contact: InstructorContact | None) -> InstructorNameOut | None:
+        return InstructorNameOut(name=contact.name) if contact is not None else None
 
 
 # === /resolve/course ===
@@ -423,6 +429,7 @@ __all__ = [
     "CoursePrereqOut",
     "CourseProgramEdgeOut",
     "HealthResponse",
+    "InstructorNameOut",
     "LoginUrlResponse",
     "OAuthCallbackRequest",
     "OAuthCallbackResponse",

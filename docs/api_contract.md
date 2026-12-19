@@ -234,15 +234,14 @@ Distinct from `rejected` — no reranker pass happened.
 
 ## GET /course/{course_id}
 
-Full Pydantic Course (schema v1.1 — see `schemas/course.py`). Includes soft
-fields with their `evidence_snippets` when present.
+Course detail includes soft fields with their `evidence_snippets` when present.
+`instructor_contact` is either `null` or an object containing only `name`.
 
 ```bash
 curl -s https://compass.<zone>.com/api/course/neu-cs-5800
 ```
 
-Response is the dumped Course model. Selected fields (full list in
-`schemas/course.py`):
+See `CourseDetailOut` in `api/models.py` for the response schema.
 
 ```json
 {

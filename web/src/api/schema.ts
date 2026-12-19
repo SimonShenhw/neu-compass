@@ -204,7 +204,7 @@ export interface paths {
     };
     /**
      * Get full Course detail (+ program context)
-     * @description Returns the rehydrated Pydantic Course (schema v1.1, see `schemas/course.py`). Includes soft fields (workload, difficulty, skill_tags, career_relevance, controversial_signals) **with their evidence_snippets** when present — the UI's evidence-bubble component uses these for source-quote display.
+     * @description Returns course details with only the instructor's name in `instructor_contact`. Includes soft fields (workload, difficulty, skill_tags, career_relevance, controversial_signals) **with their evidence_snippets** when present — the UI's evidence-bubble component uses these for source-quote display.
      *
      *     Additionally resolves the Layer 3 ontology context: `program_context` (programs whose curriculum lists this course) and `prerequisites` (prereq edges with display names). Both are `[]` for courses outside any seeded program.
      *
@@ -779,9 +779,9 @@ export interface components {
     };
     /**
      * CourseDetailOut
-     * @description Course (schema v1.1, unchanged fields) + program-ontology context.
+     * @description Course + program-ontology context. Only the name is public in instructor_contact.
      *
-     *     Course（schema v1.1，字段未变）+ 培养方案本体上下文。
+     *     课程详情和培养方案本体上下文。instructor_contact 只公开姓名。
      *
      *     Subclass instead of wrapper so existing /course/{id} consumers keep
      *     their flat field access; the two new lists default to empty for
@@ -820,7 +820,7 @@ export interface components {
       extraction_confidence?: number | null;
       /** Grading Components */
       grading_components?: components['schemas']['GradingComponent'][];
-      instructor_contact?: components['schemas']['InstructorContact'] | null;
+      instructor_contact?: components['schemas']['InstructorNameOut'] | null;
       meeting_schedule?: components['schemas']['MeetingSchedule'] | null;
       /** Prereqs */
       prereqs?: string[];
@@ -1356,6 +1356,11 @@ export interface components {
        * @description e.g. academic lead's name + email
        */
       secondary_contact?: string | null;
+    };
+    /** InstructorNameOut */
+    InstructorNameOut: {
+      /** Name */
+      name: string;
     };
     /**
      * LoginUrlResponse

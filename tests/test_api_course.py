@@ -7,10 +7,12 @@ import sqlite3
 from fastapi.testclient import TestClient
 
 from db.program_repository import ProgramRepository
+from db.repository import CourseRepository
+from schemas.course import InstructorContact
 from schemas.program import CoursePrerequisite, Program, ProgramRequiredCourse
 
 
-def test_get_course_returns_full_pydantic_dump(api_client: TestClient) -> None:
+def test_get_course_returns_course_fields(api_client: TestClient) -> None:
     r = api_client.get("/course/c-cs-5800")
     assert r.status_code == 200
     body = r.json()
@@ -20,11 +22,40 @@ def test_get_course_returns_full_pydantic_dump(api_client: TestClient) -> None:
     assert body["term"] == "Spring 2026"
     assert body["credits"] == 4
     assert body["delivery_mode"] == "in_person"
+    assert body["instructor_contact"] is None
     # Soft fields: empty by default in seed (no real reviews)
     assert body["evidence_snippets"] == []
     assert body["topics_covered"] == []
     # Schema version stays in lockstep with schemas.course.SCHEMA_VERSION
     assert body["schema_version"] == "1.1"
+
+
+def test_get_course_shows_only_the_instructor_name(
+    api_client: TestClient, empty_db: sqlite3.Connection,
+) -> None:
+    repo = CourseRepository(empty_db)
+    course = repo.get("c-cs-5800")
+    contact = InstructorContact(
+        name="Example Instructor", email="instructor@example.test",
+        office_hours="Monday afternoon", secondary_contact="assistant@example.test",
+    )
+    course.instructor_contact = contact
+    repo.upsert(course)
+    empty_db.commit()
+
+    response = api_client.get("/course/c-cs-5800")
+    assert response.status_code == 200
+    assert response.json()["instructor_contact"] == {"name": contact.name}
+    assert repo.get(course.course_id).instructor_contact == contact
+
+
+def test_course_contract_lists_only_the_instructor_name(api_client: TestClient) -> None:
+    schemas = api_client.get("/openapi.json").json()["components"]["schemas"]
+    contact = schemas["CourseDetailOut"]["properties"]["instructor_contact"]
+    [ref] = [option["$ref"] for option in contact["anyOf"] if "$ref" in option]
+    public = schemas[ref.rsplit("/", 1)[-1]]
+    assert set(public["properties"]) == {"name"}
+    assert public["additionalProperties"] is False
 
 
 def test_get_course_404_when_missing(api_client: TestClient) -> None:

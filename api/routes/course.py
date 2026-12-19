@@ -2,19 +2,17 @@
 
 GET /course/{course_id} —— 完整课程详情 + 培养方案本体上下文。
 
-Returns the rehydrated Pydantic Course (PLAN §2.2 v1.1 shape). The
-response is whatever lives in courses.generated_json — including soft
-fields with their evidence_snippets, since the UI's evidence-bubble
-component (Week 6 deliverable) needs the source quotes — plus two
-ontology lists resolved at request time (Layer 3, 2026-06 UI round 2):
+Returns the stored Course with instructor_contact limited to the name.
+The response includes soft fields with their evidence_snippets for the UI's
+source quotes, plus two ontology lists resolved at request time (Layer 3,
+2026-06 UI round 2):
 
   - program_context: which seeded programs require this course, as what
     (core / foundation / elective_pool / capstone) and in which semester.
   - prerequisites: this course's prereq edges with display names resolved
     in one batched SELECT.
 
-返回还原后的 Pydantic Course（PLAN §2.2 v1.1 形状）。响应内容就是
-courses.generated_json 里存的那些 —— 包括带 evidence_snippets 的软字段，
+返回存储的课程详情，instructor_contact 只公开姓名。响应包括带 evidence_snippets 的软字段，
 因为 UI 的证据气泡组件（Week 6 交付物）需要源引文 —— 外加两份在请求时
 即时解析出的本体列表（Layer 3，2026-06 UI 第二轮）：
 
@@ -55,8 +53,8 @@ router = APIRouter(prefix="/course", tags=["course"])
     response_model=CourseDetailOut,
     summary="Get full Course detail (+ program context)",
     description=(
-        "Returns the rehydrated Pydantic Course (schema v1.1, see "
-        "`schemas/course.py`). Includes soft fields (workload, difficulty, "
+        "Returns course details with only the instructor's name in "
+        "`instructor_contact`. Includes soft fields (workload, difficulty, "
         "skill_tags, career_relevance, controversial_signals) **with their "
         "evidence_snippets** when present — the UI's evidence-bubble "
         "component uses these for source-quote display.\n\n"
