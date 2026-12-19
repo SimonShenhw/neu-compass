@@ -64,9 +64,9 @@ from schemas.answer_evidence import CourseAnswerEvidence
 # 4.8: for bare course codes the server puts the language of the student's latest message with words
 #      in an Answer language section, defaulting to Chinese if there is none (a line in a third language
 #      leaves it to the model). In 4.7 the model decided and answered in English only once in five tries
-#      after an English question. Not checked against a real model yet.
+#      after an English question. A small local real-model check: change log, section 51.
 # 中文：4.8 只发课号时，服务端按历史里学生最近一句有字的话定回答语言，找不到就用中文，单写一节放进提示词（那句话是
-# 第三种语言就不定，交给模型）。4.7 让模型自己判断，英文提问之后只发课号，5 次只有 1 次答英文。4.8 还没有用真实模型复核。
+# 第三种语言就不定，交给模型）。4.7 让模型自己判断，英文提问之后只发课号，5 次只有 1 次答英文。本地小规模真实模型复核见变更记录第 51 节。
 PROMPT_VERSION = "4.8"
 DESCRIPTION_LIMIT = 1200
 QUOTE_LIMIT = 300

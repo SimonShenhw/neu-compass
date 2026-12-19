@@ -166,7 +166,8 @@ def test_bare_course_code_uses_latest_student_words(turns, expected):
 
 @pytest.mark.parametrize("query", ["CS 5800", "cs5800", "CS 5800 / CS 6140", "CS 5800？", "5800",
                                    "AAI 6640A，cs5800", " ？ / 123 ", "CS-5800", "CS  5800", "CS_5800", "cs-5800",
-                                   "ＣＳ ５８００", "CS 5800", "cs 5800", "Cs 5800", "aai 6600", "csye 7200"])
+                                   "ＣＳ ５８００", "CS 5800", "cs 5800", "Cs 5800", "aai 6600", "csye 7200",
+                                   "MATH - 7233"])
 def test_codes_numbers_and_punctuation_default_to_chinese(query):
     assert "\n\n# Answer language\nChinese\n\n" in build_prompt(query, [])
 
