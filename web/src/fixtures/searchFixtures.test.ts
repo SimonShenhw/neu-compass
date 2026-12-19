@@ -82,7 +82,7 @@ const frozen = {
   'expected/conversation-four-turns.json':
     '7f042c4891eaf93069c3206bb1cdaa079da65b03c05f970b16c80385a9a693e0',
   'expected/cs-first-semester-unverified.json':
-    '50e15dcce2d7df87ac23fb9f2af41ee765344910dfeead3b1b02a838ecc2091b',
+    '85602b39e2c58559207fcdcdd1a00a8ffa15d73aadac894eb4fca2ee708401ab',
   'expected/daily-limit.json':
     'e0affdebd734dd7b8e61998db82986cdd9400b371c660f16235e66d546039dcf',
   'expected/derived-connection-lost.json':
@@ -100,7 +100,7 @@ const frozen = {
   'expected/format-vectors.json':
     'a395d221403dbfe03263eea00012dfe6b2c50a95b30df8c6810539140c345399',
   'expected/hybrid-neural-network.json':
-    '056e38b0a650f10f1326a2be62362d41a2d908159fbebc08e8e8bddf1568f5b1',
+    '08925e6cd1ab8b5bbff7796283f32b4a4f36b7d7834c103261e871f512a8ea10',
   'expected/internal-error.json':
     'a56ee1cdf1ccbbad1fc73b3bbf720d4929bd47d9a35af0782f3c224cefb804a0',
   'expected/model-error.json':
@@ -108,13 +108,13 @@ const frozen = {
   'expected/no-answer.json':
     '3a800f0001ff10a0654a1dda296c9cc33d2f6057fd487158a5c7e2da052dd598',
   'expected/plan-cs-2026.json':
-    'af516db401db6c7b09461a3ec2841448c0356b95780d47f35a6f564d3533b4f5',
+    '0c41e42d8269f0d72010ee362bd81cf29ac03c089f9525311269ce85d7b23204',
   'expected/plan-ds-2025-year-not-recorded.json':
     'a452ebfece5d94ba72601a758c131c0dc433cc3482b73c24f5a88ec9010b6eff',
   'expected/plan-ds-align.json':
-    '0fbbf415855f9acb18f12551b2daad4a7a041a0f3549b77dfcb8db3543602961',
+    'f218cc6e55a44a1a4ad794a1e5a193023cc8d4d881d681ca8b31c9649a895803',
   'expected/program-aai-first-semester.json':
-    '53d1701fcf8179c2ec2953110c1a48c41a529b773da1a40f5fcc3cbac90f0f30',
+    'd1e93462f47461096c7e38f29b67e11445e2ca5039b1cfaa996b4f0c4b6b1081',
   'expected/refused-404-program.json':
     '77e8a13ad9ebffdb52053bad265ae6b176b6af09cb34442491379cedc3da3cc0',
   'expected/refused-409-plan-draft.json':

@@ -128,6 +128,33 @@ it('followups only occur on the last eligible ended turn, and busy blocks callba
     expect(screen.queryByRole('group', { name: '接着问' })).toBeNull();
   }
 });
+it.each([
+  ['CS 7280', 'CS 7280 的先修要求是什么？'],
+  ['DS\f5220\n', 'DS 5220 的先修要求是什么？'],
+  [' \n ', '这几门课里第一门的先修要求是什么？'],
+  ['unknown', '这几门课里第一门的先修要求是什么？'],
+] as const)(
+  'the third multi-course followup uses the first listed code %j when usable, even if the prose starts elsewhere',
+  async (code, question) => {
+    const t = fixtureTurn('hybrid-neural-network').turn,
+      p = props();
+    if (t.meta?.kind !== 'ok') throw Error('fixture');
+    t.text = 'CS 3200 和 CS 7280 都可以。';
+    t.meta.results[0]!.primary_code = code;
+    t.meta.results[1]!.primary_code = 'CS 3200';
+    render(<SearchConversation {...p} turns={[t]} />);
+    const buttons = within(
+      screen.getByRole('group', { name: '接着问' }),
+    ).getAllByRole('button');
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      '这几门课怎么选？',
+      '这几门课里哪门最适合零基础？',
+      question,
+    ]);
+    await userEvent.click(buttons[2]!);
+    expect(p.onFollowUp).toHaveBeenCalledExactlyOnceWith(question);
+  },
+);
 it('invalid results hide the full course block, plan and followups without removing the answer', () => {
   const t = fixtureTurn('plan-ds-align').turn;
   render(
