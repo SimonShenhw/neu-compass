@@ -149,14 +149,40 @@ def test_prompt_rules_use_the_positions_and_never_overclaim_the_plan_year():
                    "name them only to state that rule", "not the student's own rule unless the student named that year",
                    "never call it unrecorded or not applicable", "never present one as that year's rule",
                    "another catalog year that has an entry here, explain that entry as that year's course block",
-                   "only the program can confirm it", "point to the 「📘 所选方案与课程位置」 panel",
+                   "only the program can confirm it",
+                   "If placements_not_shown is true, do not work positions out yourself; point to the 「所选方案与课程位置」 "
+                   "section under the answer.",
                    "Cite the plan in words by program_name",
                    "suggest choosing one under 「方案」, which appears once 「项目」 is set to a program with checked plans"):
         assert phrase in text, phrase
     # The Streamlit page's selectors (deleted in R8) are named no more. 中文：不再提 Streamlit 页的选择框（R8 已删）。
     for removed in ("counts as explicitly named", "not rules applicable to this student", "suggest the plan selector instead",
-                    "the program confirms)", "point to the evidence panel", "方案版本（可选）", "你的项目（可选）"):
+                    "the program confirms)", "point to the evidence panel", "方案版本（可选）", "你的项目（可选）",
+                    "point to the 「📘 所选方案与课程位置」 panel"):
         assert removed not in text, removed
+
+
+def test_prompt_names_the_plan_position_disclosure_under_the_answer():
+    source = (ROOT / "web/src/features/search-answer/SearchParts.tsx").read_text(encoding="utf-8")
+    position = re.search(r"function PlanPosition\b.*?^}", source, re.MULTILINE | re.DOTALL)
+    assert position
+    label = re.search(r'<SearchDisclosure\s+label="([^"]+)">', position[0])
+    assert label
+    rules = " ".join(PROMPT_TEMPLATE.split())
+    assert rules.count(f"If placements_not_shown is true, do not work positions out yourself; point to the 「{label[1]}」 "
+                       "section under the answer.") == 1
+    assert "📘" not in PROMPT_TEMPLATE
+
+
+def test_prompt_names_the_programs_page_without_linking_it():
+    source = (ROOT / "web/src/layout/Sidebar.tsx").read_text(encoding="utf-8")
+    label = re.search(r"path:\s*'/programs',\s*label:\s*'([^']+)'", source)
+    assert label
+    rules = " ".join(PROMPT_TEMPLATE.split())
+    assert (f"point to this app's Programs page ({label[1]}, in the sidebar, or in the menu on a phone; "
+            "do not link it: answer links go only to catalog_url) for the version-scoped requirement rules.") in rules
+    assert f"point to the Programs page ({label[1]}; do not link it)." in rules
+    assert "it has no URL" not in rules and "no URL)" not in rules
 
 
 def test_each_plan_409_says_the_question_was_not_answered_and_names_the_selector():

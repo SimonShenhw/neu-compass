@@ -75,5 +75,5 @@ def test_both_still_counts_where_the_clause_is_about_taking_courses():
     assert _kinds("You need both CS 5800 and CS 7800.", FLAT_EN) == ["and", "relation word"]
 
 
-def test_checker_version_moves_to_2_9():
-    assert CHECKER_VERSION.startswith("2.9-")
+def test_checker_version_moves_to_2_10():
+    assert CHECKER_VERSION == "2.10-single-prereq-code"

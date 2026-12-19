@@ -23,7 +23,7 @@ def course(**updates):
 
 
 def test_version_and_empty_candidates():
-    assert PROMPT_VERSION == "4.6"
+    assert PROMPT_VERSION == "4.7"
     assert "no matches found in catalog" in build_prompt("unknown", [])
 
 
@@ -89,8 +89,6 @@ def test_citation_rules_ask_for_plain_words_and_catalog_links_only():
                      "catalog, not a live check",
                      "For a course whose catalog is null, say the available record has no official catalog "
                      "description for it",
-                     # Two answers gave only the estimate when it disagreed with its quote.
-                     "give both numbers (what the quote says and the estimate) and say it needs verification",
                      "source_kind in plain words", "which may be about other courses they teach",
                      # The same run had extracted estimates presented as what reviewers reported.
                      "is an estimate made during extraction: put \"estimated\" right next to that number, "
@@ -101,13 +99,67 @@ def test_citation_rules_ask_for_plain_words_and_catalog_links_only():
                      "does not back catalog facts such as credits, term or prerequisites",
                      "Students can see the recorded sources in the course detail panel",
                      # A first 4.2 draft got the Programs page linked to the catalog URL.
-                     "it has no URL, so do not link it"):
+                     "do not link it: answer links go only to catalog_url"):
         assert sentinel in rules
     # Nothing still asks for an ID the projection no longer supplies, or says the sources are
     # shown under the answer (the cards there never list them).
     for stale in ("snapshot_id", "source_id", "source_review_ids"):
         assert stale not in rules
+    # 4.7: the plan positions are what is shown under the answer (the 「所选方案与课程位置」 section), not the sources.
+    # Only that whole sentence, condition included and said once, is let through.
+    # 中文：4.7 起回答下面确实有方案位置那一栏；只放过带条件的这一整句，而且只许出现一次；来源仍然不在回答下面。
+    positions = ("If placements_not_shown is true, do not work positions out yourself; point to the "
+                 "「所选方案与课程位置」 section under the answer.")
+    assert rules.count(positions) == 1
+    rules = rules.replace(positions, "")
     assert not re.search(r"\b(?:under|below|beneath|after) (?:your|the) answers?\b", rules, re.IGNORECASE)
+
+
+def test_answer_language_follows_the_student_even_for_a_bare_course_code():
+    rules = " ".join(PROMPT_TEMPLATE.split())
+    # A bare "CS 5800" on the Chinese site got an English answer (2026-12-17). In the local real-model check
+    # (2026-12-19) a first 4.7 draft answered one in Chinese right after an English question, and the next one
+    # answered bare codes of courses with little on record in English: the answer was little more than the
+    # no-catalog sentence, copied from these rules in English.
+    # 中文：中文页上光发「CS 5800」答成了英文（12-17）。12-19 本地真模型复核：4.7 初稿在英文提问之后把光发的课号答成
+    # 中文；下一稿对记录很少的课答成英文，回答几乎只有「没有目录说明」那句，照搬了规则里的英文。
+    assert ("Answer in the language the student writes in, in 1-3 short Markdown paragraphs. A new message "
+            'with no words of its own (only course codes, numbers or names, e.g. "CS 5800") is answered in '
+            "Chinese, the language of this app's pages, unless the latest \"Student:\" line in the conversation "
+            "history that has words of its own is English: then in English. Write every sentence in the answer's "
+            "language, also the ones these rules spell out in English (such as that the available record has no "
+            "official catalog description). English course names, evidence or these instructions never make the "
+            "answer English. Add a concise source attribution and mention relevant data gaps; do not dump every "
+            "missing field.") in rules
+    assert "Answer in the student's language, in 1-3" not in rules
+
+
+def test_single_flat_prerequisite_names_the_course_and_the_missing_conditions():
+    rules = " ".join(PROMPT_TEMPLATE.split())
+    # Counted the way the answer checker counts (scripts/eval_answers_live.py merges a course's lists).
+    # 中文：跟检查器一样数（评测脚本把一门课的几份列表合并去重）。
+    assert ("Count a course's codes over all its prereq_codes_and_or_unknown lists together, the same code once. "
+            "A single code has nothing to combine: never say whether all or any one is needed (no "
+            "都要还是任选其一) for it; name the course and say in the same sentence that the list gives no "
+            "minimum grade or other condition, e.g.") in rules
+    assert "「记录列出的先修课是 X，没有写最低成绩等其它条件」" in PROMPT_TEMPLATE
+    assert "'The record lists X as a prerequisite but gives no minimum grade or other condition.'" in PROMPT_TEMPLATE
+
+
+def test_course_estimates_and_individual_review_ratings_are_attributed_separately():
+    rules = " ".join(PROMPT_TEMPLATE.split())
+    assert ("recorded_metadata.difficulty_score and workload_hours_per_week are course-level estimates made "
+            "during extraction (the course details show them under 学生评价里的估计). A number inside a quote, "
+            "such as difficulty_rating: 5.0/5 in a RateMyProfessors review, is that one review's rating and may "
+            "be about another course. Never give a quote's number as the course's difficulty or workload. When "
+            "you give such numbers, say which is which: the course estimate as an estimate and a quote's number "
+            "as one review's rating, e.g.") in rules
+    assert "「课程难度估计 4/5；有一条 RateMyProfessors 评价给的难度是 5/5，那条评价可能是这位老师别的课」" in PROMPT_TEMPLATE
+    assert ("'The estimated difficulty is 4/5; one RateMyProfessors review of the instructor gave a difficulty "
+            "rating of 5/5 and may be about another course.'") in PROMPT_TEMPLATE
+    assert ("On field_evidence_value_conflict, a quote's supported_value differs from the course estimate: give "
+            "both numbers, each as what it is (see above), and say they need verification.") in rules
+    assert "the stored estimate disagrees with its own quote" not in rules
 
 
 def test_every_source_kind_has_a_label_that_says_what_the_source_is():
