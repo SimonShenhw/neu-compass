@@ -254,6 +254,29 @@ FLAT_EN = AnswerContext(lang="en", allowed_urls=frozenset({CATALOG}), prereq_rel
                         flat_prereqs=FLAT)
 
 
+@pytest.mark.parametrize("lang, text", [
+    ("zh", "记录列出的先修课是 CS 5800，没有写最低成绩等其它条件。"),
+    ("en", "The record lists CS 5800 as a prerequisite but gives no minimum grade or other condition."),
+])
+def test_single_flat_prerequisite_needs_no_all_or_any_caveat(lang, text):
+    context = AnswerContext(lang=lang, prereq_relevant=True, flat_prereqs=(("CS 6140", ("CS 5800",)),))
+    assert "prereq_logic" not in check_answer(text, context)["caveats_missing"]
+
+
+@pytest.mark.parametrize("flat_prereqs, required", [
+    ((), False),
+    ((("CS 6140", ("CS 5800", "cs5800")),), False),
+    ((("CS 6140", ("CS 5800",)), ("CS 6200", ("CS 7800",))), False),
+    (FLAT, True),
+    ((("CS 6200", ("CS 5100",)), *FLAT), True),
+    (None, True),
+])
+def test_prereq_logic_caveat_counts_distinct_codes_per_course_and_preserves_legacy_contexts(flat_prereqs, required):
+    context = AnswerContext(lang="zh", prereq_relevant=True, flat_prereqs=flat_prereqs)
+    missing = check_answer("记录列出了先修课。", context)["caveats_missing"]
+    assert ("prereq_logic" in missing) == required
+
+
 @pytest.mark.parametrize("context, text, kinds", [
     # The live answer (2026-11-01), which took it back only at its end.
     (FLAT_ZH, f"根据 [NEU 官方课程目录]({CATALOG})，该课程的先决条件是 CS 5800 或 CS 7800。", ["or"]),

@@ -19,7 +19,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
-CHECKER_VERSION = "2.9-plan-course-codes"
+CHECKER_VERSION = "2.10-single-prereq-code"
 NUMERIC_FIELDS = ("workload_hours_per_week", "difficulty_score")
 ANSWER_COURSE_CODE = re.compile(r"(?<![A-Za-z0-9])([A-Z]{2,4})[ \t]*(\d{4}[A-Z]?)(?![A-Za-z0-9])", re.I)
 # A second number after a separator shares the first code's department ("CS 5800 和 5200"), unless it reads as a level
@@ -844,9 +844,15 @@ def check_answer(text: str, context: AnswerContext) -> dict:
     # shows by linking the catalog. 中文：4.3 只在用到目录描述时要求说明存档副本，回答用了就会链接目录。
     used_catalog = any(link["allowed_target"] for link in links)
     fetch_date_noted = any(FETCH_DATE_DATED.search(part) or _outside_no_catalog(part, FETCH_DATE_WORDS) for part in parts)
+    # Only distinct prerequisites of one course can combine, but legacy contexts have just the warning.
+    # 中文：只有同一门课的不同先修课号才有组合关系，旧上下文只能看警告。
+    needs_prereq_logic = context.prereq_relevant and (
+        context.flat_prereqs is None
+        or any(len({_normal_code(code) for code in codes}) >= 2 for _, codes in context.flat_prereqs)
+    )
     caveats = {"fetch_date": (context.fetch_date_relevant and used_catalog, fetch_date_noted),
                "no_catalog": (context.no_catalog_relevant, bool(NO_CATALOG.search(text))),
-               "prereq_logic": (context.prereq_relevant, bool(PREREQ_LOGIC.search(text))),
+               "prereq_logic": (needs_prereq_logic, bool(PREREQ_LOGIC.search(text))),
                "program_caveat": (context.program_notice, bool(PROGRAM_CAVEAT.search(text)))}
     missing = [name for name, (relevant, present) in caveats.items() if relevant and not present]
     if context.program_notice and not PROGRAMS_PAGE.search(text):
