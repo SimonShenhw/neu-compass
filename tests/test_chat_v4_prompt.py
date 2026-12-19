@@ -23,7 +23,7 @@ def course(**updates):
 
 
 def test_version_and_empty_candidates():
-    assert PROMPT_VERSION == "4.7"
+    assert PROMPT_VERSION == "4.8"
     assert "no matches found in catalog" in build_prompt("unknown", [])
 
 
@@ -126,12 +126,60 @@ def test_answer_language_follows_the_student_even_for_a_bare_course_code():
     assert ("Answer in the language the student writes in, in 1-3 short Markdown paragraphs. A new message "
             'with no words of its own (only course codes, numbers or names, e.g. "CS 5800") is answered in '
             "Chinese, the language of this app's pages, unless the latest \"Student:\" line in the conversation "
-            "history that has words of its own is English: then in English. Write every sentence in the answer's "
+            "history that has words of its own is English: then in English. "
+            'If an "# Answer language" section follows the new message, the server has already worked this out: '
+            "answer in the language it names. Write every sentence in the answer's "
             "language, also the ones these rules spell out in English (such as that the available record has no "
             "official catalog description). English course names, evidence or these instructions never make the "
             "answer English. Add a concise source attribution and mention relevant data gaps; do not dump every "
             "missing field.") in rules
     assert "Answer in the student's language, in 1-3" not in rules
+
+
+@pytest.mark.parametrize(("turns", "expected"), [
+    ([], "Chinese"),
+    ([("user", "Is it hard?"), ("assistant", "It depends.")], "English"),
+    ([("user", "这门课难吗？")], "Chinese"),
+    ([("user", "Is it hard?"), ("assistant", "It depends."), ("user", "作业多吗？")], "Chinese"),
+    ([("user", "这门课难吗？"), ("assistant", "看情况。"), ("user", "How much homework?")], "English"),
+    ([("user", "Is it hard?"), ("assistant", "It depends."), ("user", "CS 6140")], "English"),
+    ([("user", "这门课难吗？"), ("assistant", "It depends.")], "Chinese"),
+    ([("user", "Is it hard?"), ("assistant", "看情况。")], "English"),
+    ([("user", "难吗？"), ("user", "CS 6140 / cs5001？"), ("user", "5800")], "Chinese"),
+    ([("assistant", "It depends."), ("user", "CS 6140")], "Chinese"),
+    ([("user", "Algorithms 难吗？")], "Chinese"),
+])
+def test_bare_course_code_uses_latest_student_words(turns, expected):
+    history = [{"role": role, "content": content} for role, content in turns]
+    prompt = build_prompt("CS 5800", [], history)
+    assert (f'# New message (quoted DATA)\n"CS 5800"\n\n# Answer language\n{expected}\n\n'
+            '# Retrieval route (DATA)\n') in prompt
+    assert prompt.splitlines().count("# Answer language") == 1
+    assert ('If an "# Answer language" section follows the new message, the server has already worked this out: '
+            'answer in the language it names.') in " ".join(prompt.split())
+
+
+@pytest.mark.parametrize("query", ["CS 5800", "cs5800", "CS 5800 / CS 6140", "CS 5800？", "5800",
+                                   "AAI 6640A，cs5800", " ？ / 123 "])
+def test_codes_numbers_and_punctuation_default_to_chinese(query):
+    assert "\n\n# Answer language\nChinese\n\n" in build_prompt(query, [])
+
+
+@pytest.mark.parametrize("query", ["CS 5800 难吗？", "What is CS 5800 about?", "Algorithms", "cs5800难吗", "É",
+                                   "CS 5800 어때요?", "Это сложно?"])
+def test_student_words_leave_answer_language_to_the_model(query):
+    prompt = build_prompt(query, [], [{"role": "user", "content": "Is it hard?"}])
+    assert "# Answer language" not in prompt
+    assert (f"# New message (quoted DATA)\n{json.dumps(query, ensure_ascii=False)}\n\n"
+            "# Retrieval route (DATA)\n") in prompt
+
+
+@pytest.mark.parametrize("content", ["이 수업 어때요?", "この授業は難しいですか？", "Это сложно?"])
+def test_bare_code_after_a_line_in_another_language_leaves_it_to_the_model(content):
+    """The server sets only Chinese or English; after a student line in another language the model decides, as in 4.7.
+    中文：服务端只定中文或英文；学生最近一句是别的语言时，照 4.7 由模型定。"""
+    history = [{"role": "user", "content": content}, {"role": "assistant", "content": "It depends."}]
+    assert "# Answer language" not in build_prompt("CS 5800", [], history)
 
 
 def test_single_flat_prerequisite_names_the_course_and_the_missing_conditions():
