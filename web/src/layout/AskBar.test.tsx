@@ -1,4 +1,11 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
@@ -98,6 +105,41 @@ function setup({
     button: screen.getByRole('button', { name: '发送问题' }),
   };
 }
+
+it('keeps a one-row hint on phones and restores the examples on resize', () => {
+  const original = window.matchMedia;
+  const media = Object.assign(new EventTarget(), { matches: true });
+  const matchMedia = vi.fn(() => media);
+  vi.stubGlobal('matchMedia', matchMedia);
+  try {
+    const { input } = setup({ known: false });
+    expect(input).toHaveAttribute('placeholder', '问任何课程问题…');
+    expect(input).toHaveAttribute('rows', '1');
+    expect(matchMedia).toHaveBeenCalledWith('(max-width: 767px)');
+    act(() => {
+      media.matches = false;
+      media.dispatchEvent(new Event('change'));
+    });
+    expect(input).toHaveAttribute(
+      'placeholder',
+      '问任何课程问题：CS 5800 / 讲深度学习的课 / algo …',
+    );
+  } finally {
+    vi.stubGlobal('matchMedia', original);
+  }
+});
+
+it('keeps the privacy link and its full stop together', () => {
+  setup({ known: false });
+  const link = screen.getByRole('link', { name: '数据与隐私' });
+  const wrapper = link.parentElement!;
+  expect(wrapper.textContent).toBe('数据与隐私。');
+  const css = readFileSync('src/layout/AskBar.module.css', 'utf8');
+  expect(css).toContain(`.${wrapper.className} {`);
+  expect(css.split(`.${wrapper.className} {`)[1]!.split('}')[0]).toContain(
+    'white-space: nowrap',
+  );
+});
 
 it('says the query log notice before every question: the API’s words, and its sentence until they come', async () => {
   const { api, input } = setup();
