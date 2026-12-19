@@ -166,16 +166,27 @@ def test_bare_course_code_uses_latest_student_words(turns, expected):
 
 @pytest.mark.parametrize("query", ["CS 5800", "cs5800", "CS 5800 / CS 6140", "CS 5800？", "5800",
                                    "AAI 6640A，cs5800", " ？ / 123 ", "CS-5800", "CS  5800", "CS_5800", "cs-5800",
-                                   "ＣＳ ５８００", "CS 5800"])
+                                   "ＣＳ ５８００", "CS 5800", "cs 5800", "Cs 5800", "aai 6600", "csye 7200"])
 def test_codes_numbers_and_punctuation_default_to_chinese(query):
     assert "\n\n# Answer language\nChinese\n\n" in build_prompt(query, [])
+
+
+def test_program_codes_typed_in_lower_case_with_a_space_are_codes():
+    """Typed without Shift or capitalized by a phone, a program code is still only a code: after an English question
+    it gets English, and as a line of the history it is skipped. 中文：不按 Shift 或手机自动大写首字母打的课号也只是
+    课号：英文提问之后发它定英文，它在历史里会被跳过。"""
+    assert "\n\n# Answer language\nEnglish\n\n" in build_prompt("cs 5800", [], [{"role": "user", "content": "Is it hard?"}])
+    history = [{"role": "user", "content": "这门课难吗？"}, {"role": "assistant", "content": "看情况。"},
+               {"role": "user", "content": "Cs 5800"}, {"role": "user", "content": "ds 5110"}]
+    assert "\n\n# Answer language\nChinese\n\n" in build_prompt("CS 6140", [], history)
 
 
 # The second group are English questions with a short word before a 4-digit number: none of them is a course code.
 # 中文：第二组是英文问句，短词后面跟着四位数，都不是课号。
 @pytest.mark.parametrize("query", ["CS 5800 难吗？", "What is CS 5800 about?", "Algorithms", "cs5800难吗", "É",
                                    "CS 5800 어때요?", "Это сложно?",
-                                   "CS 5800 or 6140?", "CS 5800 and 6140", "Fall 2026", "CS 5800 in 2026?", "take 5800?"])
+                                   "CS 5800 or 6140?", "CS 5800 and 6140", "Fall 2026", "CS 5800 in 2026?", "take 5800?",
+                                   "info 5100", "math 7233"])
 def test_student_words_leave_answer_language_to_the_model(query):
     prompt = build_prompt(query, [], [{"role": "user", "content": "Is it hard?"}])
     assert "# Answer language" not in prompt
