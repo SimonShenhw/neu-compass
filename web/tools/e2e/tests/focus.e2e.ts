@@ -34,12 +34,14 @@ test('a question sent with Enter, the send button clicked or pressed with the ke
   await expect(field(page)).toBeFocused();
 });
 
+const firstSample = { name: 'CS 5800 讲什么？', exact: true };
+
 test('a sample question and a follow-up, clicked or pressed with the keyboard, give focus to the conversation', async ({
   page,
 }) => {
   await page.goto('/');
   await landed(page);
-  await page.getByRole('button', { name: 'CS 5800', exact: true }).click();
+  await page.getByRole('button', firstSample).click();
   await answered(page, 1);
   await expect(conversation(page)).toBeFocused();
   await page.getByRole('button', { name: '这门课讲什么内容？' }).focus();
@@ -48,7 +50,7 @@ test('a sample question and a follow-up, clicked or pressed with the keyboard, g
   await expect(conversation(page)).toBeFocused();
   await page.reload();
   await landed(page);
-  await page.getByRole('button', { name: 'CS 5800', exact: true }).focus();
+  await page.getByRole('button', firstSample).focus();
   await page.keyboard.press('Enter');
   await answered(page, 1);
   await expect(conversation(page)).toBeFocused();
@@ -63,7 +65,7 @@ test('pressed without focus on it, a sample question or a follow-up still gives 
   await landed(page);
   await page.locator('#main-content').focus();
   await page
-    .getByRole('button', { name: 'CS 5800', exact: true })
+    .getByRole('button', firstSample)
     .evaluate((button: HTMLElement) => button.click());
   await answered(page, 1);
   await expect(conversation(page)).toBeFocused();

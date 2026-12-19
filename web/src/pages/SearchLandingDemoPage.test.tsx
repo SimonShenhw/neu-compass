@@ -261,7 +261,7 @@ it('a refused first turn and a source error never bring landing content back or 
     />,
   );
   await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'CS 5800' }));
+    fireEvent.click(screen.getByRole('button', { name: 'CS 5800 讲什么？' }));
   });
   expect(screen.queryByLabelText('搜索落地内容')).toBeNull();
   expect(screen.getByLabelText('搜索演示对话')).toHaveFocus();
@@ -272,7 +272,7 @@ it('a refused first turn and a source error never bring landing content back or 
 it('returning during an active chat cancels it and old read/chat results cannot replace the restored landing', async () => {
   vi.useFakeTimers();
   page('?speed=normal');
-  fireEvent.click(screen.getByRole('button', { name: 'CS 5800' }));
+  fireEvent.click(screen.getByRole('button', { name: 'CS 5800 讲什么？' }));
   await tick(400);
   fireEvent.click(screen.getByRole('button', { name: '回到落地页' }));
   await finish();

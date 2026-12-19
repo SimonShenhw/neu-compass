@@ -5,7 +5,7 @@
     "method": "POST",
     "path": "/chat",
     "body": {
-      "query": "CS 5800",
+      "query": "CS 5800 讲什么？",
       "k": 10,
       "allow_feedback_capture": false
     }

@@ -10,11 +10,14 @@ export const FEATURED_PROGRAM_IDS = ['aai-ms', 'cs-ms', 'ds-ms'] as const;
 // A button asks exactly its own words, as someone would type them, so the conversation shows the question that was
 // clicked. Each was put to the live API on 12-16 (POST /search, retrieval only): none was refused and the courses
 // that came first fit the question. So were the two examples under them and the ask box's (AskBar's PLACEHOLDER).
+// The first was the bare code then; since 12-19 it asks in Chinese, as a code alone gave the model no language to
+// answer in (it answered a Chinese page in English). 中文：第一句原来只有课号，模型看不出该用哪种语言回答；
+// 12-19 起改成中文问句。
 // None says 入门 or 基础 with 课, so a program picked in the selector does not make one a first-semester question
 // (api/routes/chat.py's _FOUNDATIONAL_INTENT_RE; tests/test_landing_samples.py). The offline demo plays
 // fixtures/landing/chat-sample-<n>.json for the nth, recorded with the same words.
 export const SAMPLE_QUESTIONS = [
-  'CS 5800',
+  'CS 5800 讲什么？',
   '人工智能导论课',
   '数据库方向的课',
   '讲大语言模型的课',

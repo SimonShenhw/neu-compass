@@ -61,6 +61,7 @@ it('a sample question asks exactly what its button says, so the conversation sho
   ];
   expect(samples).toHaveLength(4);
   for (const sample of samples) await user.click(sample);
+  expect(cb.onAsk).toHaveBeenNthCalledWith(1, 'CS 5800 讲什么？');
   expect(cb.onAsk.mock.calls.map(([q]) => q)).toEqual(
     samples.map((sample) => sample.textContent),
   );
