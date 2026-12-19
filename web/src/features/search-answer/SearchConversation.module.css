@@ -141,6 +141,10 @@
   height: 100%;
   background: var(--accent);
 }
+.feedback button[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
 .actions,
 .controls {
   display: flex;

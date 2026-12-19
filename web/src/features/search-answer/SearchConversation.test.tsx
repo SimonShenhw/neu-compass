@@ -314,9 +314,24 @@ it('the saved rating is pressed and the other is not', async () => {
   const up = await screen.findByRole('button', { name: '有帮助' }),
     down = screen.getByRole('button', { name: '没帮助' });
   expect(up).toHaveAttribute('aria-pressed', 'false');
-  await userEvent.setup().click(up);
+  const user = userEvent.setup();
+  up.focus();
+  await user.keyboard('{Enter}');
   await waitFor(() => expect(up).toHaveAttribute('aria-pressed', 'true'));
+  expect(document.activeElement).toBe(up);
+  expect(up).toBeEnabled();
+  expect(up).toHaveAttribute('aria-disabled', 'true');
   expect(down).toHaveAttribute('aria-pressed', 'false');
+  await user.click(up);
+  expect(p.onFeedback).toHaveBeenCalledTimes(1);
+  await user.click(down);
+  await waitFor(() => expect(down).toHaveAttribute('aria-pressed', 'true'));
+  expect(document.activeElement).toBe(down);
+  expect(down).toBeEnabled();
+  expect(down).toHaveAttribute('aria-disabled', 'true');
+  expect(up).toHaveAttribute('aria-pressed', 'false');
+  expect(up).toHaveAttribute('aria-disabled', 'false');
+  expect(p.onFeedback).toHaveBeenCalledTimes(2);
 });
 it.each([
   ['flag off', false, true, 'done'],
@@ -412,8 +427,10 @@ it('feedback synchronous lock prevents duplicate submission and only exact succe
   await user.click(up);
   await user.click(down);
   expect(p.onFeedback).toHaveBeenCalledTimes(1);
-  expect(up).toBeDisabled();
-  expect(down).toBeDisabled();
+  for (const button of [up, down]) {
+    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+  }
   const vote = p.onFeedback.mock.calls[0]![0];
   expect(Object.keys(vote).sort()).toEqual([
     'answer_id',
