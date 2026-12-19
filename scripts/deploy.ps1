@@ -113,10 +113,15 @@ if (Get-Command tailscale.exe -ErrorAction SilentlyContinue) {
 }
 
 # Native ssh (Windows OpenSSH) to NAS — used for .env scp, compose, health probe
+# A failure is reported below, not raised: under 'Stop', Windows PowerShell 5.1 would end the script at ssh's
+# first line on stderr, before the fix is shown.
+$ErrorActionPreference = 'Continue'
 $sshTest = & ssh -o BatchMode=yes -o ConnectTimeout=5 "$NasTarget" 'echo ok' 2>&1
-if ($LASTEXITCODE -ne 0 -or ($sshTest -join '') -notmatch 'ok') {
+$sshExit = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
+if ($sshExit -ne 0 -or ($sshTest -join '') -notmatch 'ok') {
     Write-Host "  X cannot SSH to $NasTarget (key auth required, no password prompt)" -ForegroundColor Red
-    Write-Host '    fix: type %USERPROFILE%\.ssh\id_ed25519.pub | ssh ${NasTarget} "..."' -ForegroundColor DarkGray
+    Write-Host ('    fix: type %USERPROFILE%\.ssh\id_ed25519.pub | ssh {0} "..."' -f $NasTarget) -ForegroundColor DarkGray
     exit 1
 }
 Write-Host "  OK native ssh -> $NasTarget"
@@ -179,6 +184,7 @@ $tarExcludes = @(
     '--exclude=*.faiss',
     '--exclude=faiss_index',
     '--exclude=.env',
+    '--exclude=web/.env.*',
     '--exclude=*.log',
     '--exclude=*.ipynb',
     '--exclude=.ipynb_checkpoints',
@@ -187,6 +193,7 @@ $tarExcludes = @(
     '--exclude=web/dist-dev-api',
     '--exclude=web/coverage',
     '--exclude=web/.vite',
+    '--exclude=web/*.tsbuildinfo',
     '--exclude=web/artifacts',
     '--exclude=web/tools/e2e/.browsers',
     '--exclude=web/tools/e2e/test-results',

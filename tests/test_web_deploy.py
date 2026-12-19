@@ -167,25 +167,32 @@ def test_nginx_logs_no_request_and_reads_no_body() -> None:
     assert sorted(re.findall(r"^\s*(access_log|error_log)\b", NGINX, re.M)) == ["access_log", "error_log"]
 
 
+def test_local_vite_settings_stay_out_of_the_archive_and_image() -> None:
+    web_ignore = (ROOT / "web" / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    assert ".env*" in web_ignore
+    assert {"--exclude=.env", "--exclude=web/.env.*"} <= set(tar_options())
+
+
 def test_no_image_takes_what_a_checkout_of_web_installs_or_builds() -> None:
     """web/.gitignore lists what is installed or built there. The api's image takes none of web/; the web image's own
-    context and deploy.ps1's archive (from which the NAS builds both) leave each of those directories out."""
+    context and deploy.ps1's archive (from which the NAS builds both) leave each file and directory out. The image's
+    patterns match at web/'s root, where a checkout installs and builds these (tools/ is left out whole); a file of
+    that kind made deeper in web/src would reach the image."""
     root_ignore = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
     assert "web/" in root_ignore
     web_ignore = (ROOT / "web" / ".dockerignore").read_text(encoding="utf-8").splitlines()
-    # A local .env would change what Vite builds.
-    assert ".env*" in web_ignore
     excludes = {option.removeprefix("--exclude=") for option in tar_options()}
     made = [
-        line.rstrip("/")
+        line
         for line in (ROOT / "web" / ".gitignore").read_text(encoding="utf-8").splitlines()
-        if line.endswith("/") and not line.startswith("#")
+        if line and not line.startswith("#")
     ]
-    assert {"node_modules", "dist", "tools/e2e/.browsers"} <= set(made)
-    for directory in made:
-        assert f"{directory}/" in web_ignore or (directory.startswith("tools/") and "tools/" in web_ignore), directory
-        expected = "node_modules" if directory == "node_modules" else f"web/{directory}"
-        assert expected in excludes, directory
+    assert {"node_modules/", "dist/", "tools/e2e/.browsers/", "*.tsbuildinfo", "*.log"} <= set(made)
+    for pattern in made:
+        assert pattern in web_ignore or (pattern.startswith("tools/") and "tools/" in web_ignore), pattern
+        name = pattern.rstrip("/")
+        expected = name if name in {"node_modules", "*.log"} else f"web/{name}"
+        assert expected in excludes, pattern
 
 
 def test_deploy_archive_leaves_out_what_lives_at_the_root_only_there() -> None:

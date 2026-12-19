@@ -33,6 +33,12 @@ function scp { throw 'Unexpected file transfer in offline test' }
 function ssh {
     $command = $args[-1]
     Write-Host "REVIEW_SSH: $command"
+    if ($global:reviewScenario -eq 'ssh_failure') {
+        # As a real ssh fails: a line on stderr from a native program, and a non-zero exit.
+        if ($IsLinux -or $IsMacOS) { & sh -c 'echo "Permission denied (publickey)." >&2; exit 255' }
+        else { & cmd.exe /d /c '>&2 echo Permission denied (publickey).& exit /b 255' }
+        return
+    }
     $global:LASTEXITCODE = 0
     if ($command -match 'docker compose up') {
         Write-Host "REVIEW_COMPOSE: $command"
@@ -239,6 +245,14 @@ def test_deploy_has_no_nas_of_its_own(nas_args: str, env: str, missing: tuple[st
     assert "=== NEU-Compass deploy ===" not in result.stdout
 
 
+def test_failed_ssh_prints_the_target_in_the_fix() -> None:
+    result = _run_deploy("ssh_failure")
+    assert result.returncode != 0, result.stdout + result.stderr
+    _, host, _, user = NAS_ARGS.split()
+    [fix] = [line.strip() for line in result.stdout.splitlines() if "fix: type" in line]
+    assert fix == rf'fix: type %USERPROFILE%\.ssh\id_ed25519.pub | ssh {user}@{host} "..."'
+
+
 def test_deploy_takes_the_nas_from_the_environment() -> None:
     result = _run_deploy("success", nas_args="",
                          env="$env:NEU_NAS_HOST = 'review-only.invalid'; $env:NEU_NAS_USER = 'review-only'")
@@ -262,4 +276,5 @@ def test_deploy_acceptance_with_windows_powershell_5(monkeypatch: pytest.MonkeyP
         test_deploy_fails_closed(scenario)
     for nas_args, env, missing in NO_NAS:
         test_deploy_has_no_nas_of_its_own(nas_args, env, missing)
+    test_failed_ssh_prints_the_target_in_the_fix()
     test_deploy_takes_the_nas_from_the_environment()

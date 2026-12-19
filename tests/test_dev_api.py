@@ -10,11 +10,15 @@ import json
 import logging
 import os
 import re
+import signal
+import socket
 import sqlite3
 import subprocess
 import sys
+import time
 import tomllib
 from html import unescape
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -152,6 +156,43 @@ def test_the_dev_api_listens_on_this_machine_only(settings_back, monkeypatch, ca
     assert dev_api.main(["--port", "8123"]) == 0
     assert calls == [{"host": "127.0.0.1", "port": 8123, "log_level": "info"}]
     assert "http://127.0.0.1:8123" in capsys.readouterr().out
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Requires POSIX SIGTERM delivery")
+def test_sigterm_removes_the_dev_api_directory(tmp_path):
+    with socket.socket() as sock:
+        sock.bind((dev_api.HOST, 0))
+        port = sock.getsockname()[1]
+
+    with subprocess.Popen(
+        [sys.executable, "-m", "tests.support.dev_api", "--port", str(port)],
+        cwd=ROOT, env={**os.environ, "TMPDIR": str(tmp_path)},
+    ) as server:
+        try:
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                assert server.poll() is None, "Dev API exited before serving"
+                connection = HTTPConnection(dev_api.HOST, port, timeout=1)
+                try:
+                    connection.request("GET", "/health")
+                    with connection.getresponse() as response:
+                        assert response.status == 200
+                        break
+                except (OSError, HTTPException):  # Not listening yet, or slow on a busy machine.
+                    time.sleep(0.05)
+                finally:
+                    connection.close()
+            else:
+                pytest.fail("Dev API did not start in time")
+
+            assert list(tmp_path.glob("nc-dev-api-*"))
+            server.send_signal(signal.SIGTERM)
+            status = server.wait(timeout=10)
+            assert not list(tmp_path.glob("nc-dev-api-*"))
+            assert status == 128 + signal.SIGTERM
+        finally:
+            if server.poll() is None:
+                server.kill()
 
 
 def test_the_front_ends_are_the_dev_server_and_the_preview():
