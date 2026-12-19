@@ -10,7 +10,11 @@ import {
   listing,
   twoYears,
 } from '../features/requisites/requisitesTestUtils';
-import { legacyCatalogListing, parseRequisites } from './requisites';
+import {
+  legacyCatalogListing,
+  legacyPrerequisites,
+  parseRequisites,
+} from './requisites';
 
 const doc = 'documents.0';
 const section = `${doc}.requisites.prerequisite`;
@@ -335,3 +339,15 @@ it.each([
     expect(legacyCatalogListing(code, codes)).toBe(expected);
   },
 );
+it('legacy rows take their cross-listed codes only as a list of strings, and are read without them', () => {
+  const row = {
+    course_id: 'ml',
+    primary_code: 'CS 7140',
+    primary_name: 'Advanced Machine Learning',
+    requirement: 'required',
+  };
+  const listed = { ...row, codes: ['CS 7140', 'EECE 7397'] };
+  expect(legacyPrerequisites([row, listed])).toEqual([row, listed]);
+  for (const codes of [null, 'EECE 7397', [1], [null], {}])
+    expect(legacyPrerequisites([row, { ...row, codes }])).toEqual([]);
+});

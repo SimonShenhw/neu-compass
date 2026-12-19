@@ -870,6 +870,8 @@ export interface components {
      *     course_id。
      */
     CoursePrereqOut: {
+      /** Codes */
+      codes?: string[];
       /** Course Id */
       course_id: string;
       /** Primary Code */

@@ -42,6 +42,7 @@ def test_the_samples_are_read_whole_from_the_web_source():
     body = _array()
     assert body is not None, f"SAMPLE_QUESTIONS is not an array literal in {LANDING.name}"
     assert SAMPLES, "SAMPLE_QUESTIONS has no question"
+    assert SAMPLES[0] == "CS 5800 讲什么？"
     assert re.sub(STRING, "", body).strip(", \n") == "", "SAMPLE_QUESTIONS holds more than string literals"
 
 

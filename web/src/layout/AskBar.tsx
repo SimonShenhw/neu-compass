@@ -27,8 +27,21 @@ export const ASK_BAR_HEIGHT = '--ask-bar-height';
 // region until R6's end-to-end tests).
 export const CAPTURE_REGION = '保存回答';
 
+function useAskPlaceholder() {
+  const [media] = useState(() => window.matchMedia?.('(max-width: 767px)'));
+  const [narrow, setNarrow] = useState(media?.matches ?? false);
+  useLayoutEffect(() => {
+    if (!media) return;
+    const update = () => setNarrow(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, [media]);
+  return narrow ? '问任何课程问题…' : PLACEHOLDER;
+}
+
 export function AskBar({ onSend }: { onSend: (question: string) => void }) {
   const search = useSearch();
+  const placeholder = useAskPlaceholder();
   // Like the page's own requests, asked once it is known who is looking: back from Google, nothing but the login goes
   // out (R2b).
   const ready = viewerScope(useAccount()) !== null;
@@ -110,7 +123,9 @@ export function AskBar({ onSend }: { onSend: (question: string) => void }) {
           <LockKeyhole aria-hidden="true" />
           <span>
             {notices?.queryLog ?? QUERY_LOG_FALLBACK}留多久、怎么删，见{' '}
-            <Link to="/privacy">数据与隐私</Link>。
+            <span className={styles.privacyLink}>
+              <Link to="/privacy">数据与隐私</Link>。
+            </span>
           </span>
         </p>
         <div className={styles.input}>
@@ -127,7 +142,7 @@ export function AskBar({ onSend }: { onSend: (question: string) => void }) {
               tooLong ? `${id}-privacy ${id}-limit` : `${id}-privacy`
             }
             aria-invalid={tooLong}
-            placeholder={PLACEHOLDER}
+            placeholder={placeholder}
             onKeyDown={(event) => {
               if (
                 event.key === 'Enter' &&

@@ -27,6 +27,9 @@
 .privacy svg {
   margin-top: var(--space-1);
 }
+.privacyLink {
+  white-space: nowrap;
+}
 .input {
   display: flex;
   gap: var(--space-3);

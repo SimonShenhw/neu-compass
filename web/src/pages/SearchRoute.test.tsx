@@ -173,12 +173,12 @@ it('the landing’s retry asks again only what failed: here a featured program a
   expect(api.count('GET', '/programs')).toBe(1);
 });
 
-it('a sample question is asked as Streamlit asks one, and focus goes to the conversation; the landing asks nothing more', async () => {
+it('the first sample asks about CS 5800 in Chinese, and focus goes to the conversation; the landing asks nothing more', async () => {
   const api = world();
   page('/');
   await landed();
   const focus = vi.spyOn(HTMLElement.prototype, 'focus');
-  await userEvent.click(screen.getByRole('button', { name: 'CS 5800' }));
+  await userEvent.click(screen.getByRole('button', { name: /^CS 5800/ }));
   const conversation = screen.getByRole('group', { name: '对话' });
   await waitFor(() => expect(conversation).toHaveFocus());
   // Without scrolling: the page stays where the student was reading.
@@ -187,7 +187,7 @@ it('a sample question is asked as Streamlit asks one, and focus goes to the conv
   await answered();
   expect(chats(api.calls)).toEqual([
     {
-      query: 'CS 5800',
+      query: 'CS 5800 讲什么？',
       k: 10,
       allow_feedback_capture: false,
       history: [],
@@ -1021,7 +1021,7 @@ it('a sample question or a follow-up pressed without focus on it still gives foc
   await landed();
   const main = screen.getByRole('main');
   main.focus();
-  fireEvent.click(screen.getByRole('button', { name: 'CS 5800' }));
+  fireEvent.click(screen.getByRole('button', { name: 'CS 5800 讲什么？' }));
   const followUps = await answered();
   const conversation = screen.getByRole('group', { name: '对话' });
   expect(conversation).toHaveFocus();

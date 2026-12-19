@@ -18,6 +18,8 @@ const markdownLink = new RegExp(
   String.raw`\[([^\[\]\n]{1,200})\]\([ \t]{0,20}<?(${URL})>?(?:[ \t]{1,20}"[^"\n]{0,200}")?[ \t]{0,20}\)`,
   'gu',
 );
+const allowedTarget = new RegExp(`^${URL}$`, 'u');
+const address = /^(?:[a-z][a-z\d+.-]*:|\/\/)\S+$/iu;
 const autolink = new RegExp(`<(${URL})>`, 'gu');
 const bareLink = new RegExp(URL, 'gu');
 const code = /`([^`\n]+)`/gu;
@@ -56,7 +58,19 @@ function links(text: string): Inline[] {
   return split(
     text,
     markdownLink,
-    (m) => ({ t: 'link', v: m[1]!, href: m[2]! }),
+    (m) => {
+      const v = m[1]!;
+      const href = m[2]!;
+      const label = v.trim();
+      // The same page written another way (capitals, no final slash) links where it did before.
+      // 中文：同一页换个写法（大写、少了结尾的斜杠），照旧链到原来的地方。
+      const loose = (s: string) => s.toLowerCase().replace(/\/+$/u, '');
+      if (!address.test(label) || loose(label) === loose(href))
+        return { t: 'link', v, href };
+      return allowedTarget.test(label)
+        ? { t: 'link', v, href: label }
+        : { t: 'text', v };
+    },
     auto,
   );
 }
