@@ -56,11 +56,15 @@ from __future__ import annotations
 import argparse
 import html
 import logging
+import os
 import secrets
+import signal
 import tempfile
 import time
 from collections.abc import Iterator
+from contextlib import ExitStack
 from pathlib import Path
+from types import FrameType
 from urllib.parse import urlencode
 
 from fastapi import FastAPI, Request
@@ -427,7 +431,16 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--query-log-retention-days must be from 0 to 3650.")
     import uvicorn  # noqa: PLC0415
 
-    with tempfile.TemporaryDirectory(prefix="nc-dev-api-") as directory:
+    def terminate(signum: int, _frame: FrameType | None) -> None:
+        raise SystemExit(128 + signum)
+
+    with ExitStack() as stack:
+        # Uvicorn replays SIGTERM after shutdown. Let Python unwind and remove the temporary database.
+        # 中文：Uvicorn 关停后会重发 SIGTERM，让 Python 正常退出上下文，清理临时数据库。
+        if os.name == "posix":
+            previous = signal.signal(signal.SIGTERM, terminate)
+            stack.callback(signal.signal, signal.SIGTERM, previous)
+        directory = stack.enter_context(tempfile.TemporaryDirectory(prefix="nc-dev-api-"))
         base = f"http://{HOST}:{args.port}"
         app = build_dev_app(Path(directory) / "dev.sqlite3", base=base, web_port=args.web_port,
                             answer_feedback=args.answer_feedback, retention_days=args.query_log_retention_days)
