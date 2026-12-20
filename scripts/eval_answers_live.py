@@ -1,6 +1,6 @@
 """Ask the real model the way /chat does and check the answers (eval/answer_checks.py).
 
-Evidence comes only from the live API's GET /course/{id}, plus GET /program/{program_id} when a run asks
+Evidence comes only from the live API's GET /course/{id}, plus GET /programs/{program_id} when a run asks
 the selected-plan questions and must confirm the plan each one names (read-only, and tagged with X-Eval-Run so
 it is never mistaken for a student). Prompts come from the local llm/prompts/chat_v4.py, built like
 api/routes/chat.py builds them. Answers come from llm.gemini_client.generate_text_stream with the
@@ -14,10 +14,10 @@ Run from the repo root in the project venv (config.settings reads GEMINI_API_KEY
     python scripts/eval_answers_live.py --api-base http://<api-host>:8000 --out /tmp/plan-eval --plan-questions
 
 The selected-plan questions (PLAN_QUESTIONS) are a group of their own: a default run never asks them and reads
-no plan, --plan-questions asks them and reads each named program once (GET /program/{program_id}) to confirm
+no plan, --plan-questions asks them and reads each named program once (GET /programs/{program_id}) to confirm
 the exact reviewed plan the question names, the way /chat does before it answers.
 中文：带所选方案的问法（PLAN_QUESTIONS）自成一组：默认运行从不问它们、也不读任何方案；给了 --plan-questions 才会问，
-并按 /chat 作答前的同样做法，把每个问题指名的项目各读一次（GET /program/{program_id}），核对问题指名的那份已核对方案。
+并按 /chat 作答前的同样做法，把每个问题指名的项目各读一次（GET /programs/{program_id}），核对问题指名的那份已核对方案。
 
 Exit code: 0 every planned answer was checked and none failed a hard check (or a dry run), 1 some
 answer failed a hard check, 2 setup, argument or input error (an unreachable API or a non-200 GET,
@@ -31,7 +31,7 @@ GET /course/{id}（只读，并带 X-Eval-Run 标记，不会被当成学生查�
 llm/prompts/chat_v4.py，构造方式与 api/routes/chat.py 相同；回答来自
 llm.gemini_client.generate_text_stream，参数与 /chat 一样。结果写到 --out：results.json、每个
 回答一个 Markdown 文件、summary.md。不会打印 API key。带所选方案的问法（PLAN_QUESTIONS）自成一组，只有
---plan-questions 才会问，那时才按 /chat 作答前的同样做法读 GET /program/{program_id}，核对问题指名的那份已核对方案。
+--plan-questions 才会问，那时才按 /chat 作答前的同样做法读 GET /programs/{program_id}，核对问题指名的那份已核对方案。
 退出码：0 计划的每个回答都检查过且没有硬失败
 （或空跑），1 有回答没过硬检查，2 准备阶段、参数或输入出错（API 连不上或 GET 不是 200、--questions
 或 --rescore 文件缺失或格式不对、数据对不上、--out 目录建不了或写不进），3 不完整（有模型调用失败、
@@ -74,16 +74,17 @@ DEFAULT_QUESTIONS = [
 
 
 # The questions that ask about a selected program plan: a group of their own, asked only with --plan-questions.
-# Each names one reviewed plan exactly as data/program_plan_seed stores it: same plan_id and scope, and
+# Pin the reviewed versions after the core, extended and pathway imports (P1 extended, P2 core, P3 Align).
+# Each selection has the same plan_id and scope as its seed document, and
 # plan_content_sha256 = db.program_plan_repository.content_hash(ProgramPlan.model_validate(<that plan>)).
 # 中文：带所选培养方案的问题：它们自成一组，只有 --plan-questions 才会问。每个问题都指名 data/program_plan_seed
-# 里一份已核对（source_checked）方案的原样：plan_id 与范围相同，plan_content_sha256 就是那份方案算出的 content_hash。
+# 按核心、扩展、路径依次导入后的已核对方案（P1 扩展、P2 共享核心、P3 Align）。plan_id 和范围相同，摘要取该版本的 content_hash。
 PLAN_QUESTIONS = [
     {"qid": "P1", "lang": "zh", "query": "按我选的培养方案，CS 5800 算在哪一组要求里？",
      "course_ids": ["neu-cs-5800"], "route": "alias", "notices": [],
      "plan": {"program_id": "cs-ms", "plan_id": "cs-ms-boston-2026-2027-standard", "campus": "boston",
               "catalog_year": "2026-2027", "pathway": "standard", "concentration": None,
-              "plan_content_sha256": "dc499847e1b5d6aff24c9500d0448480824284fec680a53256d6da1d9740c167"}},
+              "plan_content_sha256": "b72cc118be9859f8e13641ebfd95a69d7dd865589f99627b849db6fe1fc7f30c"}},
     {"qid": "P2", "lang": "en", "query": "In the plan I selected, which requirement group do CS 5800 and CS 6140 "
                                          "belong to? Are they alternatives to each other?",
      "course_ids": ["neu-cs-5800", "neu-cs-6140"], "route": "alias", "notices": [],
@@ -114,11 +115,11 @@ PLAN_SCOPE_KEYS = ("program_id", "campus", "catalog_year", "pathway", "concentra
 
 def resolve_plan(program: dict, selection: dict, qid: str) -> tuple:
     """Confirm a question's plan selection the way db.program_plan_repository.resolve_selection() does, from
-    what GET /program/{program_id} returned: exactly one plan with that plan_id, its scope, its content version
+    what GET /programs/{program_id} returned: exactly one plan with that plan_id, its scope, its content version
     (also the page's own `plan_revisions` entry when it has one) and a source_checked review. Anything else is a
     setup error: /chat answers 409 for such a selection and does not answer, so the eval never answers without
     the plan or with another version of it.
-    中文：按 db.program_plan_repository.resolve_selection() 的标准，用 GET /program/{program_id} 返回的内容核对
+    中文：按 db.program_plan_repository.resolve_selection() 的标准，用 GET /programs/{program_id} 返回的内容核对
     问题指名的方案：只有一个同 plan_id 的方案、范围一致、内容版本一致（页面自己给出的 plan_revisions 有条目时也要一致）、
     已完成来源对照。任何一条不满足都是准备阶段的错误：/chat 对这种选择回 409 并且不作答，所以评测也绝不没有方案就回答，
     或者换一份别的版本来回答。"""
@@ -129,7 +130,7 @@ def resolve_plan(program: dict, selection: dict, qid: str) -> tuple:
     chosen = PlanSelection.model_validate(selection)
     plans = program.get("plans")
     if not isinstance(plans, list):
-        raise ValueError(f"{qid}: GET /program/{chosen.program_id} returned no plans")
+        raise ValueError(f"{qid}: GET /programs/{chosen.program_id} returned no plans")
     matches = [item for item in plans if isinstance(item, dict) and item.get("plan_id") == chosen.plan_id]
     if len(matches) != 1:
         raise ValueError(f"{qid}: {chosen.program_id} has {len(matches)} plans with plan_id "
@@ -149,14 +150,14 @@ def resolve_plan(program: dict, selection: dict, qid: str) -> tuple:
         raise ValueError(f"{qid}: plan {chosen.plan_id} is {plan.review_status}, not source_checked")
     full_name = program.get("full_name")
     if not isinstance(full_name, str) or not full_name.strip():
-        raise ValueError(f"{qid}: GET /program/{chosen.program_id} returned no full_name")
+        raise ValueError(f"{qid}: GET /programs/{chosen.program_id} returned no full_name")
     return plan, full_name
 
 
 def fetch_plans(client, questions: list[dict]) -> dict[str, tuple]:
-    """GET /program/{program_id} once per program the plan questions name (read-only, same X-Eval-Run tag), and
+    """GET /programs/{program_id} once per program the plan questions name (read-only, same X-Eval-Run tag), and
     resolve every question's selection against it. A program or a plan that cannot be confirmed is a setup error,
-    found before any model call. 中文：为带方案的问题按项目各发一次 GET /program/{program_id}（只读，带同一个
+    found before any model call. 中文：为带方案的问题按项目各发一次 GET /programs/{program_id}（只读，带同一个
     X-Eval-Run 标记），再用它核对每个问题指名的方案。项目或方案核对不过，就是准备阶段的错误，在任何模型调用之前发现。"""
     programs: dict[str, dict] = {}
     resolved: dict[str, tuple] = {}
@@ -166,9 +167,9 @@ def fetch_plans(client, questions: list[dict]) -> dict[str, tuple]:
             raise ValueError(f"question {question['qid']}: a plan question needs a plan")
         program_id = selection["program_id"]
         if program_id not in programs:
-            response = client.get(f"/program/{program_id}")
+            response = client.get(f"/programs/{program_id}")
             if response.status_code != 200:
-                raise RuntimeError(f"GET /program/{program_id} returned {response.status_code}")
+                raise RuntimeError(f"GET /programs/{program_id} returned {response.status_code}")
             programs[program_id] = response.json()
         # Each question's own selection is confirmed, also when an earlier question named the same plan_id: one
         # that names another version or scope of it is refused, never answered with the earlier question's plan.
@@ -807,7 +808,8 @@ def run(questions: list[dict], payloads: dict[str, dict], *, out: Path, runs: in
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--api-base", help="live API base URL (GET /course, and GET /program with --plan-questions)")
+    parser.add_argument("--api-base", help="live API base URL (GET /course/{id}, and GET /programs/{program_id} "
+                                           "with --plan-questions)")
     parser.add_argument("--out", type=Path, help="output directory (created)")
     parser.add_argument("--rescore", type=Path, metavar="RESULTS_JSON",
                         help="re-check the answers saved in a previous results.json; no API or model calls")
@@ -817,7 +819,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="JSON list of questions (default: DEFAULT_QUESTIONS, or PLAN_QUESTIONS with --plan-questions)")
     parser.add_argument("--plan-questions", action="store_true",
                         help="ask the selected-plan question group instead of the default one; each question "
-                             "carries a plan the live API must confirm (GET /program/{program_id})")
+                             "carries a plan the live API must confirm (GET /programs/{program_id})")
     parser.add_argument("--runs", type=int, default=2)
     parser.add_argument("--max-calls", type=int, default=25)
     parser.add_argument("--dry-run", action="store_true",

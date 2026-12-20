@@ -1,22 +1,23 @@
 """The live answer eval's selected-plan question group (PLAN_QUESTIONS, --plan-questions).
 
 A default run never asks them and reads no plan; --plan-questions asks them, reads each named program once
-(GET /program/{program_id}) and refuses to answer when the live API does not confirm the exact reviewed plan the
+(GET /programs/{program_id}) and refuses to answer when the live API does not confirm the exact reviewed plan the
 question names, the way /chat refuses with a 409. A plan question's prompt carries the plan the way /chat builds
-it, and the checks know the course codes the plan's rules name. The plan these tests use is the fixture copy
-tests/fixtures/eval_answers_plan.json, not data/program_plan_seed. Offline: a fake API (httpx.MockTransport) and a
-fake model.
+it, and the checks know the course codes the plan's rules name. The fake API serves tests/fixtures/eval_answers_plan.json.
+Only the built-in version check reads data/program_plan_seed. All tests run offline with a fake model.
 中文：线上回答评测里带所选方案的那组问法。默认运行从不问它们、也不读方案；给了 --plan-questions 才会问，并把每个
-指名的项目各读一次（GET /program/{program_id}）；线上 API 认不出问题指名的那份已核对方案时就不作答，和 /chat 的
-409 一样。带方案的问题按 /chat 的方式带上方案，检查器也知道方案规则点名的课号。这里的方案取自
-tests/fixtures/eval_answers_plan.json，不读 data/program_plan_seed。全程离线：假 API（httpx.MockTransport）和假模型。
+指名的项目各读一次（GET /programs/{program_id}）；线上 API 认不出问题指名的那份已核对方案时就不作答，和 /chat 的
+409 一样。带方案的问题按 /chat 的方式带上方案，检查器也知道方案规则点名的课号。假 API 用的是
+tests/fixtures/eval_answers_plan.json，只有核对内置问题的版本时才读 data/program_plan_seed。全程离线，模型用替身。
 """
 
 from __future__ import annotations
 
+import ast
 import copy
 import json
 from pathlib import Path
+from unittest.mock import Mock
 
 import httpx
 
@@ -86,7 +87,7 @@ def course_payload(course_id: str) -> dict:
 
 
 class FakeApi:
-    """GET /course/{id}[/requisites] and GET /program/{program_id} over the given plans."""
+    """GET /course/{id}[/requisites] and GET /programs/{program_id} over the given plans."""
 
     def __init__(self, plans: list[dict]):
         self.plans = [served(plan) for plan in plans]
@@ -103,7 +104,7 @@ class FakeApi:
             from schemas.course_requisite_document import CourseRequisiteListing  # noqa: PLC0415
 
             return httpx.Response(200, json=CourseRequisiteListing(schema_available=True).model_dump(mode="json"))
-        if parts[0] == "program" and len(parts) == 2 and parts[1] in PROGRAM_NAMES:
+        if parts[0] == "programs" and len(parts) == 2 and parts[1] in PROGRAM_NAMES:
             pid = parts[1]
             plans = copy.deepcopy([plan for plan in self.plans if plan["program_id"] == pid])
             return httpx.Response(200, json={
@@ -200,11 +201,49 @@ def test_plan_questions_are_a_group_of_their_own_with_a_plan_selection_each():
         seen.add(question["qid"].casefold())
         assert set(question["plan"]) == SELECTION_KEYS
     assert len({question["plan"]["plan_content_sha256"] for question in PLAN_QUESTIONS}) == len(PLAN_QUESTIONS)
-    # The fixture is the seed plan one of them names: same scope, same digest, already reviewed.
+    # The fixture is the earlier reviewed CS core. Same ID and scope, stale content.
+    # 中文：夹具是早期核对过的 CS 核心片段，ID 和范围相同，内容版本已过期。
     asked = next(question for question in PLAN_QUESTIONS if question["plan"]["plan_id"] == PLAN["plan_id"])
     assert {key: PLAN.get(key) for key in SCOPE_KEYS} == {key: asked["plan"][key] for key in SCOPE_KEYS}
-    assert asked["plan"]["plan_content_sha256"] == digest(PLAN)
+    assert asked["plan"]["plan_content_sha256"] != digest(PLAN)
     assert PLAN["review_status"] == "source_checked"
+
+
+def test_fetch_plans_uses_the_declared_curriculum_get_route():
+    from scripts.eval_answers_live import fetch_plans  # noqa: PLC0415
+
+    # Read the router declaration without importing the retrieval stack.
+    # 中文：直接读路由声明，不加载检索依赖。
+    tree = ast.parse((ROOT / "api/routes/program.py").read_text(encoding="utf-8"))
+    [router] = [node.value for node in tree.body if isinstance(node, ast.Assign)
+                and ast.unparse(node.targets[0]) == "router"]
+    prefix = next(ast.literal_eval(kw.value) for kw in router.keywords if kw.arg == "prefix")
+    [endpoint] = [node for node in tree.body if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+                  and node.name == "get_program_curriculum"]
+    [path] = [ast.literal_eval(d.args[0]) for d in endpoint.decorator_list
+              if isinstance(d, ast.Call) and ast.unparse(d.func) == "router.get"]
+
+    client = Mock()
+    client.get.return_value = httpx.Response(200, json={"plans": [PLAN], "full_name": PROGRAM_NAMES[PLAN["program_id"]]})
+    fetch_plans(client, [plan_question(selection(PLAN))])
+    client.get.assert_called_once_with(prefix + path.format(program_id=PLAN["program_id"]))
+
+
+def test_plan_questions_pin_the_versions_after_seed_imports():
+    from scripts.eval_answers_live import PLAN_QUESTIONS  # noqa: PLC0415
+
+    # In sync order (core, extended, pathway), store updates by plan_id. The shared DS core survives.
+    # 中文：按核心、扩展、路径的同步顺序，同 ID 更新内容，DS 共享核心仍在。
+    installed = {}
+    for layer in ("core_fragments", "extended_rules", "pathway_rules"):
+        seed = ROOT / "data/program_plan_seed" / f"boston_2026_2027_{layer}.json"
+        for plan in json.loads(seed.read_text(encoding="utf-8")):
+            installed[plan["plan_id"]] = plan
+    for question in PLAN_QUESTIONS:
+        chosen = question["plan"]
+        plan = installed[chosen["plan_id"]]
+        assert chosen == selection(plan), question["qid"]
+        assert plan["review_status"] == "source_checked", question["qid"]
 
 
 def test_the_flag_builds_the_plan_prompts_like_chat(tmp_path, monkeypatch):
@@ -219,7 +258,7 @@ def test_the_flag_builds_the_plan_prompts_like_chat(tmp_path, monkeypatch):
     assert main(["--api-base", "http://api.test", "--out", str(out), "--questions", str(questions),
                  "--plan-questions", "--dry-run"]) == 0
     assert sorted(path.name for path in (out / "prompts").glob("*.txt")) == ["P1.txt"]
-    assert sorted({path for _, path in api.requests if path.startswith("/program/")}) == ["/program/cs-ms"]
+    assert sorted({path for _, path in api.requests if path.startswith("/programs/")}) == ["/programs/cs-ms"]
     prompt = (out / "prompts" / "P1.txt").read_text(encoding="utf-8")
     block = json.loads(plan_block(prompt))
     assert {key: block.get(key) for key in SCOPE_KEYS} == {key: chosen[key] for key in SCOPE_KEYS}
@@ -375,7 +414,7 @@ def test_a_plan_the_api_cannot_confirm_stops_the_run_before_any_model_call(tmp_p
         questions = write_questions(tmp_path / f"{name}.json", [plan_question(chosen)])
         assert main(["--api-base", "http://api.test", "--out", str(tmp_path / name), "--questions", str(questions),
                      "--plan-questions", "--runs", "1"]) == 2, name
-        assert all(path.startswith("/course/") or path.startswith("/program/") for _, path in api.requests), name
+        assert all(path.startswith("/course/") or path.startswith("/programs/") for _, path in api.requests), name
     assert calls == []
 
 
