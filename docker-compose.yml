@@ -167,8 +167,19 @@ services:
     restart: always
     logging: *bounded-logging
     command: ["python", "scripts/backup_daemon.py"]
+    environment:
+      # Only a nonempty host setting enables the mirror inside the container.
+      # 中文:主机变量未设或为空时,容器变量为空,脚本不访问副本目录。
+      BACKUP_MIRROR_DIR: "${BACKUP_MIRROR_HOST_DIR:+/mirror}"
     volumes:
       - ./runtime-data:/data
+      # An empty bind source lets backup start but lacks the required marker.
+      # 中文:关闭时复用已有挂载源。自动新建的空目录没有标记,脚本会跳过副本。
+      - type: bind
+        source: "${BACKUP_MIRROR_HOST_DIR:-./runtime-data}"
+        target: /mirror
+        bind:
+          create_host_path: true
     depends_on:
       api:
         condition: service_healthy

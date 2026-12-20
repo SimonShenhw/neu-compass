@@ -3,14 +3,14 @@
 Why a compose service instead of host cron: UGOS has no Task Scheduler
 GUI and no user crontab, and the 2026-07-02 outage showed host-level
 anything (ACLs, container restart policies) can be yanked by a UGOS
-update. A sidecar in the same compose file needs ZERO host setup, ships
+update. The primary backup needs no host scheduling, ships
 with `deploy.ps1`, and `restart: always` resurrects it like the rest of
 the stack.
 
 为什么用 compose 服务而不是宿主机 cron:UGOS 既没有 Task Scheduler
 图形界面,也没有用户级 crontab,而 2026-07-02 那次故障说明,任何
 宿主机层面的东西(ACL、容器重启策略)都可能被一次 UGOS 更新连根拔起。
-放在同一个 compose 文件里的 sidecar 服务完全不需要宿主机额外设置,
+放在同一个 compose 文件里的主备份服务不需要宿主机调度,
 随 `deploy.ps1` 一起发布,`restart: always` 也会像栈里其他服务一样
 让它自动复活。
 
@@ -35,6 +35,8 @@ Behavior:
   - Keeps the newest KEEP snapshots, deletes the rest.
   - Skips (with a log line) when a snapshot for today already exists,
     so container restarts don't pile up extras.
+  - If BACKUP_MIRROR_DIR is set, reconcile a second device after pruning
+    or on a same-day skip. Mirror errors never trigger a snapshot retry.
 
 行为:
   - 启动时立即做一次快照(这样每个部署日都至少有一份),之后每天在
@@ -55,6 +57,8 @@ Behavior:
   - 只保留最新的 KEEP 份快照,其余全部删除。
   - 如果今天的快照已经存在就跳过(并打一行日志),这样容器重启不会
     堆出多余的快照。
+  - 配置 BACKUP_MIRROR_DIR 后,在清理完主快照或当天跳过快照时,
+    对齐另一设备上的副本。副本出错不触发主快照重试。
 
 Run (compose): python scripts/backup_daemon.py
 One-shot mode (manual/testing): python scripts/backup_daemon.py --once
@@ -67,9 +71,14 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import os
+import re
+import shutil
 import sqlite3
+import stat
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -107,6 +116,139 @@ def _cleanup_partials(*targets: Path) -> None:
             sidecar.unlink(missing_ok=True)
 
 
+def _valid_snapshot_name(name: str) -> bool:
+    if not re.fullmatch(r"courses-[0-9]{8}-[0-9]{6}\.db", name):
+        return False
+    try:
+        dt.datetime.strptime(name, "courses-%Y%m%d-%H%M%S.db")
+    except ValueError:
+        return False
+    return True
+
+
+def _snapshot_names(directory: Path) -> set[str]:
+    """Only regular daily snapshots. Never follow links or treat a failed
+    directory scan as an empty source when deciding what to delete.
+
+    中文:只认每日快照的普通文件。不跟随链接,也不能把扫描失败当成
+    主目录为空,否则会误删副本。
+    """
+    return {path.name for path in directory.iterdir()
+            if _valid_snapshot_name(path.name) and stat.S_ISREG(path.lstat().st_mode)}
+
+
+def _cleanup_mirror_partials(mirror: Path) -> int:
+    # Match only the eight-character token used by NamedTemporaryFile.
+    # 中文:只清理带八位随机串的副本临时文件,不跟随链接。
+    removed = 0
+    for path in mirror.iterdir():
+        match = re.fullmatch(r"\.([^.]+\.db)\.[a-z0-9_]{8}\.partial", path.name)
+        if not match or not _valid_snapshot_name(match[1]):
+            continue
+        try:
+            if stat.S_ISREG(path.lstat().st_mode):
+                path.unlink()
+                removed += 1
+        except OSError as e:
+            _log(f"ERROR: mirror partial cleanup failed: {path.name}: {type(e).__name__}: {e}")
+    return removed
+
+
+def _copy_snapshot(source: Path, dest: Path) -> None:
+    """Publish only after reading back the flushed copy on the second disk.
+
+    中文:副本落盘后读回来核对,通过才改名。只清理本次独占创建的临时文件。
+    """
+    if os.path.lexists(dest):
+        # A directory or link with a snapshot's name must not be replaced.
+        # 中文:同名目录或符号链接也不能覆盖。
+        raise FileExistsError(dest.name)
+    with source.open("rb") as src:
+        temp = tempfile.NamedTemporaryFile(dir=dest.parent, prefix=f".{dest.name}.",
+                                           suffix=".partial", delete=False)
+        tmp = Path(temp.name)
+        try:
+            with temp:
+                shutil.copyfileobj(src, temp)
+                temp.flush()
+                os.fsync(temp.fileno())
+            if tmp.stat().st_size != os.fstat(src.fileno()).st_size:
+                raise OSError("size mismatch")
+            src.seek(0)
+            expected = hashlib.file_digest(src, "sha256").digest()
+            with tmp.open("rb") as copy:
+                if hashlib.file_digest(copy, "sha256").digest() != expected:
+                    raise OSError("sha256 mismatch")
+            os.replace(tmp, dest)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
+def _sync_mirror() -> None:
+    """Best effort only. 中文:副本独立处理,失败只记日志。"""
+    configured = os.environ.get("BACKUP_MIRROR_DIR")
+    if not configured:
+        return
+    copied = deleted = partials = 0
+    try:
+        mirror = Path(configured)
+        try:
+            target = mirror.stat()
+        except (FileNotFoundError, NotADirectoryError) as e:
+            _log(f"mirror skipped: missing directory ({type(e).__name__})")
+            return
+        except PermissionError as e:
+            _log(f"mirror skipped: not writable ({type(e).__name__})")
+            return
+        if not stat.S_ISDIR(target.st_mode):
+            _log("mirror skipped: not a directory")
+            return
+        if target.st_dev == BACKUP_DIR.stat().st_dev:
+            _log("mirror skipped: same device")
+            return
+        if not os.access(mirror, os.W_OK | os.X_OK):
+            _log("mirror skipped: not writable")
+            return
+        try:
+            marker = (mirror / ".neu-compass-mirror").lstat()
+        except OSError as e:
+            _log(f"mirror skipped: missing or unreadable marker ({type(e).__name__})")
+            return
+        if not stat.S_ISREG(marker.st_mode):
+            _log("mirror skipped: marker must be a regular file")
+            return
+
+        primary = _snapshot_names(BACKUP_DIR)
+        # Today's legacy glob can match a non-snapshot. Never wipe the
+        # second disk on the strength of that skip alone.
+        # 中文:主目录沿用的当天通配符可能命中其他文件,不能据此清空副本。
+        if not primary:
+            _log("mirror skipped: no valid primary snapshots")
+            return
+        partials = _cleanup_mirror_partials(mirror)
+        secondary = _snapshot_names(mirror)
+        # A replacement primary may have only today's snapshot.
+        # 中文:换主盘后可能只剩今天一份,从两边合起来选最新的 KEEP 份。
+        keep = set(sorted(primary | secondary)[-KEEP:])
+        # Expire old copies even if the next write runs out of space.
+        # 中文:先删过期副本,避免新副本写不下时旧的也一直留着。
+        for name in sorted(secondary - keep):
+            try:
+                (mirror / name).unlink()
+                deleted += 1
+            except OSError as e:
+                _log(f"ERROR: mirror delete failed: {name}: {type(e).__name__}: {e}")
+        for name in sorted((primary & keep) - secondary):
+            try:
+                _copy_snapshot(BACKUP_DIR / name, mirror / name)
+                copied += 1
+            except OSError as e:
+                _log(f"ERROR: mirror copy failed: {name}: {type(e).__name__}: {e}")
+    except Exception as e:  # never retry SQLite for a mirror failure
+        _log(f"ERROR: mirror failed: {type(e).__name__}: {e}")
+    _log(f"mirror: copied={copied} deleted={deleted} partials={partials}")
+
+
 def take_snapshot() -> Path | None:
     """One Online-Backup snapshot; returns the path (None when skipped
     because today's snapshot already exists).
@@ -138,6 +280,7 @@ def take_snapshot() -> Path | None:
     if existing_today:
         _log(f"snapshot for {today} already exists "
              f"({existing_today[-1].name}); skipping")
+        _sync_mirror()
         return None
 
     # Every path is derived from the *current* BACKUP_DIR, at call time.
@@ -189,6 +332,7 @@ def take_snapshot() -> Path | None:
     for old in snapshots[:-KEEP]:
         old.unlink()
         _log(f"pruned: {old.name}")
+    _sync_mirror()
     return dest
 
 
