@@ -6,15 +6,19 @@
 from __future__ import annotations
 
 import json
-import re
 import unicodedata
 from typing import Any, Mapping, Sequence
 
 from llm.prompts.chat_v3 import format_history_block
-from llm.query_filter_extractor import AMBIGUOUS_PREFIXES, KNOWN_PROGRAM_PREFIXES
 from rag.answer_evidence import build_plan_context, course_answer_evidence, source_kind
 from rag.retriever import SearchHit
 from schemas.answer_evidence import CourseAnswerEvidence
+from schemas.program_names import (
+    AMBIGUOUS_PREFIXES as AMBIGUOUS_PREFIXES,
+    KNOWN_PROGRAM_PREFIXES as KNOWN_PROGRAM_PREFIXES,
+    _ANSWER_CODE_RE as _ANSWER_CODE_RE,
+    _ANY_CASE_SUBJECTS as _ANY_CASE_SUBJECTS,
+)
 
 # 4.1: adds the retrieval-notices block (program_schedule_unverified).
 # 4.2: sources are cited in plain words; snapshot/source IDs no longer reach the model
@@ -283,19 +287,6 @@ Answer:
 # Omit the instruction along with its section before inserting any quoted data.
 # 中文：没有语言这一节时，连同指向它的规则一起去掉，再填入引用数据。
 _PROMPT_WITHOUT_ANSWER_LANGUAGE = PROMPT_TEMPLATE.replace(_ANSWER_LANGUAGE_RULE, "")
-# A course code as students type it, for the answer language only, on NFKC-normalized text, with an optional letter
-# after the 4-digit number (6640A): an upper-case subject with spaces, "-" or "_" before the number; one of the
-# programs' subjects that is not also an English word (cs, ds, aai...), in any case, the same way ("cs 5800",
-# "Cs 5800"); or any subject against the number (cs5800). Narrower than retrieval's pattern (rag/query_normalizer.py),
-# where a wrong match costs nothing: here the "or 6140" of "CS 5800 or 6140?" or a "Fall 2026" would wipe out the
-# student's words. 中文：只给定回答语言用的课号写法（先做 NFKC 归一），四位数后可带一个字母（6640A）：大写院系，和数字
-# 之间可以有空格、「-」「_」；本站专业的院系里不兼作英文单词的（cs、ds、aai 等），任意大小写，同样写法（「cs 5800」
-# 「Cs 5800」）；或任意院系紧贴数字（cs5800）。比检索用的那个窄：检索认错了无害，这里会把「CS 5800 or 6140?」里的
-# 「or 6140」或「Fall 2026」当成课号，抹掉学生自己的字。
-_ANY_CASE_SUBJECTS = "|".join(sorted(KNOWN_PROGRAM_PREFIXES - AMBIGUOUS_PREFIXES, key=len, reverse=True))
-_ANSWER_CODE_RE = re.compile(
-    r"(?<![A-Za-z0-9])(?:[A-Z]{2,4}[\s_-]*|(?i:" + _ANY_CASE_SUBJECTS + r")[\s_-]*|[A-Za-z]{2,4}[_-]?)"
-    r"[0-9]{4}[A-Za-z]?(?![A-Za-z0-9])")
 
 
 def _rule(node: dict) -> dict:

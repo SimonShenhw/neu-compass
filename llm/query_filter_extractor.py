@@ -45,48 +45,8 @@ from __future__ import annotations
 import re
 from typing import Callable
 
+from schemas.program_names import AMBIGUOUS_PREFIXES, KNOWN_PROGRAM_PREFIXES
 from schemas.query_filter import QueryFilters
-
-# NEU graduate program prefixes we recognize. Sourced from the catalog scrape
-# (231 unique department codes, but most users only mention these top-level
-# prefixes). Add to this list as new programs surface in real query logs.
-# 中文:我们识别的 NEU 研究生专业前缀。来自目录抓取(231 个不同系代码,
-# 但大多数用户只会提到这些顶层前缀)。有新专业在真实查询日志中出现时,
-# 把它加进这个列表。下面各项的英文全称已在行内注释给出:AAI=应用人工
-# 智能、CS=计算机科学、CSYE=计算机系统工程(Khoury / IS)、DS=数据
-# 科学、EECE=电气与计算机工程、INFO=信息系统、ALY=分析学、
-# BINF=生物信息学、MATH=数学、MGSC=管理科学、STAT=统计学(研究生)、
-# IE=工业工程。
-KNOWN_PROGRAM_PREFIXES: frozenset[str] = frozenset({
-    "AAI",   # Applied AI
-    "CS",    # Computer Science
-    "CSYE",  # Computer Systems Engineering (Khoury / IS)
-    "DS",    # Data Science
-    "EECE",  # Electrical & Computer Engineering
-    "INFO",  # Information Systems
-    "ALY",   # Analytics
-    "BINF",  # Bioinformatics
-    "MATH",  # Mathematics
-    "MGSC",  # Management Science
-    "STAT",  # Statistics (graduate)
-    "IE",    # Industrial Engineering
-})
-
-# Prefixes that double as ordinary English words. Case-insensitive matching
-# turned "any info on machine learning courses" into program_prefix='INFO'
-# and "any good math courses?" into program_prefix='MATH' (→ hard filter
-# primary_code LIKE 'INFO %' / 'MATH %', silently hiding everything else).
-# For these we only accept the ALL-CAPS spelling — a user naming the
-# Information Systems / Mathematics / Statistics program writes "INFO",
-# "MATH", "STAT"; prose writes "info", "math", "stat".
-# 中文:同时也是普通英文单词的前缀。大小写不敏感的匹配曾把 "any info on
-# machine learning courses" 误判成 program_prefix='INFO'、把 "any good math
-# courses?" 误判成 program_prefix='MATH'(→ 硬过滤 primary_code LIKE
-# 'INFO %' / 'MATH %',悄悄隐藏了其余所有课程)。对这些前缀,我们
-# 只接受全大写拼写 —— 说 Information Systems / Mathematics /
-# Statistics 专业的用户会写 "INFO"、"MATH"、"STAT",普通行文则写
-# "info"、"math"、"stat"。
-AMBIGUOUS_PREFIXES: frozenset[str] = frozenset({"INFO", "IE", "MATH", "STAT"})
 
 # `re.ASCII` so CJK chars don't act as word chars (same fix we made in
 # query_normalizer for the '那aai' case). The {2,5} bound covers the

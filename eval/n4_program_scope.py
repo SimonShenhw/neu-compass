@@ -1,15 +1,17 @@
-"""Fixed scope cases and pre-N4 observations after an alias miss, with no live services."""
+"""Evaluate the shared scope decision against the fixed corpus and optional baseline.
+
+中文：直接评测共用纯函数，可按问句编号与改前报告逐条对齐。
+"""
 
 from __future__ import annotations
 
-import ast
 import json
 import re
 from collections import Counter
 from pathlib import Path
-from types import SimpleNamespace
 
-from llm.query_filter_extractor import KNOWN_PROGRAM_PREFIXES, extract_filters_adaptive
+from schemas.program_names import KNOWN_PROGRAM_PREFIXES
+from schemas.program_scope import ScopeDecision, resolve_scope
 
 ROOT = Path(__file__).resolve().parents[1]
 CASE_FILE = ROOT / "eval/n4_program_scope_cases_v1.json"
@@ -26,6 +28,7 @@ CLARIFICATION = {
     "channels": ["chat", "search"], "result": "needs_confirmation",
     "ui": "candidate_buttons", "retry_original_query": True,
 }
+BEFORE_LAYER = "post_alias_miss_no_history_no_manual_filters_valid_selection"
 VERDICTS = ("pass", "fail", "unverified", "undecided")
 
 
@@ -107,136 +110,117 @@ def load_cases():
     return bundle
 
 
-def _isolated_function(source, name, constants, **bindings):
-    """Load just the named definition and its regex constants from this checkout.
-
-    Importing the route would initialize the API dependency graph. No module imports,
-    decorators, routers or client setup from either source file are executed here.
-    """
-    path = ROOT / source
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    nodes = []
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and len(node.targets) == 1:
-            target = node.targets[0]
-            if isinstance(target, ast.Name) and target.id in constants:
-                nodes.append(node)
-        if isinstance(node, ast.FunctionDef) and node.name == name and not node.decorator_list:
-            nodes.append(node)
-    if len(nodes) != len(constants) + 1:
-        raise RuntimeError(f"review offline dependencies for {name}")
-    namespace = {"re": re, **bindings}
-    # Inherit postponed annotations so the route's API types aren't needed.
-    exec(compile(ast.Module(body=nodes, type_ignores=[]), source, "exec"), namespace)
-    return namespace[name]
+def _action(decision: ScopeDecision) -> dict:
+    """Keep unexpected constraints visible. 中文：多余限制也必须参与比对。"""
+    # The corpus labels a negative-only filter as "exclude".
+    # 中文：生产决策只用一对正负集合，规格表单独命名纯排除。
+    negative_only = decision.action == "filter" and not decision.include and bool(decision.exclude)
+    item = {"action": "exclude" if negative_only else decision.action}
+    if decision.include:
+        item["prefixes"] = list(decision.include)
+    if decision.exclude:
+        item["prefixes" if negative_only else "exclude"] = list(decision.exclude)
+    if decision.program is not None:
+        item["program"] = decision.program
+    if decision.candidates:
+        item["candidates"] = list(decision.candidates)
+    return item
 
 
-class _LookupRequiredError(Exception):
-    """Stop before resolving a prefix or reading plan records."""
-
-
-class _ConflictError(Exception):
-    """Capture the reason raised by the real conflict branch."""
-
-
-def _stop_lookup(value):
-    raise _LookupRequiredError(value)
-
-
-def _chat_probe():
-    return _isolated_function(
-        "api/routes/chat.py", "_retrieve",
-        {"_SAME_SENTENCE", "_ZH_BASICS", "_ZH_CHOOSING", "_FOUNDATIONAL_INTENT_RE"},
-        extract_filters_adaptive=extract_filters_adaptive,
-        build_hard_filters=lambda req: {},
-        normalize_query_to_course_ids=lambda query, alias_repo: [],
-        ChatConflict=_ConflictError,
-        ProgramPlanRepository=_stop_lookup,
-        log=SimpleNamespace(info=lambda *args, **kwargs: None),
-        query_fields=lambda *args: {},
-    )
-
-
-def _observe_chat(retrieve, query, selected):
-    # The page supplies an already valid program. No history, plan revision or manual filters.
-    req = SimpleNamespace(query=query, program_id=selected, context_course_ids=[], k=10)
-    programs = SimpleNamespace(
-        get_program=lambda key: SimpleNamespace(prefix=key, program_id=key),
-        find_by_prefix=_stop_lookup,
-    )
-    hybrid = SimpleNamespace(search=lambda *args, **kwargs: [])
-    try:
-        _, _, filters, _ = retrieve(req, None, None, hybrid, None, programs, None)
-    except _ConflictError as exc:
-        return {"stage": "conflict", "notice": exc.args[0], "prefix": None, "candidates": []}
-    except _LookupRequiredError as exc:
-        # With no selection, even program_ambiguous depends on database contents.
-        return {
-            "stage": "plan_lookup" if selected else "program_lookup",
-            "lookup_prefix": selected or exc.args[0],
-            "notice": None if selected else "unknown",
-            "prefix": None,
-        }
-    return {"stage": "hybrid", "notice": None, "prefix": filters.get("primary_code_prefix")}
-
-
-def _verdict(case, chat, search_prefix):
-    """Only grade observable routing, never infer an answer from a database lookup."""
+def _verdict(case: dict, actual: dict) -> str:
     if case["status"] == "规则没定":
         return "undecided"
-    if chat["stage"] in ("program_lookup", "plan_lookup"):
-        # An already wrong target cannot be fixed by completing that lookup.
-        if all(item["action"] == "plan" and item["program"] != chat["lookup_prefix"]
-               for item in case["expected"]):
-            return "fail"
-        if chat["stage"] == "plan_lookup" and all(item["action"] == "clarify" for item in case["expected"]):
-            return "fail"  # Selected identity passed the conflict check without asking.
-        return "unverified"
-    if chat["stage"] == "conflict":
-        # Legacy conflict text has no candidate choices. It fails even when stopping was correct.
-        return "fail"
-    for item in case["expected"]:
-        # Both paths reached retrieval. Neither can give a plan or ask for confirmation here.
-        if item["action"] == "search" and chat["prefix"] is None and search_prefix is None:
-            return "pass"
-        if item["action"] == "filter" and [chat["prefix"]] == [search_prefix] == item["prefixes"]:
+    # Sort lists, never convert to sets. Repeated IDs must still fail.
+    # 中文：只忽略顺序。重复编号、遗漏项和多余项都会导致整项不匹配。
+    def ordered(item):
+        return {k: sorted(v) if isinstance(v, list) else v for k, v in item.items()}
+
+    for option in case["expected"]:
+        if ordered(actual) == ordered(option):
             return "pass"
     return "fail"
 
 
-def run_eval():
-    bundle = load_cases()
-    candidates = _isolated_function(
-        "rag/query_normalizer.py", "_extract_candidates",
-        {"_FULL_CODE_RE", "_NUMERIC_CODE_RE", "MAX_WHOLE_QUERY_LEN"},
+def _counts(rows, **filters):
+    counts = Counter(
+        row["verdict"] for row in rows if all(row[k] == v for k, v in filters.items())
     )
-    retrieve = _chat_probe()
+    return {key: counts[key] for key in VERDICTS}
+
+
+def _by_rule(rows):
+    return {str(rule): _counts(rows, rule=rule) for rule in range(1, 6)}
+
+
+def _baseline_index(before: dict, bundle: dict) -> dict[str, str]:
+    """Reject drift before comparing results. 中文：核对两边的分母、输入和预期。"""
+    if (
+        not isinstance(before, dict) or before.get("layer") != BEFORE_LAYER
+        or before.get("case_set_version") != bundle["case_set_version"]
+        or before.get("clarification") != bundle["clarification"]
+        or before.get("preserve_page_selection") is not True
+        or not isinstance(before.get("cases"), list)
+    ):
+        raise ValueError("invalid baseline contract")
+
+    cases = {case["case_id"]: case for case in bundle["cases"]}
+    index = {}
+    for row in before["cases"]:
+        cid = row.get("case_id") if isinstance(row, dict) else None
+        if not isinstance(cid, str) or cid not in cases or cid in index:
+            raise ValueError("unknown or duplicate baseline case_id")
+        if not CASE_KEYS.issubset(row) or any(row[k] != cases[cid][k] for k in CASE_KEYS):
+            raise ValueError(f"{cid}: baseline case differs from the corpus")
+        if row.get("verdict") not in VERDICTS:
+            raise ValueError(f"{cid}: invalid baseline verdict")
+        index[cid] = row["verdict"]
+    if index.keys() != cases.keys():
+        raise ValueError("missing baseline cases")
+    if before.get("total") != _counts(before["cases"]) or before.get("by_rule") != _by_rule(before["cases"]):
+        raise ValueError("inconsistent baseline counts")
+    return index
+
+
+def run_eval(before: dict | None = None) -> dict:
+    """Grade decisions only. 中文：这里只判范围，不推断取证、页面或回答是否正确。"""
+    bundle = load_cases()
+    baseline = _baseline_index(before, bundle) if before is not None else {}
     rows = []
     for case in bundle["cases"]:
-        query = case["query"]
-        # Same post-alias extraction and filter conversion as search.py, before retrieval.
-        extracted = extract_filters_adaptive(query, llm_fn=None)
-        filters = {} if extracted.is_empty() else extracted.to_hard_filter()
-        search_prefix = filters.get("primary_code_prefix")
-        chat = _observe_chat(retrieve, query, case["selected_program"])
-        rows.append({
+        decision = resolve_scope(
+            case["query"], selected_program=case["selected_program"], lang=case["lang"],
+        )
+        actual = _action(decision)
+        verdict = _verdict(case, actual)
+        row = {
             **case,
-            "alias_candidates": candidates(query),
-            "extracted_prefix": extracted.program_prefix,
-            "search": {"prefix": search_prefix, "notice": None},
-            "chat": chat,
-            "verdict": _verdict(case, chat, search_prefix),
-        })
-    counts = {}
-    for rule in range(1, 6):
-        group = Counter(row["verdict"] for row in rows if row["rule"] == rule)
-        counts[str(rule)] = {key: group[key] for key in VERDICTS}
-    return {
+            "actual": actual,
+            "intent": decision.intent,
+            "course_focus": list(decision.course_focus),
+            "background": list(decision.background),
+            "reason": decision.reason,
+            "notices": list(decision.notices),
+            "missing_plan_for": decision.missing_plan_for,
+            "verdict": verdict,
+        }
+        if before is not None:
+            previous = baseline[case["case_id"]]
+            row.update(before_verdict=previous, transition=f"{previous}->{verdict}")
+        rows.append(row)
+
+    report = {
         "case_set_version": bundle["case_set_version"],
-        "layer": "post_alias_miss_no_history_no_manual_filters_valid_selection",
+        "layer": "scope_decision",
         "clarification": bundle["clarification"],
         "preserve_page_selection": bundle["preserve_page_selection"],
-        "by_rule": counts,
-        "total": {key: sum(group[key] for group in counts.values()) for key in VERDICTS},
+        "by_rule": _by_rule(rows),
+        "by_language": {lang: _counts(rows, lang=lang) for lang in ("zh", "en")},
+        "total": _counts(rows),
         "cases": rows,
     }
+    if before is not None:
+        report.update(
+            before_layer=before["layer"], before_total=before["total"],
+            transitions=dict(Counter(row["transition"] for row in rows)),
+        )
+    return report
