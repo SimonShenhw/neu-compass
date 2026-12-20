@@ -15,7 +15,7 @@
 - **会碰线上的：**
   - `scripts/deploy.ps1` 会登录 NAS、上传代码、重启容器；
   - `eval_via_api.py`、`probe_inference_latency.py` 把 `--base-url` 指向线上地址时会请求线上的 /search，写进 query_log 的行带 `X-Eval-Run` 评测标记；
-  - `eval_answers_live.py` 的 `--api-base` 只读线上的 GET /course，也带评测标记。
+  - `eval_answers_live.py` 从 `--api-base` 读 `GET /course/{id}`，带 `--plan-questions` 时还读 `GET /programs/{program_id}`，请求都带评测标记。
 - **测线上性能用 `scripts/eval_via_api.py`。** `eval/run_eval.py` 是进程内重建，不是生产路径。
 - **状态：** 在用；发布工具（上线、演练、迁移时用）；数据管线（重建或补数据时用，不常跑）；历史（一次性的脚本，留作复现依据，不删）。
 - 「会碰什么」是按代码写法静态整理的，可能有出入。不确定时，先读脚本开头的说明。
@@ -94,7 +94,7 @@
 
 | 文件 | 用途 | 怎么运行 | 会碰什么 | 状态 |
 |---|---|---|---|---|
-| `scripts/eval_answers_live.py` | 用固定的课程证据像 /chat 那样问真实模型，再检查回答 | `--api-base --out --questions --runs --max-calls --dry-run --rescore` | 联网（`--api-base` 只读 GET /course）、调模型（最多 `--max-calls` 次）、写文件。`--dry-run` 不调模型；`--rescore` 只重新检查已保存的回答，不联网、不调模型 | 在用 |
+| `scripts/eval_answers_live.py` | 用固定的课程证据和可选的培养方案像 /chat 那样问真实模型，再检查回答 | `--api-base --out --questions --plan-questions --runs --max-calls --dry-run --rescore` | 联网读取课程，带 `--plan-questions` 时还核对方案。调模型最多 `--max-calls` 次，结果写入文件。`--dry-run` 不调模型。`--rescore` 只重新检查已保存的回答，不联网、不调模型 | 在用 |
 | `eval/answer_checks.py` | /chat 回答的检查器 | 模块 | —（纯函数） | 在用 |
 | `eval/run_eval.py` | 进程内重建的 Recall@K、MRR 评测 | `--test-set --mode --db-path --out-json --k --rerank` | 读库、本地模型、写文件 | 在用（离线）。⚠️ 测线上性能用 `eval_via_api.py` |
 | `eval/ragas_runner.py` | Ragas 指标（Faithfulness、Context Precision／Recall） | 模块 | 读库；调用方传入 LLM 客户端时调模型 | 在用 |

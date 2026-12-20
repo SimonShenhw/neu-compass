@@ -72,6 +72,67 @@ def test_reviews_need_instructor_attribution_and_the_site_name_is_not_one():
     assert check_answer("这门课讲图算法。", context)["rmp"] == "not used"
 
 
+def test_q1_run2_review_reminder_does_not_start_an_unattributed_passage():
+    answer = (
+        "CS 5800（Algorithms）的课程难度估计为 4.0/5；一条匹配到该课任课老师名字的 RateMyProfessors 评价给出的难度评分是 "
+        "5.0/5（该评价可能是这位老师教授的其他课程）。课程估计的每周平均工作量约为 12.0 小时。"
+        "上述提取自学生评价的信息仅供参考，官方目录里没有记录具体的 workload 和难度。\n\n"
+        f"根据 [NEU 官方课程目录]({CATALOG})（以上内容来自保存的目录副本，并非实时验证），"
+        "该课程主要讲授计算机算法的设计与分析所使用的数学技术，涵盖渐进记号、递归、排序与检索、动态规划及图算法等主题。"
+        "记录列出的先修课在该目录年份（2026-2027）中未列出。可用记录中缺少开课学期和授课方式等字段。"
+    )
+    checks = check_answer(answer, AnswerContext(lang="zh", allowed_urls=frozenset({CATALOG}), has_rmp_data=True))
+    assert checks["rmp"] == "instructor + may be another course"
+    assert not checks["rmp_fail"]
+
+
+@pytest.mark.parametrize(("lang", "reminders", "controls"), [
+    ("zh", ["以上学生评价仅供参考。", "上述提取自学生评价的信息仅供参考，官方目录里没有记录具体的 workload 和难度。"], [
+        "上述学生评价给了 5/5 难度，仅供参考。",
+        "以上学生评价「作业很多」仅供参考。",
+        "以上学生评价仅供参考，但都说这门课很难。",
+        "学生评价仅供参考。",
+    ]),
+    ("en", ["The above student reviews are for reference only.", "The student reviews above are for reference only.",
+            "The above information from student reviews is for reference only."], [
+        "The above student reviews rate difficulty 5/5, for reference only.",
+        'The above student reviews say "easy", for reference only.',
+        "The above student reviews are for reference only, but agree the course is hard.",
+        "Student reviews are for reference only.",
+    ]),
+], ids=["zh", "en"])
+def test_only_a_backward_review_reminder_is_exempt(lang, reminders, controls):
+    context = AnswerContext(lang=lang, has_rmp_data=True)
+    # A reminder is exempt only after a review passage: after an attributed one and an unrelated sentence it adds
+    # nothing; with no review passage before it, what it points back to was never attributed (as in 2.10).
+    # 中文：提醒只有跟在评价段后面才豁免；前面没有评价段时，它回指的内容没有归属，和 2.10 一样判不合格。
+    attributed = ("一条 RateMyProfessors 评价说任课老师的考试很难（该评价可能是这位老师教授的其他课程）。每周约 12 小时。"
+                  if lang == "zh" else
+                  "One RateMyProfessors review of the instructor gives difficulty 5/5; it may be about another course. "
+                  "The workload is about 12 hours a week. ")
+    unattributed = "CS 5800 作业量大、考试很难（难度 5/5）。" if lang == "zh" else \
+        "CS 5800 has heavy homework and tough exams (5/5 difficulty). "
+    sep, extra = ("", "学生评价说作业很多。") if lang == "zh" else (" ", "Student reviews say the homework is heavy.")
+    # A score, a quote, a claim or no backward reference needs its own attribution, also right after an attributed
+    # passage, where the exemption would apply. 中文：带分数、引语、具体说法或没有回指的，在可能豁免的位置也要归属。
+    for text in controls:
+        assert check_answer(text, context)["rmp"] == "UNQUALIFIED", text
+        assert check_answer(attributed + text, context)["rmp"] == "UNQUALIFIED", text
+    # A reminder inside an existing passage must not split it or displace its caveat.
+    # 中文：原来同段的提醒不能拆开评价，也不能挤掉紧随其后的提示。
+    passage = ("任课老师的学生评价说很难。以上学生评价仅供参考。评价可能来自其他课。" if lang == "zh" else
+               "Reviews of the instructor describe hard exams. The above student reviews are for reference only. "
+               "They may be about another course.")
+    assert check_answer(passage, context)["rmp"] == "instructor + may be another course"
+    for text in reminders:
+        assert check_answer(attributed + text, context)["rmp"] == "instructor + may be another course", text
+        assert check_answer(unattributed + text, context)["rmp"] == "UNQUALIFIED", text
+        assert check_answer(text, context)["rmp"] == "UNQUALIFIED", text
+        # A reminder does not exempt an unattributed review sentence that joins its passage.
+        # 中文：提醒后面紧跟一句没归属的评价，同一段不能因为有提醒就跳过。
+        assert check_answer(attributed + text + sep + extra, context)["rmp"] == "UNQUALIFIED", text
+
+
 def test_missing_caveats_are_listed():
     context = AnswerContext(lang="zh", allowed_urls=frozenset({CATALOG}), fetch_date_relevant=True,
                             no_catalog_relevant=True, prereq_relevant=True, program_notice=True)
