@@ -173,13 +173,13 @@ services:
       BACKUP_MIRROR_DIR: "${BACKUP_MIRROR_HOST_DIR:+/mirror}"
     volumes:
       - ./runtime-data:/data
-      # Reuse the existing data bind when disabled. Never create a mirror path.
-      # 中文:关闭时复用已有挂载源。启用时也不自动建目录,防止路径写错。
+      # An empty bind source lets backup start but lacks the required marker.
+      # 中文:关闭时复用已有挂载源。自动新建的空目录没有标记,脚本会跳过副本。
       - type: bind
         source: "${BACKUP_MIRROR_HOST_DIR:-./runtime-data}"
         target: /mirror
         bind:
-          create_host_path: false
+          create_host_path: true
     depends_on:
       api:
         condition: service_healthy

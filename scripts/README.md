@@ -26,7 +26,7 @@
 
 | 文件 | 用途 | 怎么运行 | 会碰什么 | 状态 |
 |---|---|---|---|---|
-| `scripts/backup_daemon.py` | NAS 上的每日 SQLite 备份（compose 里的 backup 服务） | `--once` | 读库，在 `/data/backups` 留最新 14 份。设置 `BACKUP_MIRROR_DIR` 后，在另一设备的专用目录补齐同一批快照、删除过期副本 | 在用（副本默认关闭） |
+| `scripts/backup_daemon.py` | NAS 上的每日 SQLite 备份（compose 里的 backup 服务） | `--once` | 读库，在 `/data/backups` 留最新 14 份。设置 `BACKUP_MIRROR_DIR` 后，在另一设备含普通标记文件 `.neu-compass-mirror` 的专用子目录保留两边合计最新的 14 份快照 | 在用（副本默认关闭） |
 | `scripts/rehearse_recovery.py` | 灾难恢复演练 | `--backup-dir --force-rebuild-index --no-cleanup --json` | 只在临时目录里读写、删除 | 在用（CI 每次都跑） |
 | `scripts/export_openvino.py` | 把 bge-m3 和 reranker 导出成 OpenVINO IR | `--output --weight-format --only` | 本地模型、写文件 | 在用（线上后端） |
 | `scripts/export_models_onnx.py` | 导出 ONNX 版本 | `--output --dtype --device` | 本地模型、写文件 | 在用（备选后端 `rag/onnx_backend.py` 要用） |

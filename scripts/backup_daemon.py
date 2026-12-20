@@ -116,6 +116,16 @@ def _cleanup_partials(*targets: Path) -> None:
             sidecar.unlink(missing_ok=True)
 
 
+def _valid_snapshot_name(name: str) -> bool:
+    if not re.fullmatch(r"courses-[0-9]{8}-[0-9]{6}\.db", name):
+        return False
+    try:
+        dt.datetime.strptime(name, "courses-%Y%m%d-%H%M%S.db")
+    except ValueError:
+        return False
+    return True
+
+
 def _snapshot_names(directory: Path) -> set[str]:
     """Only regular daily snapshots. Never follow links or treat a failed
     directory scan as an empty source when deciding what to delete.
@@ -123,17 +133,25 @@ def _snapshot_names(directory: Path) -> set[str]:
     中文:只认每日快照的普通文件。不跟随链接,也不能把扫描失败当成
     主目录为空,否则会误删副本。
     """
-    names: set[str] = set()
-    for path in directory.iterdir():
-        if not re.fullmatch(r"courses-[0-9]{8}-[0-9]{6}\.db", path.name):
+    return {path.name for path in directory.iterdir()
+            if _valid_snapshot_name(path.name) and stat.S_ISREG(path.lstat().st_mode)}
+
+
+def _cleanup_mirror_partials(mirror: Path) -> int:
+    # Match only the eight-character token used by NamedTemporaryFile.
+    # 中文:只清理带八位随机串的副本临时文件,不跟随链接。
+    removed = 0
+    for path in mirror.iterdir():
+        match = re.fullmatch(r"\.([^.]+\.db)\.[a-z0-9_]{8}\.partial", path.name)
+        if not match or not _valid_snapshot_name(match[1]):
             continue
         try:
-            dt.datetime.strptime(path.name, "courses-%Y%m%d-%H%M%S.db")
-        except ValueError:
-            continue
-        if stat.S_ISREG(path.lstat().st_mode):
-            names.add(path.name)
-    return names
+            if stat.S_ISREG(path.lstat().st_mode):
+                path.unlink()
+                removed += 1
+        except OSError as e:
+            _log(f"ERROR: mirror partial cleanup failed: {path.name}: {type(e).__name__}: {e}")
+    return removed
 
 
 def _copy_snapshot(source: Path, dest: Path) -> None:
@@ -171,7 +189,7 @@ def _sync_mirror() -> None:
     configured = os.environ.get("BACKUP_MIRROR_DIR")
     if not configured:
         return
-    copied = deleted = 0
+    copied = deleted = partials = 0
     try:
         mirror = Path(configured)
         try:
@@ -191,6 +209,14 @@ def _sync_mirror() -> None:
         if not os.access(mirror, os.W_OK | os.X_OK):
             _log("mirror skipped: not writable")
             return
+        try:
+            marker = (mirror / ".neu-compass-mirror").lstat()
+        except OSError as e:
+            _log(f"mirror skipped: missing or unreadable marker ({type(e).__name__})")
+            return
+        if not stat.S_ISREG(marker.st_mode):
+            _log("mirror skipped: marker must be a regular file")
+            return
 
         primary = _snapshot_names(BACKUP_DIR)
         # Today's legacy glob can match a non-snapshot. Never wipe the
@@ -199,16 +225,20 @@ def _sync_mirror() -> None:
         if not primary:
             _log("mirror skipped: no valid primary snapshots")
             return
+        partials = _cleanup_mirror_partials(mirror)
         secondary = _snapshot_names(mirror)
+        # A replacement primary may have only today's snapshot.
+        # 中文:换主盘后可能只剩今天一份,从两边合起来选最新的 KEEP 份。
+        keep = set(sorted(primary | secondary)[-KEEP:])
         # Expire old copies even if the next write runs out of space.
         # 中文:先删过期副本,避免新副本写不下时旧的也一直留着。
-        for name in sorted(secondary - primary):
+        for name in sorted(secondary - keep):
             try:
                 (mirror / name).unlink()
                 deleted += 1
             except OSError as e:
                 _log(f"ERROR: mirror delete failed: {name}: {type(e).__name__}: {e}")
-        for name in sorted(primary - secondary):
+        for name in sorted((primary & keep) - secondary):
             try:
                 _copy_snapshot(BACKUP_DIR / name, mirror / name)
                 copied += 1
@@ -216,7 +246,7 @@ def _sync_mirror() -> None:
                 _log(f"ERROR: mirror copy failed: {name}: {type(e).__name__}: {e}")
     except Exception as e:  # never retry SQLite for a mirror failure
         _log(f"ERROR: mirror failed: {type(e).__name__}: {e}")
-    _log(f"mirror: copied={copied} deleted={deleted}")
+    _log(f"mirror: copied={copied} deleted={deleted} partials={partials}")
 
 
 def take_snapshot() -> Path | None:
