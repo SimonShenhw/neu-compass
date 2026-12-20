@@ -23,7 +23,9 @@ from __future__ import annotations
 import ast
 import contextlib
 import datetime as real_dt
+import os
 import re
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -122,6 +124,9 @@ class _Rig:
 
         monkeypatch.setattr(bd, "DB_PATH", self.db)
         monkeypatch.setattr(bd, "BACKUP_DIR", self.backups)
+        # Never let a developer's environment point a test at a real mirror.
+        # 中文:测试不能沿用外部环境里的真实副本目录。
+        monkeypatch.delenv("BACKUP_MIRROR_DIR", raising=False)
         monkeypatch.setattr(bd, "dt", fake_dt)
         monkeypatch.setattr(bd.time, "sleep", fake_sleep)
         monkeypatch.setattr(bd.sqlite3, "connect", fake_connect)
@@ -292,3 +297,250 @@ def test_leftover_partial_files_from_a_killed_run_are_removed(
     assert _files(rig.backups) == [made.name]
     _assert_complete(made)
     assert _files(rig.systmp) == []
+
+
+# ---------------------------------------------------------------------------
+# Mirror tests use only the existing entry points and a second temp directory.
+# 中文:只从原有入口测副本,用另一个临时目录模拟第二块盘。
+# ---------------------------------------------------------------------------
+
+
+def _mirror_rig(tmp_path, monkeypatch, *, same_device=False):
+    rig = _Rig(tmp_path, monkeypatch, start=_at(16, 9, 0),
+               plan=[], horizon=_at(18, 0, 0))
+    mirror = tmp_path / "mirror"
+    mirror.mkdir()
+    monkeypatch.setenv("BACKUP_MIRROR_DIR", str(mirror))
+    if not same_device:
+        real_stat = os.stat
+
+        def other_device(path, *args, **kwargs):
+            result = real_stat(path, *args, **kwargs)
+            if not isinstance(path, int) and Path(path) == mirror:
+                fields = list(result)
+                fields[2] += 1  # st_dev
+                return os.stat_result(fields)
+            return result
+
+        monkeypatch.setattr(os, "stat", other_device)
+    return rig, mirror
+
+
+@pytest.mark.parametrize("empty", [False, True])
+def test_without_mirror_once_output_and_exit_are_unchanged(tmp_path, monkeypatch, capsys, empty):
+    rig = _Rig(tmp_path, monkeypatch, start=_at(16, 9, 0),
+               plan=[], horizon=_at(16, 10, 0))
+    if empty:
+        monkeypatch.setenv("BACKUP_MIRROR_DIR", "")
+    monkeypatch.setattr(sys, "argv", ["backup_daemon.py", "--once"])
+    assert bd.main() == 0
+    assert bd.main() == 0
+    name = "courses-20261216-090000.db"
+    assert _files(rig.backups) == [name]
+    size = (rig.backups / name).stat().st_size / 1_048_576
+    assert capsys.readouterr().out.splitlines() == [
+        f"[backup] 2026-12-16T09:00:00 snapshot ok: {name} ({size:.1f} MB)",
+        f"[backup] 2026-12-16T09:00:00 snapshot for 20261216 already exists ({name}); skipping",
+    ]
+
+
+def test_mirror_fsync_then_atomic_rename(tmp_path, monkeypatch, capsys):
+    rig, mirror = _mirror_rig(tmp_path, monkeypatch)
+    real_fsync, real_replace = os.fsync, os.replace
+    events = []
+
+    def fsync(fd):
+        real_fsync(fd)
+        (temp,) = mirror.iterdir()
+        events.append(("fsync", temp, os.path.samestat(os.fstat(fd), temp.stat())))
+
+    def replace(src, dst):
+        if Path(dst).parent == mirror:
+            events.append(("rename", Path(src), not list(mirror.glob("courses-*.db"))))
+        real_replace(src, dst)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    monkeypatch.setattr(os, "replace", replace)
+    monkeypatch.setattr(sys, "argv", ["backup_daemon.py", "--once"])
+    assert bd.main() == 0
+    (name,) = _files(rig.backups)
+    assert _files(mirror) == [name]
+    assert (mirror / name).read_bytes() == (rig.backups / name).read_bytes()
+    temp = events[0][1]
+    assert events == [("fsync", temp, True), ("rename", temp, True)]
+    assert "copied=1 deleted=0" in capsys.readouterr().out
+
+
+def test_mirror_backfills_then_tracks_daily_rotation(tmp_path, monkeypatch, capsys):
+    rig, mirror = _mirror_rig(tmp_path, monkeypatch)
+    rig.backups.mkdir()
+    old = [f"courses-202612{d:02d}-041000.db" for d in range(1, 15)]
+    for name in old:
+        (rig.backups / name).write_bytes(b"history")
+    for name in (old[0], old[-1]):
+        (mirror / name).write_bytes(b"history")
+    (rig.backups / "prerelease-before.db").write_bytes(b"private")
+    with pytest.raises(_Stop):
+        bd.main()
+    assert rig.attempts == [_at(16, 9, 0), _at(17, 4, 10)]
+    kept = old[2:] + ["courses-20261216-090000.db", "courses-20261217-041000.db"]
+    assert _files(mirror) == kept
+    assert _files(rig.backups) == [*kept, "prerelease-before.db"]
+    for name in kept:
+        assert (mirror / name).read_bytes() == (rig.backups / name).read_bytes()
+    out = capsys.readouterr().out
+    assert "copied=13 deleted=1" in out
+    assert "copied=1 deleted=1" in out
+
+
+def test_mirror_only_manages_regular_timestamped_files(tmp_path, monkeypatch):
+    rig, mirror = _mirror_rig(tmp_path, monkeypatch)
+    rig.backups.mkdir()
+    (rig.backups / "courses-debug.db").write_bytes(b"ignore")
+    unrelated = ["notes", "prerelease-before.db", "courses-old.db", "courses-20261201-04100.db",
+                 "courses-20260230-041000.db", "courses-20261201-250000.db", "courses-20261201-041000.db.bak",
+                 ".courses-20261216-090000.db.partial",
+                 "courses-２０２６１２０１-041000.db"]  # noqa: RUF001 — full-width digits on purpose: not a snapshot
+    for name in unrelated:
+        (mirror / name).write_bytes(b"untouched")
+    folder = mirror / "courses-20261202-041000.db"
+    folder.mkdir()
+    (rig.backups / folder.name).write_bytes(b"blocked by directory")
+    made = bd.take_snapshot()
+    assert _files(mirror) == sorted([*unrelated, made.name])
+    assert folder.is_dir()
+    for name in unrelated:
+        assert (mirror / name).read_bytes() == b"untouched"
+
+
+@pytest.mark.parametrize("reason", ["same device", "missing", "not writable"])
+def test_mirror_guard_skips_without_copy_or_prune(tmp_path, monkeypatch, capsys, reason):
+    rig, mirror = _mirror_rig(tmp_path, monkeypatch, same_device=reason == "same device")
+    old = mirror / "courses-20261201-041000.db"
+    if reason == "missing":
+        mirror.rmdir()
+    else:
+        old.write_bytes(b"kept")
+    if reason == "not writable":
+        real_access = os.access
+
+        def no_write(path, mode):
+            if Path(path) == mirror and mode & os.W_OK:
+                return False
+            return real_access(path, mode)
+
+        monkeypatch.setattr(os, "access", no_write)
+    made = bd.take_snapshot()
+    _assert_complete(made)
+    assert _files(rig.backups) == [made.name]
+    if reason == "missing":
+        assert not mirror.exists()
+    else:
+        assert _files(mirror) == [old.name]
+        assert old.read_bytes() == b"kept"
+    lines = [line for line in capsys.readouterr().out.splitlines() if "mirror" in line]
+    assert len(lines) == 1 and "skip" in lines[0] and reason in lines[0]
+
+
+@pytest.mark.parametrize("fault", ["short", "same size"])
+def test_mirror_rejects_corruption_after_fsync(tmp_path, monkeypatch, capsys, fault):
+    rig, mirror = _mirror_rig(tmp_path, monkeypatch)
+    real_fsync = os.fsync
+    tampered = []
+
+    def corrupt(fd):
+        real_fsync(fd)
+        (temp,) = mirror.iterdir()
+        data = temp.read_bytes()
+        temp.write_bytes(data[:-1] if fault == "short" else b"!" + data[1:])
+        tampered.append(temp.name)
+
+    monkeypatch.setattr(os, "fsync", corrupt)
+    made = bd.take_snapshot()
+    _assert_complete(made)
+    assert len(tampered) == 1
+    assert _files(mirror) == []
+    assert ("size" if fault == "short" else "sha256") in capsys.readouterr().out.lower()
+
+
+def test_mirror_partial_failure_preserves_primary_and_recovers(tmp_path, monkeypatch, capsys):
+    rig, mirror = _mirror_rig(tmp_path, monkeypatch)
+    rig.backups.mkdir()
+    old = [f"courses-202612{d:02d}-041000.db" for d in range(1, 15)]
+    for name in old:
+        for directory in (rig.backups, mirror):
+            (directory / name).write_bytes(b"history")
+
+    def fail_mid_copy(src, dst, *args, **kwargs):
+        dst.write(src.read(100))
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(shutil, "copyfileobj", fail_mid_copy)
+        bd._daily_snapshot()
+    today = "courses-20261216-090000.db"
+    assert rig.attempts == [_at(16, 9, 0)] and rig.sleeps == []
+    assert _files(rig.backups) == [*old[1:], today]
+    _assert_complete(rig.backups / today)
+    assert _files(mirror) == old[1:]
+    out = capsys.readouterr().out
+    assert "mirror" in out and "OSError" in out and "copied=0 deleted=1" in out
+    # Even a same-day restart can recover without a second SQLite snapshot.
+    # 中文:当天重启也能补齐,不重复拍主快照。
+    assert bd.take_snapshot() is None
+    assert _files(mirror) == _files(rig.backups)
+    _assert_complete(mirror / today)
+    assert len(rig.attempts) == 1
+
+
+def test_same_day_skip_without_a_valid_snapshot_cannot_empty_mirror(tmp_path, monkeypatch, capsys):
+    rig, mirror = _mirror_rig(tmp_path, monkeypatch)
+    rig.backups.mkdir()
+    (rig.backups / "courses-20261216-debug.db").write_bytes(b"not a snapshot")
+    old = mirror / "courses-20261215-041000.db"
+    old.write_bytes(b"last good copy")
+    assert bd.take_snapshot() is None
+    assert _files(mirror) == [old.name]
+    assert "mirror skipped" in capsys.readouterr().out
+
+
+def test_mirror_scan_error_cannot_empty_the_mirror_or_fail_startup(tmp_path, monkeypatch, capsys):
+    rig, mirror = _mirror_rig(tmp_path, monkeypatch)
+    old = mirror / "courses-20261201-041000.db"
+    old.write_bytes(b"keep until we can read the primary list")
+    real_iterdir = Path.iterdir
+
+    def broken_scan(path):
+        if path == rig.backups:
+            raise PermissionError("cannot list snapshots")
+        return real_iterdir(path)
+
+    monkeypatch.setattr(sys, "argv", ["backup_daemon.py", "--once"])
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "iterdir", broken_scan)
+        assert bd.main() == 0
+    assert _files(mirror) == [old.name]
+    _assert_complete(rig.backups / "courses-20261216-090000.db")
+    assert "PermissionError" in capsys.readouterr().out
+
+
+def test_mirror_rename_failure_cleans_temp_and_backfills_next_day(tmp_path, monkeypatch, capsys):
+    rig, mirror = _mirror_rig(tmp_path, monkeypatch)
+    real_replace = os.replace
+
+    def fail_replace(src, dst):
+        if Path(dst).parent == mirror:
+            raise PermissionError("rename denied")
+        real_replace(src, dst)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", fail_replace)
+        made = bd.take_snapshot()
+    _assert_complete(made)
+    assert _files(mirror) == []
+    assert "PermissionError" in capsys.readouterr().out
+    rig.now = _at(17, 4, 10)
+    bd._daily_snapshot()
+    assert _files(mirror) == [made.name, "courses-20261217-041000.db"]
+    assert _files(mirror) == _files(rig.backups)
+    _assert_complete(mirror / made.name)
