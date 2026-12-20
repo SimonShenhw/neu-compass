@@ -19,7 +19,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
-CHECKER_VERSION = "2.10-single-prereq-code"
+CHECKER_VERSION = "2.11-review-reminder"
 NUMERIC_FIELDS = ("workload_hours_per_week", "difficulty_score")
 ANSWER_COURSE_CODE = re.compile(r"(?<![A-Za-z0-9])([A-Z]{2,4})[ \t]*(\d{4}[A-Z]?)(?![A-Za-z0-9])", re.I)
 # A second number after a separator shares the first code's department ("CS 5800 和 5200"), unless it reads as a level
@@ -102,6 +102,13 @@ RMP_NAME = re.compile(r"RateMyProfessors|Rate ?My ?Professors?|\bRMP\b", re.I)
 # 中文：评价也指考核：评价方式、评价标准、成绩评价、考核评价说的是打分方式，不是评价网站的评论。
 REVIEW_WORD = re.compile(r"(?<!成绩)(?<!考核)评价(?!方式|标准|体系|方法)|评论|点评|口碑|学生反馈|"
                          r"reviews?|reviewers?|ratings?", re.I)
+# Match the entire reminder, including at most a catalog gap. Any rating, quote or claim still needs attribution.
+# 中文：整句只能回指评价、提醒仅供参考，最多附带目录缺项。带分数、引语或具体说法的仍要归属。
+REVIEW_REMINDER = re.compile(
+    r"(?:上述|以上)(?:提取自|来自|摘自)?学生评价(?:的(?:信息|内容))?[，,]?\s*仅供参考"
+    r"(?:[，,]\s*官方目录里没有记录具体的\s*(?:workload|工作量)\s*和难度)?[。.]?|"
+    r"(?:the )?(?:(?:above (?:student )?reviews|(?:student )?reviews (?:mentioned )?above) are|"
+    r"above information (?:extracted |drawn )?from (?:student )?reviews is) for reference only\.?", re.I)
 # Word boundaries: without them "professor" also matched inside "RateMyProfessors", so every RMP
 # mention looked instructor-attributed. 中文：要有词边界，否则 "professor" 会在 "RateMyProfessors"
 # 里面也匹配，任何提到 RMP 的回答都会被当成「归给了老师」。
@@ -434,7 +441,12 @@ def review_attribution(parts: list[str], has_rmp_data: bool) -> str:
         end = index
         while end + 1 < len(parts) and reviewing[end + 1]:
             end += 1
-        passages.append((index, end))
+        # Keep passage boundaries and the following caveat intact. Skip only a passage made entirely of reminders that
+        # comes after a review passage: with none before it, what it points back to was never attributed.
+        # 中文：先按原规则分段，保留紧接着的提示。整段全是回指提醒、而且前面已经有一段评价时才跳过；前面没有评价段时，
+        # 它回指的内容没有归属，照旧算一段。
+        if not (passages and all(REVIEW_REMINDER.fullmatch(part.strip()) for part in parts[index:end + 1])):
+            passages.append((index, end))
         index = end + 1
     if not passages:
         return "not used"
