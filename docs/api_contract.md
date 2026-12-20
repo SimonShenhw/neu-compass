@@ -557,8 +557,9 @@ In one transaction (`db/account_deletion.py`), in this order:
 3. the `users` row, which cascades to its unlocks, planned courses, Co-op submissions (any review state) and
    contribution credits.
 
-`query_log` and saved answers never record an account (a real user's `user_id` is NULL) and are not touched. Daily
-backups keep a copy for up to 14 days. Afterwards the same token gets 401 from `GET /auth/me` and from this route.
+`query_log` and saved answers never record an account (a real user's `user_id` is NULL) and are not touched.
+After deletion the same token gets 401 from `GET /auth/me` and from this route. With normal daily rotation,
+backups keep a copy for up to 14 days. The optional second disk mirrors the same 14 snapshots.
 
 ### Success (HTTP 200)
 
