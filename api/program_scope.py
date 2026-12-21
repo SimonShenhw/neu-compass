@@ -59,8 +59,9 @@ class RequestScope:
     plan: ProgramPlan | None = None
     versioned: bool = False
     plan_origin: Literal["student", "unique", "equivalent"] = "student"
-    # None means no exact request, () means an unresolved number.
-    # 中文：None 表示非精确查课，空元组表示明确给了号码但查不到。
+    # None: no exact request, or only bare numbers that name no course (the whole plan answers). A tuple names
+    # the requested codes; a full code missing from the catalog stays in it and is never replaced.
+    # 中文：None 表示非精确查课，或者只有查不到的裸数字（按整份方案答）；元组是问到的课号，未收录的完整课号也留着，不拿别的课替代。
     codes: tuple[str, ...] | None = None
     omitted: int = 0
     legacy_seed: bool = False

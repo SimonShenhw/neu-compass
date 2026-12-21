@@ -15,9 +15,13 @@ Run from the repo root in the project venv (config.settings reads GEMINI_API_KEY
 
 The selected-plan questions (PLAN_QUESTIONS) are a group of their own: a default run never asks them and reads
 no plan, --plan-questions asks them and reads each named program once (GET /programs/{program_id}) to confirm
-the exact reviewed plan the question names, the way /chat does before it answers.
+the exact reviewed plan the question names, the way /chat does before it answers. Like /chat since prompt 4.9,
+a plan prompt names the program of the answer (its prefix from that GET) and how the plan was chosen: a plan
+question may set plan_origin to student (the default), unique or equivalent.
 中文：带所选方案的问法（PLAN_QUESTIONS）自成一组：默认运行从不问它们、也不读任何方案；给了 --plan-questions 才会问，
 并按 /chat 作答前的同样做法，把每个问题指名的项目各读一次（GET /programs/{program_id}），核对问题指名的那份已核对方案。
+和 4.9 起的 /chat 一样，带方案的提示词单列本问项目（前缀取自那次 GET），并写明方案怎么定的：带方案的问题可以写
+plan_origin 为 student（默认）、unique 或 equivalent。
 
 Exit code: 0 every planned answer was checked and none failed a hard check (or a dry run), 1 some
 answer failed a hard check, 2 setup, argument or input error (an unreachable API or a non-200 GET,
@@ -151,7 +155,11 @@ def resolve_plan(program: dict, selection: dict, qid: str) -> tuple:
     full_name = program.get("full_name")
     if not isinstance(full_name, str) or not full_name.strip():
         raise ValueError(f"{qid}: GET /programs/{chosen.program_id} returned no full_name")
-    return plan, full_name
+    # Prompt 4.9 names the program of every plan answer by its prefix, as /chat does. 中文：4.9 按项目前缀单列本问项目。
+    prefix = program.get("prefix")
+    if not isinstance(prefix, str) or not prefix.strip():
+        raise ValueError(f"{qid}: GET /programs/{chosen.program_id} returned no prefix")
+    return plan, full_name, prefix
 
 
 def fetch_plans(client, questions: list[dict]) -> dict[str, tuple]:
@@ -487,11 +495,14 @@ def course_requisites(payload: dict, course, selected_year: str | None):
 def build_case(question: dict, payloads: dict[str, dict], *, plans: dict[str, tuple] | None = None):
     """(prompt, AnswerContext) for one question, mirroring api/routes/chat.py. Without a plan the plan block is
     null, as it always was; with one the prompt carries the plan the way /chat does: the plan block with the
-    program's name and the courses' placements, and the requisites of the plan's catalog year. `plans` maps a
-    plan_id to the (validated ProgramPlan, full_name) the live API confirmed.
+    program's name and the courses' placements, and the requisites of the plan's catalog year; since 4.9 also
+    the program block (the program's prefix and name) and how the plan was chosen (the question's `plan_origin`,
+    default "student"). `plans` maps a plan_id to the (validated ProgramPlan, full_name, prefix) the live API
+    confirmed.
     中文：按 api/routes/chat.py 的方式组装一个问题的（提示词，上下文）。不带方案时方案块仍是 null；带方案时提示词
-    和 /chat 一样带上方案：方案块里有项目全名和这些课的位置，年度规则按所选方案的目录年度取。plans 把 plan_id
-    映射到线上 API 已核对过的（ProgramPlan 对象，项目全名）。"""
+    和 /chat 一样带上方案：方案块里有项目全名和这些课的位置，年度规则按所选方案的目录年度取；4.9 起还有本问项目块
+    （项目前缀和全名）和方案是怎么定的（问题的 plan_origin，默认 student）。plans 把 plan_id 映射到线上 API
+    已核对过的（ProgramPlan 对象，项目全名，项目前缀）。"""
     from llm.prompts.chat_v4 import build_prompt, format_courses_block  # noqa: PLC0415
     from rag.answer_evidence import build_plan_context, course_answer_evidence  # noqa: PLC0415
     from rag.retriever import SearchHit  # noqa: PLC0415
@@ -499,7 +510,7 @@ def build_case(question: dict, payloads: dict[str, dict], *, plans: dict[str, tu
     selection = question.get("plan")
     if selection is not None and not plans:
         raise ValueError(f"question {question['qid']}: a plan question needs its plan resolved first")
-    plan, program_name = plans[selection["plan_id"]] if selection is not None else (None, None)
+    plan, program_name, prefix = plans[selection["plan_id"]] if selection is not None else (None, None, None)
     parts = {course_id: course_parts(payloads[course_id]) for course_id in question["course_ids"]}
     hits = [SearchHit(course=course, score=1.0) for course, _, _ in parts.values()]
     evidence = {course.course_id: course_answer_evidence(
@@ -514,7 +525,8 @@ def build_case(question: dict, payloads: dict[str, dict], *, plans: dict[str, tu
         prompt = build_prompt(question["query"], hits, history=None, evidence=evidence,
                               retrieval_mode=question["route"], notices=question["notices"], plan=plan,
                               plan_context=build_plan_context(plan, [hit.course for hit in hits]),
-                              program_name=program_name)
+                              program_name=program_name, program_prefix=prefix,
+                              plan_origin=question.get("plan_origin", "student"))
     block = format_courses_block(hits, evidence)
     context = context_from_records(block, [item.model_dump(mode="json") for item in evidence.values()],
                                    lang=question["lang"], notices=question["notices"],
@@ -680,6 +692,9 @@ def rescore(results: Path, report: dict | None = None, *, out: Path) -> dict:
 
 
 QUESTION_KEYS = ("qid", "lang", "query", "course_ids", "route", "notices")
+# How /chat chose the plan (api/program_scope.RequestScope.plan_origin); a plan question may name one.
+# 中文：/chat 的方案是怎么定的（学生点选、唯一一份、版本等价），带方案的问题可以写明，默认学生点选。
+PLAN_ORIGINS = ("student", "unique", "equivalent")
 # A qid names the output files (prompts/<qid>.txt, answers/<qid>_run<n>.md).
 # 中文：qid 用作输出文件名（prompts/<qid>.txt、answers/<qid>_run<n>.md）。
 QID = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -719,7 +734,11 @@ def validate_questions(questions: object, *, plan_questions: bool = False) -> li
             if plan_questions:
                 raise ValueError(f"question {index}: --plan-questions asks plan questions, so each question "
                                  "needs a plan (the built-in group is PLAN_QUESTIONS)")
+            if "plan_origin" in question:
+                raise ValueError(f"question {index}: plan_origin belongs to a plan question")
             continue
+        if question.get("plan_origin", "student") not in PLAN_ORIGINS:
+            raise ValueError(f"question {index}: plan_origin must be one of {', '.join(PLAN_ORIGINS)}")
         if not plan_questions:
             raise ValueError(f"question {index}: a question with a plan is a plan question; ask it with "
                              "--plan-questions")
@@ -735,9 +754,9 @@ def prepare(questions: list[dict], payloads: dict[str, dict], *,
             plans: dict[str, tuple] | None = None) -> list[tuple[dict, str, object]]:
     """(question, prompt, context) for every question, built before the first model call, so a bad
     question or payload stops the run before it costs anything. `plans` is the confirmed plan_id ->
-    (ProgramPlan, full_name) map a plan run resolved from the live API.
+    (ProgramPlan, full_name, prefix) map a plan run resolved from the live API.
     中文：在第一次调用模型之前先为每个问题构造（问题，提示词，上下文），坏的问题或数据在花钱之前就让运行停下。
-    plans 是带方案的运行从线上 API 核对好的 plan_id ->（ProgramPlan，项目全名）映射。"""
+    plans 是带方案的运行从线上 API 核对好的 plan_id ->（ProgramPlan，项目全名，项目前缀）映射。"""
     return [(question, *build_case(question, payloads, plans=plans)) for question in questions]
 
 
