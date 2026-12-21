@@ -179,6 +179,8 @@ A client can still display `detail` if it cannot render buttons.
   covers an unresolved program, provider, pathway or rule document. Each button has an opaque
   `id`, a plain-text `label`, and `type` equal to `program`, `department`, `plan` or `other`.
   Only an exact version button includes `plan`. Its ID binds the document ID and revision.
+  Its label names the direction in the language of `lang`, while `plan.concentration` keeps the
+  stored code. A code without a registered name is shown as it is.
   Other buttons omit the field even though the generated schema also accepts null.
 - Retry the original body, appending only `{"id":"other_program"}`, for example, to `scope_choices`.
   An “other” click requests the next page. Append the next choice on each retry.

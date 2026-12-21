@@ -4,6 +4,7 @@
 """
 
 import json
+from pathlib import Path
 from urllib.parse import urljoin
 
 import pytest
@@ -23,8 +24,10 @@ from schemas.course import Course
 from schemas.plan_selection import PLAN_SELECTION_MESSAGES
 from schemas.program import Program
 from schemas.program_plan import ProgramPlan
+from schemas.program_policy import DS_COLLEGES
 from schemas.program_scope import _FOUNDATIONAL_INTENT_RE, ScopeDecision
 from tests import test_retrieval_decision_parity as parity
+from tests.plan_draft_support import seed_documents
 from tests.test_answer_checks import CATALOG
 
 decision_client = parity.decision_client
@@ -283,6 +286,87 @@ def test_exact_version_paging_revalidation_and_selected_priority(world, route):
     refreshed = _post(world, route, {**payload, "scope_choices": [_click(a)]}, 409)
     assert refreshed["candidates"][0]["plan"] != a["plan"]
     assert refreshed["reason"] == "program_ambiguous"
+
+
+@pytest.fixture
+def seeded(decision_client):
+    """The repository's own checked plans instead of synthetic ones. 中文：存入仓库里真实的种子方案，不用合成方案。"""
+    state = decision_client
+    programs, plans = ProgramRepository(state.conn), ProgramPlanRepository(state.conn)
+    for code in ("CS", "DS", "INFO"):
+        programs.add_program(Program(program_id=f"{code.lower()}-ms", prefix=code, full_name=f"Test {code}"))
+    for _, plan in seed_documents():
+        plans.store(plan)
+    state.client.app.dependency_overrides[get_model_budget] = lambda: None
+    return state
+
+
+DS_CODES = [None, "computer-science", "data-design-visualization", "engineering-theory-modeling"]
+
+
+@pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize("query,labels,codes", [
+    ("MSDS 必修课有哪些？", ["普通方向", "计算机科学方向", "数据设计与可视化方向", "工程理论与建模方向"], DS_CODES),
+    ("Which courses are required for MSDS?", ["Standard", "Computer Science", "Data Design and Visualization",
+                                              "Engineering Theory and Modeling"], DS_CODES),
+    ("MSIS 必修课有哪些？", ["Bridge", "通用方向"], [None, "general"]),
+    ("Which courses are required for MSIS?", ["Bridge", "General"], [None, "general"]),
+    ("MSCS 必修课有哪些？", ["Align", "普通方向"], [None, None]),
+    ("Which courses are required for MSCS?", ["Align", "Standard"], [None, None]),
+])
+def test_version_buttons_name_each_direction_and_send_back_its_code(seeded, route, query, labels, codes):
+    page = _post(seeded, route, {"query": query}, 409)["candidates"]
+    more = [_click(item) for item in page if item["type"] == "other"]
+    buttons = page[:2]
+    if more:
+        buttons += _post(seeded, route, {"query": query, "scope_choices": more}, 409)["candidates"]
+    assert [button["label"] for button in buttons] == labels
+    # Only the text changes. The ID and the plan sent back keep the stored code.
+    # 中文：只换显示的文字，按钮编号和回传的方案仍是原来的代号。
+    assert [button["plan"]["concentration"] for button in buttons] == codes
+    for button in buttons:
+        plan = button["plan"]
+        assert button["id"] == f"version:{plan['plan_id']}:{plan['plan_content_sha256']}"
+        body = _post(seeded, route, {"query": query, "scope_choices": [
+            *(more if button not in page else []), _click(button)]})
+        assert {key: body["plan_context"][key] for key in ("plan_id", "concentration")} == {
+            key: plan[key] for key in ("plan_id", "concentration")}
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_a_direction_without_a_name_shows_its_code(world, route):
+    _plan(world, "core")
+    _plan(world, "new", direction="quantum-computing", code="DS 5220")
+    for query, standard in (("MSDS 必修课", "普通方向"), ("Which courses are required for MSDS?", "Standard")):
+        page = _post(world, route, {"query": query}, 409)["candidates"]
+        assert [button["label"] for button in page] == [standard, "quantum-computing"]
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_a_named_direction_at_two_campuses_keeps_its_name(world, route):
+    _plan(world, "v1", direction="computer-science", campus="boston")
+    _plan(world, "v2", direction="computer-science", campus="seattle", code="DS 5220")
+    for query, name in (("MSDS 必修课", "计算机科学方向"), ("Which courses are required for MSDS?", "Computer Science")):
+        page = _post(world, route, {"query": query}, 409)["candidates"]
+        assert [button["label"] for button in page] == [f"{name} · boston", f"{name} · seattle"]
+
+
+def test_every_direction_in_the_seed_files_has_a_name():
+    """A new seed with an unnamed direction fails here, before students see the code.
+    中文：新种子里有没配名字的方向，先在这里失败，不等学生看到代号。
+    """
+    from schemas.program_names import DIRECTION_NAMES
+
+    folder = Path(__file__).resolve().parents[1] / "data/program_plan_seed"
+    rows = [row for path in sorted(folder.glob("*.json")) for row in json.loads(path.read_text(encoding="utf-8"))]
+    codes = {row["concentration"] for row in rows if row.get("concentration")}
+    assert codes == {*DS_COLLEGES, "general"} and codes <= DIRECTION_NAMES.keys()
+    assert {code: DIRECTION_NAMES[code].en for code in DS_COLLEGES} == {
+        code: name for code, (_, name) in DS_COLLEGES.items()}
+    # Buttons with the same text cannot be told apart. 中文：两个按钮文字相同就分不出来。
+    taken = ["普通方向", "Standard", "Align", "Bridge"]
+    for names in ([row.zh for row in DIRECTION_NAMES.values()], [row.en for row in DIRECTION_NAMES.values()]):
+        assert len({*names, *taken}) == len(names) + len(taken)
 
 
 @pytest.mark.parametrize("route", ROUTES)

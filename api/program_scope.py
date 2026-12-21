@@ -37,7 +37,7 @@ from schemas.course import canonical_course_code
 from schemas.course_program_context import course_placements
 from schemas.plan_selection import PLAN_SELECTION_MESSAGES, PlanSelection
 from schemas.program import Program
-from schemas.program_names import _ANSWER_CODE_RE, PLAN_PROGRAMS, PROGRAM_NAMES
+from schemas.program_names import _ANSWER_CODE_RE, DIRECTION_NAMES, PLAN_PROGRAMS, PROGRAM_NAMES
 from schemas.program_plan import ProgramPlan, RequirementNode
 from schemas.program_scope import ScopeDecision, resolve_scope
 from schemas.unlisted_program import EN_FALLBACK, NOTICE, ZH_FALLBACK, echo_names
@@ -178,7 +178,8 @@ def _versions(plans: list[ProgramPlan], zh: bool) -> list[ScopeCandidate]:
     # Use just enough scope to distinguish repeated direction names.
     # 中文：优先显示方向名，只在重名时逐步补上年度、校区、路径。
     names = {"standard": "普通方向" if zh else "Standard", "align": "Align", "bridge": "Bridge"}
-    labels = [p.concentration or names[p.pathway] for p in plans]
+    directions = {code: row.zh if zh else row.en for code, row in DIRECTION_NAMES.items()}
+    labels = [directions.get(p.concentration, p.concentration) or names[p.pathway] for p in plans]
     for parts in ([p.catalog_year for p in plans], [p.campus for p in plans], [names[p.pathway] for p in plans]):
         variants: dict[str, set[str]] = defaultdict(set)
         for label, part in zip(labels, parts, strict=True):
