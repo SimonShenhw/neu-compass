@@ -4,7 +4,7 @@
 // share box gives this page's address on the site shared links name. Beside it, the search column (SearchWorkspace).
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { apiErrorMessage, isJsonObject, isTransientError } from '../api/client';
 import { courseQuery } from '../api/course';
@@ -63,7 +63,25 @@ function Detail({
   const detail = useQuery(courseQuery(courseId));
   const compare = useCompareList();
   const openCourse = useOpenCourse();
+  const { pathname } = useLocation();
   const body = shownData(detail);
+  const primary =
+    isJsonObject(body) && typeof body.primary_code === 'string'
+      ? body.primary_code
+      : null;
+  // The browser's title is the course on the page, whatever the address calls it: a short name, an internal ID and some
+  // codes open a course by another code. The shell gives a new address its page's own title in a layout effect
+  // (AppShell), so before this effect and before its cleanup. The cleanup puts that title back when the course goes and
+  // the address stays (gone after a refresh, or another course under the same code), not over a new address's own.
+  useEffect(() => {
+    if (!primary) return;
+    const pageTitle = document.title;
+    document.title = `${primary} · NEU-Compass`;
+    const courseTitle = document.title;
+    return () => {
+      if (document.title === courseTitle) document.title = pageTitle;
+    };
+  }, [primary, pathname]);
   if (body === undefined) {
     if (!detail.isError || detail.isFetching)
       return <p role="status">正在加载课程详情…</p>;
@@ -86,10 +104,7 @@ function Detail({
       </div>
     );
   }
-  const code =
-    isJsonObject(body) && typeof body.primary_code === 'string'
-      ? body.primary_code
-      : codeFromPath(segment);
+  const code = primary ?? codeFromPath(segment);
   return (
     <>
       {others.length > 0 && (
