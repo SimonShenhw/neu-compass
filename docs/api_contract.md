@@ -236,6 +236,14 @@ Explicit provider restrictions, including exclusions, also apply to plan and con
 truncation. A missing course yields no substitute. `program_schedule_unverified` accompanies topic retrieval
 when version records exist without a verified schedule, including damaged or draft records.
 
+`program_not_recorded` in search results or chat meta means a plan question names an unlisted
+program. It can accompany `program_schedule_unverified` or appear without a `scope` field.
+The original scope, course selection and ranking still apply. Confirmations and fixed
+missing-plan answers take precedence.
+
+中文：方案问题提到未收录项目时，搜索结果与聊天 meta 的 `notices` 增加 `program_not_recorded`。
+可与学期提示并存，也可出现在没有 `scope` 的普通搜索中。范围、选课、排序照旧，409 和已有固定回答优先。
+
 `no_plan_only` carries no courses. Chat explains the gap and invites the student to ask for
 suggestions with the department included, e.g. “EECE 必修课，给点参考”. With consent, `no_plan_reference` lists only matching indexed courses of that
 department, in stable ID order, or an explicit empty result. Chat sends the absence sentence first,
@@ -523,6 +531,12 @@ One JSON object per line. Order of object types:
    {"type": "token", "text": "Supervised "}
    ```
    Concatenate `text` fields in order to reconstruct the assistant's reply.
+   With `program_not_recorded`, the first token is a server paragraph ending in `\n\n`.
+   It names the program used for this answer or warns that search results cannot establish
+   the requested requirements. Keep it in history and saved answers. A daily limit keeps
+   the meta notice but emits no tokens.
+
+   中文：新码对应的第一段由服务端发出，末尾空一行，计入保存的正文和后续历史。额度用完只保留提示码。
 
 3. **Optional — error** (stream failure):
    ```json
@@ -543,7 +557,7 @@ One JSON object per line. Order of object types:
    `x-request-id` header. It records only:
    - the exception types and the Gemini error kind;
    - the upstream HTTP status and status name (e.g. `RESOURCE_EXHAUSTED`);
-   - how many token events had been sent;
+   - how many model tokens had been sent (the server paragraph also leaves first-token timing unchanged);
    - for an unexpected error, where it was raised (file:line function).
 
 4. **Always last — done**:

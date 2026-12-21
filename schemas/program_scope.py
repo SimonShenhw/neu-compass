@@ -18,6 +18,7 @@ from schemas.program_names import (
     PLAN_PROGRAMS,
     PROGRAM_NAMES,
 )
+from schemas.unlisted_program import asks_about_plan, find_unlisted
 
 Intent = Literal["schedule", "requirements", "eligibility", "credit"]
 
@@ -43,6 +44,19 @@ class ScopeDecision:
     missing_plan_for: str | None = None
     retrieval_query: str = ""
     lang: str = "zh"
+    unlisted_names: tuple[str, ...] = ()
+    program_from_page: bool = False
+    plan_question: bool = False
+
+    @property
+    def notice_line(self) -> Literal["P", "S"] | None:
+        if not self.unlisted_names or self.missing_plan_for:
+            return None
+        if self.action == "plan":
+            return "P"
+        if self.action in ("search", "filter") and self.plan_question:
+            return "S"
+        return None
 
 
 # Both routes use this same-sentence test. The chat module re-exports it for compatibility.
@@ -221,6 +235,7 @@ class _Group:
     left: str
     right: str
     degree: bool
+    known_spans: tuple[tuple[int, int], ...]
 
     @property
     def prior_study(self) -> bool:
@@ -290,6 +305,8 @@ def _groups(text: str) -> list[_Group]:
                 clause.start() + start, clause.start() + end,
                 _unique(_NAMES.get(key) or _TOPICS[key] for key in keys),
                 left, right, any(k in _DEGREES for k in keys),
+                tuple((clause.start() + m.start(), clause.start() + m.end())
+                      for m in chain if m[0].lower() in _NAMES),
             ))
     return groups
 
@@ -416,7 +433,8 @@ def _plan(
             "clarify", reason="program_conflict", intent=intent,
             candidates=(f"program:{selected}", f"program:{target}"),
         )
-    return ScopeDecision("plan", program=target, intent=intent, course_focus=focus)
+    return ScopeDecision("plan", program=target, intent=intent, course_focus=focus,
+                         program_from_page=not codes)
 
 
 # Remove only the matched provider phrase from the retrieval copy. Offsets refer
@@ -448,11 +466,11 @@ def _retrieval_text(text: str, scopes: list[_Group]) -> str:
     return "" if _FILLER.fullmatch(text) else text
 
 
-def _decide(text: str, roles: list[tuple[_Group, _Role]], selected: str | None) -> ScopeDecision:
+def _decide(text: str, roles: list[tuple[_Group, _Role]], selected: str | None,
+            intent: Intent | None) -> ScopeDecision:
     # Widening spans clauses but clears only provider limits. It cannot cancel
     # a plan, credit or conflict check. 中文：放宽只撤整问的限系，不跳过方案、学分和冲突。
     scopes = [(g, role) for g, role in roles if role in ("provider", "exclude")]
-    intent = _intent(text, has_provider=bool(scopes))
     if _WIDEN.search(text):
         scopes = []
     sources = [g for g, role in scopes if role == "provider" and _safe_to_include(g.left)]
@@ -530,6 +548,13 @@ def _choose(decision: ScopeDecision, choice: str, seen: set[str]) -> ScopeDecisi
     )
 
 
+_NOTICE_PUNCTUATION = str.maketrans({"，": "。", "（": "【", "…": "。。。"})
+
+
+def _normalized_query(query: str) -> str:
+    return re.sub(r"[^\S\r\n]+", " ", unicodedata.normalize("NFKC", query)).strip()
+
+
 def resolve_scope(
     query: str, *, selected_program: str | None = None, lang: str | None = None,
     choices: Sequence[str] = (),
@@ -540,16 +565,29 @@ def resolve_scope(
     """
     if selected_program is not None and selected_program not in PLAN_PROGRAMS:
         raise ValueError("unknown selected program")
-    text = re.sub(r"[^\S\r\n]+", " ", unicodedata.normalize("NFKC", query)).strip()
+    text = _normalized_query(query)
     roles = [(group, _role(group)) for group in _groups(text)]
     # Past study is useful context but cannot supply a current program or provider.
     # 中文：过去的学习经历只记背景，不参与开课方、当前项目和冲突判断。
     background = _unique(code for g, role in roles if role in ("background", "identity") for code in g.codes)
-    decision = _decide(text, roles, selected_program)
+    intent = _intent(text, has_provider=any(role in ("provider", "exclude") for _, role in roles))
+    decision = _decide(text, roles, selected_program, intent)
     seen: set[str] = set()
     for choice in choices:
         decision = _choose(decision, choice, seen)
+    # Only annotate the final decision. Topic-only groups leave degree names such as MS in AI free.
+    # 中文：点选重放完才加注记。单独的方向词不占位，保留 MS in AI 这样的学位写法。
+    occupied = (span for group, _ in roles for span in group.known_spans)
+    # A verified page plan can settle a path choice without replay. Clicks recompute this guard.
+    # 中文：页面已核验的方案可以直接确认路径。点候选时会用本问最终项目重算。
+    program = selected_program if decision.action == "clarify" else decision.program
+    # Only the notice distinguishes these Chinese boundaries from their ASCII forms.
+    # Use NFKC-stable punctuation of the same folded width so occupied spans still line up.
+    # 中文：仅认名区分这些中文标点和英文写法。替代标点归一后宽度相同，已知名称下标不变。
+    marked = query.translate(_NOTICE_PUNCTUATION)
+    names = find_unlisted(text if marked == query else _normalized_query(marked), occupied, program)
     return replace(
         decision, background=background, retrieval_query=decision.retrieval_query or query,
+        unlisted_names=names, plan_question=bool(intent or decision.intent or asks_about_plan(text)),
         lang=lang or ("zh" if re.search(r"[\u3400-\u9fff]", text) else "en"),
     )

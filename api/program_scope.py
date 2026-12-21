@@ -40,6 +40,7 @@ from schemas.program import Program
 from schemas.program_names import _ANSWER_CODE_RE, PLAN_PROGRAMS, PROGRAM_NAMES
 from schemas.program_plan import ProgramPlan, RequirementNode
 from schemas.program_scope import ScopeDecision, resolve_scope
+from schemas.unlisted_program import EN_FALLBACK, NOTICE, ZH_FALLBACK, echo_names
 
 log = structlog.get_logger("neu_compass.scope")
 RequestBody = ChatRequest | SearchRequest
@@ -69,9 +70,12 @@ class RequestScope:
 
     @property
     def notices(self) -> list[str]:
+        notices = list(self.decision.notices)
         if self.versioned and self.decision.intent == "schedule":
-            return ["program_schedule_unverified"]
-        return list(self.decision.notices)
+            notices.append("program_schedule_unverified")
+        if self.decision.notice_line:
+            notices.append(NOTICE)
+        return notices
 
     def info(self) -> ScopeInfo | None:
         d = self.decision
@@ -303,6 +307,7 @@ def _identify(req: RequestBody, prefix: str | None, page_plan: ProgramPlan | Non
                 and all(key.startswith("plan:CS-") or key == "other_program" for key in decision.candidates)
                 and f"plan:CS-{page_plan.pathway}".lower() in {key.lower() for key in decision.candidates}):
             return replace(decision, action="plan", program=prefix, pathway=page_plan.pathway,
+                           program_from_page=True,
                            reason=None, candidates=())
         if not clicks:
             _confirm(decision, [_name_candidate(key, decision.lang == "zh") for key in decision.candidates])
@@ -367,7 +372,8 @@ def prepare_scope(
     if (d.action == "plan" and d.intent == "credit" and _CATALOG_HOURS.search(req.query)
             and course_code_candidates(unicodedata.normalize("NFKC", req.query))):
         d = ScopeDecision("filter" if d.course_focus or d.exclude else "search",
-                          include=d.course_focus, exclude=d.exclude, lang=d.lang, retrieval_query=req.query)
+                          include=d.course_focus, exclude=d.exclude, lang=d.lang, retrieval_query=req.query,
+                          unlisted_names=d.unlisted_names, plan_question=d.plan_question)
     scope = RequestScope(d, page, page_plan)
     if d.missing_plan_for:
         scope = RequestScope(d)
@@ -410,7 +416,8 @@ def prepare_scope(
             scope.decision = replace(d, action="no_plan", program=None, missing_plan_for=d.program,
                                      notices=("program_unavailable",))
     log.info("scope.resolved", action=scope.decision.action, include_count=len(d.include),
-             exclude_count=len(d.exclude), choice_count=len(req.scope_choices))
+             exclude_count=len(d.exclude), choice_count=len(req.scope_choices),
+             unlisted_count=len(d.unlisted_names))
     return scope
 
 
@@ -465,6 +472,36 @@ def program_shortcut(
     batch = courses.get_batch(ids[:req.k]) if ids else {}
     hits = [SearchHit(course=batch[cid], score=1.0) for cid in ids[:req.k] if cid in batch]
     return hits, via if hits else "empty"
+
+
+def notice_paragraph(scope: RequestScope) -> str:
+    """Prefix for generated answers only. 中文：只在模型回答前加一段。"""
+    d = scope.decision
+    line = d.notice_line
+    if not line:
+        return ""
+    zh = d.lang == "zh"
+    name = echo_names(d.unlisted_names, zh)
+    plural = len(d.unlisted_names) > 1
+    if zh:
+        if name != ZH_FALLBACK:
+            name = f" {name}" if name.endswith(" 等") else f" {name} "
+        lead = f"本站没有收录{name}的培养方案"
+    else:
+        plan = f"plan for {name}" if plural or name == EN_FALLBACK else f"{name} plan"
+        lead = f"No {plan} is available here"
+    if line == "S":
+        if zh:
+            return f"{lead}，下面的回答不代表{name}的要求。\n\n"
+        pronoun = "their" if plural else "its"
+        return f"{lead}, so the answer below does not describe {pronoun} requirements.\n\n"
+    assert d.program is not None
+    row = PROGRAM_NAMES[d.program]
+    if zh:
+        source = "你在页面上选的" if d.program_from_page else ""
+        return f"{lead}。本问按{source}{row.zh}（{d.program}）项目回答，不代表{name}的要求。\n\n"
+    source = "the program selected on this page, " if d.program_from_page else ""
+    return f"{lead}. This answer follows {source}{row.en} ({d.program}), not {name}.\n\n"
 
 
 def fixed_answer(scope: RequestScope, hits: list[SearchHit]) -> list[str] | None:
