@@ -36,6 +36,7 @@ function expireLast(turns: readonly Turn[]): readonly Turn[] {
   const expired: Turn = {
     ...newTurn(last.id, last.question, false),
     status: 'expired',
+    ...(last.scopeLang ? { scopeLang: last.scopeLang } : {}),
   };
   return [...turns.slice(0, -1), expired];
 }
@@ -66,7 +67,11 @@ export function useConversation() {
     const controller = new AbortController();
     const job = { controller, replay: !!retry, acceptChoices: true };
     owner.current = job;
-    let current = newTurn(retry?.id ?? nextId.current++, question, allowSave);
+    let current: Turn = {
+      ...newTurn(retry?.id ?? nextId.current++, question, allowSave),
+      // A replay keeps the language of the question it answers. 中文：重问沿用那次确认问题的语言。
+      ...(retry?.scopeLang ? { scopeLang: retry.scopeLang } : {}),
+    };
     const initial = current;
     setTurns((previous) =>
       retry
@@ -105,12 +110,17 @@ export function useConversation() {
           const error = isChatFailure(failure) ? failure : UNKNOWN_FAILURE;
           const confirmation = request ? confirmationFor(request, error) : null;
           if (confirmation && !job.acceptChoices) {
-            current = { ...current, status: 'expired' };
+            current = {
+              ...current,
+              status: 'expired',
+              scopeLang: confirmation.lang,
+            };
           } else if (request && confirmation) {
             current = {
               ...current,
               status: 'confirming',
               pending: { request, confirmation },
+              scopeLang: confirmation.lang,
             };
             pending.current = current;
           } else {

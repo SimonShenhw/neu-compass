@@ -5,6 +5,7 @@ import { BAD_RESULTS } from '../../models/chatMeta';
 import { oneLine } from '../../models/courseDetailFormat';
 import {
   chatFailureMessage,
+  expiredScopeNote,
   scopeQuestion,
   UNKNOWN_FAILURE,
 } from '../../models/chatFailure';
@@ -58,6 +59,7 @@ export function SearchConversation({
   const last = turns.at(-1);
   const pending =
     last?.status === 'confirming' ? last.pending?.confirmation : null;
+  const expired = last?.status === 'expired' ? last : null;
   const announcement = busy
     ? '正在回答…'
     : last?.status === 'done'
@@ -68,7 +70,9 @@ export function SearchConversation({
           ? chatFailureMessage(last.failure ?? UNKNOWN_FAILURE)
           : pending
             ? scopeQuestion(pending)
-            : '';
+            : expired
+              ? expiredScopeNote(expired.scopeLang)
+              : '';
   return (
     <div
       className={styles.conversation}
@@ -79,7 +83,7 @@ export function SearchConversation({
         className={styles.srOnly}
         role="status"
         aria-label="回答状态"
-        lang={pending?.lang}
+        lang={pending?.lang ?? expired?.scopeLang}
       >
         {announcement}
       </p>
@@ -92,7 +96,7 @@ export function SearchConversation({
           <p data-kind="question" className={styles.question}>
             {turn.question}
           </p>
-          {turn.status === 'confirming' || turn.status === 'expired' ? (
+          {turn.status === 'confirming' ? (
             turn === last &&
             pending &&
             onChooseScope && (
@@ -102,6 +106,11 @@ export function SearchConversation({
                 onChoose={(id) => onChooseScope(turn, id)}
               />
             )
+          ) : turn.status === 'expired' ? (
+            // Say why this question has no answer. 中文：说明这一问为什么没有回答。
+            <div className={styles.response} lang={turn.scopeLang}>
+              <p className={styles.note}>{expiredScopeNote(turn.scopeLang)}</p>
+            </div>
           ) : turn.status === 'failed' ? (
             <SearchText kind="failure">
               {chatFailureMessage(turn.failure ?? UNKNOWN_FAILURE)}
