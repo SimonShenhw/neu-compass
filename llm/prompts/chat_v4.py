@@ -532,7 +532,8 @@ def build_prompt(query: str, hits: list[SearchHit], history: Sequence[Mapping[st
         target = {"prefix": program_prefix, "program_name": (program_name or "")[:300]}
         program = ("# Program for this answer (JSON DATA)\n"
                    "Answer for this program for this question only. If the message asks about a different "
-                   "program, first say in one short sentence that this answer covers this program.\n"
+                   "program, begin with one short sentence in the student's language saying these records are "
+                   "for this program, not the one asked about.\n"
                    + json.dumps(target, ensure_ascii=False) + "\n\n")
     return template.format(
         program=program,
