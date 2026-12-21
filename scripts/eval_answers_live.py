@@ -513,8 +513,10 @@ def build_case(question: dict, payloads: dict[str, dict], *, plans: dict[str, tu
     plan, program_name, prefix = plans[selection["plan_id"]] if selection is not None else (None, None, None)
     parts = {course_id: course_parts(payloads[course_id]) for course_id in question["course_ids"]}
     hits = [SearchHit(course=course, score=1.0) for course, _, _ in parts.values()]
+    # /chat marks the unverified seed only on the legacy path, never when it answers from a checked plan.
+    # 中文：/chat 只在没有已核对方案、退回旧种子表时标「未核验的种子建议」。
     evidence = {course.course_id: course_answer_evidence(
-        course, catalog, program_seed=question["route"] == "program",
+        course, catalog, program_seed=question["route"] == "program" and plan is None,
         requisites=(requisites if plan is None
                     else course_requisites(payloads[course.course_id], course, plan.catalog_year)))
         for course, catalog, requisites in parts.values()}

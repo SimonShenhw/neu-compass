@@ -469,6 +469,21 @@ def test_a_plan_prompt_names_the_answer_program_and_how_the_plan_was_chosen_like
         assert json.loads(plan_block(prompt))["selection_source"] == _PLAN_SOURCES[origin], qid
 
 
+def test_a_plan_answered_from_its_rules_carries_no_seed_warning_like_chat():
+    """/chat marks program_seed_unverified only on the legacy seed path, never when it answers from a checked plan.
+    中文：/chat 只在退回旧种子表时标「未核验的种子建议」，按已核对方案取课时不标。"""
+    from scripts.eval_answers_live import build_case  # noqa: PLC0415
+
+    plans = {PLAN["plan_id"]: (_plan(PLAN), PROGRAM_NAMES["cs-ms"], "CS")}
+    question = {**plan_question(selection(PLAN)), "route": "program"}
+    payloads = {"neu-cs-5800": course_payload("neu-cs-5800")}
+    [record] = course_block(build_case(question, payloads, plans=plans)[0])
+    assert "program_seed_unverified" not in record["answer_evidence"]["warnings"]
+    plain = {key: value for key, value in question.items() if key != "plan"}
+    [seeded] = course_block(build_case(plain, payloads)[0])
+    assert "program_seed_unverified" in seeded["answer_evidence"]["warnings"]
+
+
 def test_plan_origins_are_the_ones_the_prompt_knows():
     from llm.prompts.chat_v4 import _PLAN_SOURCES  # noqa: PLC0415
     from scripts.eval_answers_live import PLAN_ORIGINS  # noqa: PLC0415
