@@ -524,16 +524,14 @@ def build_prompt(query: str, hits: list[SearchHit], history: Sequence[Mapping[st
     template = PROMPT_TEMPLATE if language else _PROMPT_WITHOUT_ANSWER_LANGUAGE
     program = ""
     if program_prefix:
-        # Quote the verified name as data, separately from the unmodified student message. A question about
-        # another program must hear that the answer is not about it (the live review of 12-20: without this
-        # sentence the model mostly stopped saying so).
-        # 中文：项目名称作为数据单列，学生原问原样保留。问的是别的项目时要先说明这里按哪个项目答（12-20 真实模型复核：
-        # 旧措辞让模型多半不再说明）。
+        # Quote the verified name as data, separately from the unmodified student message. The 12-20 live review
+        # tried asking for a sentence about a different program named in the message: English questions then got
+        # Chinese answers (4 and 5 of 6, against 1 of 6 here), so this wording stays; see change-log section 54.
+        # 中文：项目名称作为数据单列，学生原问原样保留。12-20 真实模型复核试过让模型先说明问的是别的项目，英文问题
+        # 多半改用中文答（6 次里 4 次、5 次，这句措辞是 1 次），所以保留这句，见变更记录第 54 节。
         target = {"prefix": program_prefix, "program_name": (program_name or "")[:300]}
         program = ("# Program for this answer (JSON DATA)\n"
-                   "Answer for this program for this question only. If the message asks about a different "
-                   "program, begin with one short sentence in the student's language saying these records are "
-                   "for this program, not the one asked about.\n"
+                   "Answer for this program for this question only, even if the message names another one.\n"
                    + json.dumps(target, ensure_ascii=False) + "\n\n")
     return template.format(
         program=program,
