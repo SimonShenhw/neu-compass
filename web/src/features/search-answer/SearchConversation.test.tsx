@@ -605,6 +605,53 @@ it.each([
   expect(screen.queryByRole('group', { name })).toBeNull();
 });
 
+it.each([
+  [
+    'zh',
+    '这一问没有回答：页面上的项目或方案改了，或者已经接着问了，之前的选项已失效。要的话请重新问。',
+  ],
+  [
+    'en',
+    'Not answered: the program or plan on the page changed, or another question was asked, so these choices expired. Ask again if you still need it.',
+  ],
+] as const)(
+  'says under every expired %s question why it has no answer',
+  (lang, note) => {
+    // Asked again after its choices expired: the same question twice. 中文：失效后重问，同一句问题出现两次。
+    const expired = (id: number): Turn => ({
+      ...newTurn(id, 'Question 1', false),
+      status: 'expired',
+      scopeLang: lang,
+    });
+    render(
+      <SearchConversation
+        {...props()}
+        onChooseScope={vi.fn()}
+        turns={[expired(1), expired(2)]}
+      />,
+    );
+    for (const name of ['第 1 轮问答', '第 2 轮问答']) {
+      const region = screen.getByRole('region', { name });
+      const text = within(region).getByText(note);
+      expect(text).toBeVisible();
+      expect(text.closest('[lang]')).toHaveAttribute('lang', lang);
+      expect(within(region).queryByRole('button')).toBeNull();
+    }
+    const status = screen.getByRole('status', { name: '回答状态' });
+    expect(status).toHaveTextContent(note);
+    expect(status).toHaveAttribute('lang', lang);
+  },
+);
+
+it('explains an expired question in Chinese when its language is unknown', () => {
+  const turn: Turn = { ...newTurn(1, 'Question 1', false), status: 'expired' };
+  render(<SearchConversation {...props()} turns={[turn]} />);
+  const region = screen.getByRole('region', { name: '第 1 轮问答' });
+  expect(
+    within(region).getByText(/^这一问没有回答：页面上的项目或方案改了/),
+  ).toBeVisible();
+});
+
 it('offers plain text buttons by keyboard and has no DOM axe violations', async () => {
   const { programEn } = confirmations;
   const label = '<b>AI</b>';

@@ -17,6 +17,9 @@ export interface Turn {
     | 'expired';
   // Only while this question can be retried. 中文：仅在当前轮可确认时保留原请求。
   pending?: { request: ChatRequest; confirmation: ScopeConfirmation };
+  // The language of this turn's scope question, kept after its choices expire.
+  // 中文：本轮确认问题的语言，按钮失效以后仍保留，用来显示失效提示。
+  scopeLang?: ScopeConfirmation['lang'];
   meta: ParsedMeta | null;
   text: string;
   error: { errorType: string; message: string } | null;

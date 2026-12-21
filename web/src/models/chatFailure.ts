@@ -162,6 +162,17 @@ export function scopeQuestion(confirmation: ScopeConfirmation) {
   return prompts[type === 'other' ? 'program' : type][confirmation.lang];
 }
 
+const expiredNotes = {
+  zh: '这一问没有回答：页面上的项目或方案改了，或者已经接着问了，之前的选项已失效。要的话请重新问。',
+  en: 'Not answered: the program or plan on the page changed, or another question was asked, so these choices expired. Ask again if you still need it.',
+};
+
+// Shown under a question whose choices expired, in that question's language.
+// 中文：选项失效的那一问下面显示这句，语言跟那次确认问题一致。
+export function expiredScopeNote(lang: ScopeConfirmation['lang'] = 'zh') {
+  return expiredNotes[lang];
+}
+
 export const UNKNOWN_FAILURE: ChatFailure = {
   status: 0,
   errorType: null,

@@ -521,6 +521,8 @@ it('skips pending and expired questions in history and keeps earlier courses', a
   act(() => old.chooseScope(previous, 'department:CS'));
   expect(hook.result.current.turns[1]?.status).toBe('expired');
   expect(hook.result.current.turns[1]).not.toHaveProperty('pending');
+  // The note under it speaks the language of its question. 中文：失效提示沿用那次确认问题的语言。
+  expect(hook.result.current.turns[1]?.scopeLang).toBe('en');
   await asked(hook, 'What about prerequisites?');
   expect(chats()).toHaveLength(4);
   for (const request of chats().slice(2)) {
@@ -606,6 +608,9 @@ it.each(['program', 'owner'])(
     expect(hook.result.current.turns).toBe(current);
     expect(current.at(-1)?.text).toBe(answers.en[1]!.text);
     expect(current).toHaveLength(change === 'owner' ? 1 : 2);
+    // The cancelled replay keeps the language of the question it answered. 中文：被取消的重问保留原问题的语言。
+    if (change === 'program')
+      expect(current[0]).toMatchObject({ status: 'expired', scopeLang: 'zh' });
     expect(chats()).toHaveLength(3);
   },
 );
@@ -620,6 +625,7 @@ it('expires a late first confirmation after a change of plan', async () => {
   await waitFor(() => expect(hook.result.current.busy).toBe(false));
   expect(hook.result.current.turns[0]?.status).toBe('expired');
   expect(hook.result.current.turns[0]?.pending).toBeUndefined();
+  expect(hook.result.current.turns[0]?.scopeLang).toBe('zh');
 });
 
 it('keeps streaming an ordinary answer when the plan changes', async () => {
