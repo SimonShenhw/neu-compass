@@ -1,6 +1,6 @@
 """Rescue rules, log fields and latency the shared retrieval decision owns for both routes.
 
-Reuses the frozen parity fixture (synthetic dependencies only); the parity file itself stays unchanged.
+Reuses the synthetic parity fixture. 中文：两端复用合成检索环境。
 """
 
 from __future__ import annotations
@@ -94,11 +94,12 @@ def test_rejection_log_fields_and_latency(decision_client, fake_clock, route):
         return plain(query, candidates)
 
     state.reranker.score = slow
-    body, rows, logs = _post(state, route, {"query": "CS opaque topic", "k": 1})
+    body, rows, logs = _post(state, route, {"query": "CS courses, opaque topic", "k": 1})
+    assert body["scope"] == {"action": "filter", "include": ["CS"]}
     assert body["matched_via"] == "rejected"
     if route == "/search":
         [entry] = [entry for entry in logs if entry["event"] == "search.rejected"]
-        assert entry == {"event": "search.rejected", "log_level": "info", **query_fields("CS opaque topic"),
+        assert entry == {"event": "search.rejected", "log_level": "info", **query_fields("CS courses, opaque topic"),
                          "max_sigmoid": 0.0, "n_candidates": 1, "duration_ms": 1000.0}
         assert body["latency_ms"] == 1000.0 and rows[0]["latency_ms"] == 1000.0
     else:

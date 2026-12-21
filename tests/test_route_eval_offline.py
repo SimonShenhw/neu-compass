@@ -69,6 +69,24 @@ def test_stream_errors_and_http_decisions_do_not_disappear(report):
     assert report["generation"]["stream_error"] >= 2 and report["generation"]["not_applicable"] >= 2
 
 
+def test_confirmations_and_unrestricted_retrieval_are_scored(report):
+    from eval.route_eval import load_cases, score_retrieval
+
+    expected = {c["case_id"]: c["turns"][0]["expected"] for c in load_cases()["cases"]}
+    for name in ("program_ambiguous", "program_conflict", "followup_after_409"):
+        turn = case(report, name)["turns"][0]
+        assert turn["generation"]["verdict"] == "not_applicable"
+        assert not turn["retrieval_traces"] and not turn["department_filters"]
+        for field, bad in (("reason", "wrong"), ("candidates", [])):
+            altered = {**turn, field: bad}
+            assert f"{field}_mismatch" in score_retrieval(expected[name], altered)["reasons"]
+    for name in ("program_versioned", "filter_anchor", "rescue_code_guard"):
+        turn = case(report, name)["turns"][0]
+        assert turn["department_filters"] == [False]
+        altered = {**turn, "department_filters": [True]}
+        assert "department_filter_mismatch" in score_retrieval(expected[name], altered)["reasons"]
+
+
 def test_retrieval_and_generation_are_independent(report):
     from eval.route_eval import load_cases, run_eval
 

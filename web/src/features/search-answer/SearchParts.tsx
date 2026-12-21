@@ -88,6 +88,7 @@ const matched = new Map([
   ['alias', '按课程代码找到'],
   ['hybrid', '按内容检索'],
   ['program', '按培养方案'],
+  ['department', '按开课院系列出，供参考'],
   ['context', '接着上一个问题'],
   ['rejected', '没找到匹配的课'],
   ['empty', '没有结果'],
@@ -169,7 +170,8 @@ export function PlanPosition({ meta }: { meta: ValidMeta }) {
     <SearchDisclosure label="所选方案与课程位置">
       <SearchText>{`本回答按方案：${plan.program_id} · ${plan.campus} · Catalog ${plan.catalog_year} · ${path} · ${plan.concentration ?? '共同部分／未限定 concentration'}`}</SearchText>
       <SearchText>
-        这是明确选择的方案文档，不代表你的适用年度、注册或毕业资格；未列出课程不代表禁止，开放池仍需核实。
+        这是本次回答使用的方案（<span lang="en">Plan used for this answer</span>
+        ）。它不代表你的适用年度、注册或毕业资格。未列出课程不代表禁止，开放池仍需核实。
       </SearchText>
       {plan.coverage === 'partial' && (
         <SearchText>

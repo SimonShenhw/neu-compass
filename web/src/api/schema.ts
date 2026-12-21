@@ -123,12 +123,12 @@ export interface paths {
     put?: never;
     /**
      * Streamed grounded course advisor (NDJSON)
-     * @description Streams a Gemini-generated answer grounded in the retrieved courses.
+     * @description Streams a grounded answer or a fixed notice when no program plan is available.
      *
      *     **Wire format**: `application/x-ndjson` — one JSON object per newline. Object types in order:
      *
-     *     1. `{"type": "meta", "matched_via": "alias|hybrid|empty", "retrieval_ms": float, "results": [{course_id, primary_code, primary_name, score, answer_evidence}, ...], prompt_version, notices?}` — emitted first so the client can render evidence bubbles before tokens land. `notices` appears only when non-empty, e.g. `program_schedule_unverified`: a first-semester/foundational question for a family whose version-scoped rules carry no verified schedule was answered from hybrid retrieval instead of a guessed sequence.
-     *     2. `{"type": "token", "text": "..."}` — zero or more, Gemini stream chunks.
+     *     1. `{"type": "meta", "matched_via": "context|alias|program|department|hybrid|empty|rejected", "retrieval_ms": float, "results": [{course_id, primary_code, primary_name, score, answer_evidence}, ...], prompt_version, scope?, plan_context?, notices?}` — emitted first so the client can render evidence bubbles before tokens land. `notices` appears only when non-empty, e.g. `program_schedule_unverified`: a first-semester/foundational question for a family whose version-scoped rules carry no verified schedule was answered from hybrid retrieval instead of a guessed sequence.
+     *     2. `{"type": "token", "text": "..."}` — zero or more, model chunks or fixed no-plan text.
      *     3. `{"type": "error", "error_type": "upstream_error|no_answer|internal_error|daily_limit", "detail": "..."}` — only on stream failure, or `daily_limit` instead of tokens when today's model calls are used up (`MODEL_DAILY_CALL_LIMIT`). `detail` is fixed text, never the exception; the server log line carries the same `x-request-id`.
      *     4. `{"type": "done", "feedback": {answer_id, answer_sha256, feedback_token}}` — always last; feedback is optional and issued only after a complete, non-empty answer and successful private storage. Never in meta. Receipt authorizes only this answer's latest vote via `POST /feedback`.
      *
@@ -457,7 +457,7 @@ export interface paths {
     put?: never;
     /**
      * Course search (alias → hybrid → rerank+blend+reject)
-     * @description Production search path. Three-stage pipeline:
+     * @description Resolve the question scope first. Confirm ambiguous choices with a 409. Direct plan or department listings use indexed records. Other searches follow these steps.
      *
      *     1. **Alias resolution** — `query_normalizer` strips/lowercases the query and looks it up in `v_course_lookup` (which excludes `review_status='pending'` aliases). On hit, returns immediately with `matched_via='alias'`, score=1.0. Covers `'CS 5800'` / `'cs5800'` / `'Algo'` / `'应用 AI'`.
      *     2. **Hybrid retrieval** — BM25 (110 stopwords filtered) + bge-m3 vector via Reciprocal Rank Fusion (RRF, k=60). Hard filters apply at SQLite layer; only `status='indexed'` rows surface (ADR-0013).
@@ -647,6 +647,8 @@ export interface components {
       program_id?: string | null;
       /** Query */
       query: string;
+      /** Scope Choices */
+      scope_choices?: components['schemas']['ScopeChoice'][];
       /** Term */
       term?: string | null;
     };
@@ -859,6 +861,41 @@ export interface components {
       updated_at?: string;
       /** Workload Hours Per Week */
       workload_hours_per_week?: number | null;
+    };
+    /** CoursePlacement */
+    CoursePlacement: {
+      /** Activate When */
+      activate_when?: string[];
+      /** Areas */
+      areas?: string[];
+      /** Course Ranges */
+      course_ranges?: components['schemas']['CourseRange'][];
+      /** Min Areas */
+      min_areas?: number | null;
+      /** Min Courses */
+      min_courses?: number | null;
+      /** Min Credits */
+      min_credits?: number | null;
+      /** Path */
+      path: string[];
+      /**
+       * Relation
+       * @enum {string}
+       */
+      relation:
+        | 'required'
+        | 'any_of_option'
+        | 'select_candidate'
+        | 'optional_branch'
+        | 'excluded'
+        | 'open_pool';
+      /** Subject Codes */
+      subject_codes?: string[];
+      /**
+       * Under Any Of
+       * @default false
+       */
+      under_any_of: boolean;
     };
     /**
      * CoursePrereqOut
@@ -1242,6 +1279,21 @@ export interface components {
       unplaced: string[];
     };
     /**
+     * ErrorResponse
+     * @description Canonical error body. `detail` retained for backward-compat with
+     *     existing tests + clients; `error_type` added for programmatic dispatch.
+     *     规范化的错误响应体。`detail` 保留是为了向后兼容现有测试与客户端；
+     *     新增 `error_type` 供程序化分发使用。
+     */
+    ErrorResponse: {
+      /** Detail */
+      detail: string;
+      /** Error Type */
+      error_type: string;
+      /** Status Code */
+      status_code: number;
+    };
+    /**
      * EvidenceSnippet
      * @description One quote backing a soft field value (PLAN §2.3).
      *
@@ -1498,6 +1550,31 @@ export interface components {
       policy_ids: string[];
       /** Program Id */
       program_id: string;
+    };
+    /** PlanRefusal */
+    PlanRefusal: {
+      /** Detail */
+      detail: string;
+      /**
+       * Error Type
+       * @constant
+       */
+      error_type: 'conflict';
+      /**
+       * Reason
+       * @enum {string}
+       */
+      reason:
+        | 'plan_missing'
+        | 'plan_stale'
+        | 'plan_draft'
+        | 'plan_unusable'
+        | 'plan_unavailable';
+      /**
+       * Status Code
+       * @constant
+       */
+      status_code: 409;
     };
     /** PlanSelection */
     PlanSelection: {
@@ -1981,6 +2058,98 @@ export interface components {
       /** Primary Name */
       primary_name: string;
     };
+    /** ScopeCandidate */
+    ScopeCandidate: {
+      /** Id */
+      id: string;
+      /** Label */
+      label: string;
+      plan?: components['schemas']['PlanSelection'] | null;
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: 'program' | 'department' | 'plan' | 'other';
+    };
+    /**
+     * ScopeChoice
+     * @description One click, replayed in order. 中文：原问下按次序重放的一次选择。
+     */
+    ScopeChoice: {
+      /** Id */
+      id: string;
+      plan?: components['schemas']['PlanSelection'] | null;
+    };
+    /** ScopeConfirmation */
+    ScopeConfirmation: {
+      /** Candidates */
+      candidates: components['schemas']['ScopeCandidate'][];
+      /** Detail */
+      detail: string;
+      /**
+       * Error Type
+       * @constant
+       */
+      error_type: 'conflict';
+      /**
+       * Lang
+       * @enum {string}
+       */
+      lang: 'zh' | 'en';
+      /**
+       * Reason
+       * @enum {string}
+       */
+      reason: 'program_conflict' | 'program_ambiguous';
+      /**
+       * Result
+       * @constant
+       */
+      result: 'needs_confirmation';
+      /**
+       * Status Code
+       * @constant
+       */
+      status_code: 409;
+    };
+    /**
+     * ScopeConflict
+     * @description Shared 409 schema, without a wrapper on the wire. 中文：共用 409 模型，不增加外层字段。
+     */
+    ScopeConflict:
+      | components['schemas']['ScopeConfirmation']
+      | components['schemas']['PlanRefusal'];
+    /**
+     * ScopeInfo
+     * @description Effective scope for this question only. 中文：仅供本次回答使用，不写回页面。
+     */
+    ScopeInfo: {
+      /**
+       * Action
+       * @enum {string}
+       */
+      action: 'filter' | 'plan' | 'no_plan';
+      /** Course Focus */
+      course_focus?: string[];
+      /** Exclude */
+      exclude?: string[];
+      /** Include */
+      include?: string[];
+      /**
+       * Legacy Seed
+       * @default false
+       */
+      legacy_seed: boolean;
+      /** Missing Plan For */
+      missing_plan_for?: string | null;
+      /**
+       * Omitted
+       * @default 0
+       */
+      omitted: number;
+      /** Program Id */
+      program_id?: string | null;
+    };
     /** SearchHitOut */
     SearchHitOut: {
       /** Course Id */
@@ -1989,13 +2158,65 @@ export interface components {
        * Matched Via
        * @enum {string}
        */
-      matched_via: 'alias' | 'hybrid';
+      matched_via: 'alias' | 'hybrid' | 'program' | 'department';
       /** Primary Code */
       primary_code: string;
       /** Primary Name */
       primary_name: string;
       /** Score */
       score: number;
+    };
+    /** SearchPlanContext */
+    SearchPlanContext: {
+      /** Campus */
+      campus: string;
+      /**
+       * Captured On
+       * Format: date
+       */
+      captured_on: string;
+      /** Catalog Year */
+      catalog_year: string;
+      /**
+       * Checked On
+       * Format: date
+       */
+      checked_on: string;
+      /** Concentration */
+      concentration?: string | null;
+      /**
+       * Coverage
+       * @enum {string}
+       */
+      coverage: 'partial' | 'complete';
+      /**
+       * Pathway
+       * @enum {string}
+       */
+      pathway: 'standard' | 'align' | 'bridge';
+      /** Placements */
+      placements: {
+        [key: string]: components['schemas']['CoursePlacement'][];
+      };
+      /** Placements Omitted */
+      placements_omitted: {
+        [key: string]: number;
+      };
+      /** Plan Content Sha256 */
+      plan_content_sha256: string;
+      /** Plan Id */
+      plan_id: string;
+      /** Program Id */
+      program_id: string;
+      /**
+       * Review Status
+       * @constant
+       */
+      review_status: 'source_checked';
+      /** Source Catalog Year */
+      source_catalog_year: string;
+      /** Source Url */
+      source_url: string;
     };
     /**
      * SearchRequest
@@ -2012,10 +2233,15 @@ export interface components {
        * @default 10
        */
       k: number;
+      plan?: components['schemas']['PlanSelection'] | null;
       /** Professor */
       professor?: string | null;
+      /** Program Id */
+      program_id?: string | null;
       /** Query */
       query: string;
+      /** Scope Choices */
+      scope_choices?: components['schemas']['ScopeChoice'][];
       /** Term */
       term?: string | null;
     };
@@ -2029,13 +2255,18 @@ export interface components {
        * Matched Via
        * @enum {string}
        */
-      matched_via: 'alias' | 'hybrid' | 'empty' | 'rejected';
+      matched_via:
+        'alias' | 'hybrid' | 'program' | 'department' | 'empty' | 'rejected';
+      /** Notices */
+      notices?: string[];
+      plan_context?: components['schemas']['SearchPlanContext'] | null;
       /** Query */
       query: string;
       /** Rejection Reason */
       rejection_reason?: string | null;
       /** Results */
       results: components['schemas']['SearchHitOut'][];
+      scope?: components['schemas']['ScopeInfo'] | null;
     };
     /** SourceCapture */
     SourceCapture: {
@@ -2300,19 +2531,32 @@ export interface operations {
           'application/x-ndjson': unknown;
         };
       };
-      /** @description The selected plan cannot be confirmed, or the program selection is ambiguous or conflicts with the query's program prefix; `reason` says which (`plan_missing`, `plan_stale`, `plan_draft`, `plan_unusable`, `plan_unavailable`, `program_ambiguous`, `program_conflict`). */
+      /** @description Selected program_id not found. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Confirm this question's scope or resolve an invalid page plan (reason). */
       409: {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          'application/json': components['schemas']['ScopeConflict'];
+        };
       };
-      /** @description Invalid query / k / delivery_mode. */
+      /** @description Invalid request or unoffered scope choice. */
       422: {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
       };
     };
   };
@@ -2813,7 +3057,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Search resolved. `matched_via` ∈ {alias, hybrid, empty, rejected}. `results=[]` when matched_via is empty or rejected; `rejection_reason` is non-null only when rejected. */
+      /** @description Search resolved. `matched_via` ∈ {alias, hybrid, program, department, empty, rejected}. `results=[]` when matched_via is empty or rejected; `rejection_reason` is non-null only when rejected. */
       200: {
         headers: {
           [name: string]: unknown;
@@ -2822,12 +3066,32 @@ export interface operations {
           'application/json': components['schemas']['SearchResponse'];
         };
       };
-      /** @description Invalid request (empty query, k out of range, unknown delivery_mode, extra unknown fields). */
+      /** @description Selected program_id not found. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Confirm this question's scope or resolve an invalid page plan (reason). */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ScopeConflict'];
+        };
+      };
+      /** @description Invalid request or unoffered scope choice. */
       422: {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
       };
     };
   };

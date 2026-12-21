@@ -1,4 +1,5 @@
-import type { ChatEvent, ChatFailure } from '../api/chat';
+import type { ChatEvent, ChatFailure, ScopeConfirmation } from '../api/chat';
+import type { ChatRequest } from '../api/chatStream';
 import { parseChatMeta } from './chatMeta';
 import type { ParsedMeta } from './chatMeta';
 
@@ -6,7 +7,16 @@ export interface Turn {
   id: number;
   question: string;
   allowSave: boolean;
-  status: 'waiting' | 'answering' | 'done' | 'stopped' | 'failed';
+  status:
+    | 'waiting'
+    | 'answering'
+    | 'done'
+    | 'stopped'
+    | 'failed'
+    | 'confirming'
+    | 'expired';
+  // Only while this question can be retried. 中文：仅在当前轮可确认时保留原请求。
+  pending?: { request: ChatRequest; confirmation: ScopeConfirmation };
   meta: ParsedMeta | null;
   text: string;
   error: { errorType: string; message: string } | null;

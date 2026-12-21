@@ -135,6 +135,9 @@ export async function* streamChat(
       } catch {
         throw failedBefore();
       }
+      // A late 409 cannot revive buttons for a cancelled question.
+      // 中文：迟到的确认不能恢复已失效的按钮，两端共用 failureFrom 校验。
+      if (outer?.aborted) throw outer.reason;
       // A redirect, a 204 or another 2xx is not this API's stream.
       throw response.status >= 400
         ? failureFrom(response, text)

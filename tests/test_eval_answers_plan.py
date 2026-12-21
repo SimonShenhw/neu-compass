@@ -20,12 +20,14 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import httpx
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "fixtures" / "eval_answers_plan.json"
 REAL_CLIENT = httpx.Client
 CATALOG = "https://catalog.northeastern.edu/course-descriptions/cs/"
 PLAN_HEADER = "# Selected program plan (JSON DATA)\n"
+PROGRAM_HEADER = "# Program for this answer (JSON DATA)\n"
 COURSES_HEADER = "# Retrieved course evidence (JSON DATA)\n"
 QUESTION_KEYS = {"qid", "lang", "query", "course_ids", "route", "notices"}
 SELECTION_KEYS = {"program_id", "plan_id", "campus", "catalog_year", "pathway", "concentration", "plan_content_sha256"}
@@ -224,7 +226,8 @@ def test_fetch_plans_uses_the_declared_curriculum_get_route():
               if isinstance(d, ast.Call) and ast.unparse(d.func) == "router.get"]
 
     client = Mock()
-    client.get.return_value = httpx.Response(200, json={"plans": [PLAN], "full_name": PROGRAM_NAMES[PLAN["program_id"]]})
+    client.get.return_value = httpx.Response(200, json={"plans": [PLAN], "full_name": PROGRAM_NAMES[PLAN["program_id"]],
+                                                        "prefix": "CS"})
     fetch_plans(client, [plan_question(selection(PLAN))])
     client.get.assert_called_once_with(prefix + path.format(program_id=PLAN["program_id"]))
 
@@ -315,7 +318,7 @@ def test_a_saved_context_loads_with_plan_codes_absent_null_or_a_list():
     from scripts.eval_answers_live import _context_ok, context_from_json, context_to_json, prepare  # noqa: PLC0415
 
     prompt, context = prepare([plan_question(selection(PLAN))], {"neu-cs-5800": course_payload("neu-cs-5800")},
-                              plans={PLAN["plan_id"]: (_plan(PLAN), PROGRAM_NAMES["cs-ms"])})[0][1:]
+                              plans={PLAN["plan_id"]: (_plan(PLAN), PROGRAM_NAMES["cs-ms"], "CS")})[0][1:]
     saved = context_to_json(context)
     assert saved["plan_codes"] == sorted(rule_codes(PLAN["requirements"]))
     assert context_from_json(saved).plan_codes == tuple(sorted(rule_codes(PLAN["requirements"])))
@@ -364,7 +367,7 @@ def test_route_eval_gives_the_checker_the_plan_codes_the_prompt_carries(tmp_path
     question = plan_question(selection(PLAN))
     payload = course_payload("neu-cs-5800")
     prompt, context = prepare([question], {"neu-cs-5800": payload},
-                              plans={PLAN["plan_id"]: (_plan(PLAN), PROGRAM_NAMES["cs-ms"])})[0][1:]
+                              plans={PLAN["plan_id"]: (_plan(PLAN), PROGRAM_NAMES["cs-ms"], "CS")})[0][1:]
     meta = {"query": question["query"], "mode": question["route"], "notices": [],
             "results": [{"course_id": "neu-cs-5800", "answer_evidence": payload["answer_evidence"]}]}
     from_chat = context_to_json(context_from_chat(meta, prompt, question["lang"]))
@@ -434,7 +437,7 @@ def test_requisites_without_a_readable_table_are_labelled_the_way_chat_labels_th
     from schemas.program_plan import ProgramPlan  # noqa: PLC0415
     from scripts.eval_answers_live import build_case  # noqa: PLC0415
 
-    plans = {PLAN["plan_id"]: (ProgramPlan.model_validate(PLAN), "Computer Science, MSCS")}
+    plans = {PLAN["plan_id"]: (ProgramPlan.model_validate(PLAN), "Computer Science, MSCS", "CS")}
     missing, unreadable = course_payload("neu-cs-5800"), course_payload("neu-cs-5800")
     missing["course_requisites"]["schema_available"] = False
     unreadable["course_requisites"]["warnings"] = ["structured_requisite_schema_unusable"]
@@ -442,3 +445,74 @@ def test_requisites_without_a_readable_table_are_labelled_the_way_chat_labels_th
         prompt, _ = build_case(plan_question(selection(PLAN)), {"neu-cs-5800": payload}, plans=plans)
         [record] = course_block(prompt)
         assert ("structured_requisites_unusable" in record["answer_evidence"]["warnings"]) is flagged
+
+
+def test_a_plan_prompt_names_the_answer_program_and_how_the_plan_was_chosen_like_chat(tmp_path, monkeypatch):
+    """Prompt 4.9: /chat gives every plan answer the program block and says how the plan was chosen.
+    中文：4.9 起 /chat 每个按方案作答的提示词都单列本问项目，并写明方案是学生点选、唯一一份还是版本等价。"""
+    from llm.prompts.chat_v4 import _PLAN_SOURCES  # noqa: PLC0415
+    from scripts.eval_answers_live import main  # noqa: PLC0415
+
+    chosen = selection(PLAN)
+    questions = write_questions(tmp_path / "questions.json", [
+        plan_question(chosen, qid="P1"), {**plan_question(chosen, qid="P2"), "plan_origin": "unique"},
+        {**plan_question(chosen, qid="P3"), "plan_origin": "equivalent"}])
+    use_api(monkeypatch, FakeApi([PLAN]))
+    out = tmp_path / "out"
+    assert main(["--api-base", "http://api.test", "--out", str(out), "--questions", str(questions),
+                 "--plan-questions", "--dry-run"]) == 0
+    for qid, origin in (("P1", "student"), ("P2", "unique"), ("P3", "equivalent")):
+        prompt = (out / "prompts" / f"{qid}.txt").read_text(encoding="utf-8")
+        assert PROGRAM_HEADER in prompt, qid
+        program = json.loads(prompt.split(PROGRAM_HEADER, 1)[1].split("\n", 2)[1])
+        assert program == {"prefix": "CS", "program_name": PROGRAM_NAMES["cs-ms"]}, qid
+        assert json.loads(plan_block(prompt))["selection_source"] == _PLAN_SOURCES[origin], qid
+
+
+def test_a_plan_answered_from_its_rules_carries_no_seed_warning_like_chat():
+    """/chat marks program_seed_unverified only on the legacy seed path, never when it answers from a checked plan.
+    中文：/chat 只在退回旧种子表时标「未核验的种子建议」，按已核对方案取课时不标。"""
+    from scripts.eval_answers_live import build_case  # noqa: PLC0415
+
+    plans = {PLAN["plan_id"]: (_plan(PLAN), PROGRAM_NAMES["cs-ms"], "CS")}
+    question = {**plan_question(selection(PLAN)), "route": "program"}
+    payloads = {"neu-cs-5800": course_payload("neu-cs-5800")}
+    [record] = course_block(build_case(question, payloads, plans=plans)[0])
+    assert "program_seed_unverified" not in record["answer_evidence"]["warnings"]
+    plain = {key: value for key, value in question.items() if key != "plan"}
+    [seeded] = course_block(build_case(plain, payloads)[0])
+    assert "program_seed_unverified" in seeded["answer_evidence"]["warnings"]
+
+
+def test_plan_origins_are_the_ones_the_prompt_knows():
+    from llm.prompts.chat_v4 import _PLAN_SOURCES  # noqa: PLC0415
+    from scripts.eval_answers_live import PLAN_ORIGINS  # noqa: PLC0415
+
+    assert tuple(_PLAN_SOURCES) == PLAN_ORIGINS
+
+
+def test_plan_origin_is_checked_before_any_request(tmp_path, monkeypatch):
+    from scripts.eval_answers_live import main  # noqa: PLC0415
+
+    api = FakeApi([PLAN])
+    use_api(monkeypatch, api)
+    calls = use_model(monkeypatch, [])
+    chosen = selection(PLAN)
+    unknown = write_questions(tmp_path / "unknown.json", [{**plan_question(chosen), "plan_origin": "page"}])
+    plain = {key: value for key, value in plan_question(chosen).items() if key != "plan"}
+    stray = write_questions(tmp_path / "stray.json", [{**plain, "plan_origin": "unique"}])
+    assert main(["--api-base", "http://api.test", "--out", str(tmp_path / "a"), "--questions", str(unknown),
+                 "--plan-questions", "--runs", "1"]) == 2
+    assert main(["--api-base", "http://api.test", "--out", str(tmp_path / "b"), "--questions", str(stray),
+                 "--runs", "1"]) == 2
+    assert api.requests == [] and calls == []
+
+
+def test_a_program_without_a_prefix_is_a_setup_error():
+    from scripts.eval_answers_live import resolve_plan  # noqa: PLC0415
+
+    program = {"plans": [served(PLAN)], "full_name": PROGRAM_NAMES["cs-ms"]}
+    for prefix in (None, "", " "):
+        with pytest.raises(ValueError, match="no prefix"):
+            resolve_plan({**program, "prefix": prefix}, selection(PLAN), "P1")
+    assert resolve_plan({**program, "prefix": "CS"}, selection(PLAN), "P1")[1:] == (PROGRAM_NAMES["cs-ms"], "CS")

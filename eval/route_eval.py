@@ -74,7 +74,8 @@ def _validate_cases(cases):
             expected = turn["expected"]
             required = {"http_status", "matched_via", "notices", "error_type", "rescue_calls"}
             allowed = required | {"exact_ids", "must_include", "must_exclude", "detail_contains", "vector_top_any",
-                                  "bm25_empty", "bm25_top_any", "top_group", "result_count"}
+                                  "bm25_empty", "bm25_top_any", "top_group", "result_count",
+                                  "department_filtered", "reason", "candidates"}
             if not required <= expected.keys() <= allowed or not {"exact_ids", "must_include"} & expected.keys():
                 raise ValueError("expected needs explicit route, results, notices and stream contract keys")
             for flag, key in (("vector_required", "vector_top_any"), ("lexical_required", "bm25_top_any")):
@@ -89,7 +90,17 @@ def _validate_cases(cases):
                 raise ValueError("result_count must be an integer from 0 to k")
             if type(expected["http_status"]) is not int or expected["http_status"] not in {200, 404, 409}:
                 raise ValueError("invalid expected HTTP status")
-            if expected["matched_via"] not in (None, "alias", "context", "program", "hybrid", "empty", "rejected"):
+            if expected["http_status"] == 409:
+                if (expected.get("reason") not in ("program_conflict", "program_ambiguous")
+                        or not isinstance(expected.get("candidates"), list)
+                        or not all(isinstance(key, str) and key for key in expected["candidates"])
+                        or not 2 <= len(set(expected["candidates"])) == len(expected["candidates"]) <= 3):
+                    raise ValueError("409 needs a reason and distinct candidate IDs")
+            elif {"reason", "candidates"} & expected.keys():
+                raise ValueError("confirmation fields require 409")
+            if "department_filtered" in expected and type(expected["department_filtered"]) is not bool:
+                raise ValueError("department_filtered must be boolean")
+            if expected["matched_via"] not in (None, "alias", "context", "program", "department", "hybrid", "empty", "rejected"):
                 raise ValueError("invalid expected matched_via")
             if type(expected["rescue_calls"]) is not int or expected["rescue_calls"] not in {0, 1}:
                 raise ValueError("invalid rescue_calls")
@@ -168,6 +179,13 @@ def score_retrieval(expected, actual):
         reasons.append("notices_mismatch")
     if any(text not in actual.get("detail", "") for text in expected.get("detail_contains", [])):
         reasons.append("decision_detail_mismatch")
+    for name in ("reason", "candidates"):
+        if name in expected and expected[name] != actual.get(name):
+            reasons.append(f"{name}_mismatch")
+    if "department_filtered" in expected:
+        flags = actual.get("department_filters", [])
+        if not flags or any(flag != expected["department_filtered"] for flag in flags):
+            reasons.append("department_filter_mismatch")
     if actual.get("history_in_prompt") is False:
         reasons.append("history_not_in_prompt")
     traces = actual.get("retrieval_traces", [])
@@ -208,6 +226,7 @@ def execute_turn(world, client, turn, messages, tag):
     world.last_request = request
     world.set_stream(turn["stream"])
     prompts_before = len(world.prompts)
+    filters_before = len(world.department_filters)
     rescues_before, traces_before = world.rescue_calls, len(world.retrieval_traces)
     messages.append({"role": "user", "content": request["query"]})
     response = client.post("/chat", json=request, headers={"X-Eval-Run": tag})
@@ -222,6 +241,13 @@ def execute_turn(world, client, turn, messages, tag):
         if detail is None:
             raise ValueError("non-200 response was not an API failure")
         result.update(error_type=f"http_{response.status_code}", detail=detail)
+        if response.status_code == 409:
+            body = response.json()
+            # Legacy conflicts still contribute their displayed detail to history.
+            # 中文：旧 409 没有候选，仍按页面的提示写进历史；缺少预期按钮由契约比较判错。
+            if body.get("result") == "needs_confirmation":
+                require(len(world.retrieval_traces) == traces_before, "confirmation performed retrieval")
+                result.update(reason=body.get("reason"), candidates=[item["id"] for item in body["candidates"]])
         verdict = "not_applicable" if response.status_code == turn["expected"]["http_status"] else "unexpected_http"
         result["generation"] = {"verdict": verdict, "checks": None}
         prefix = "🧭 " if response.status_code == 409 else "⚠️ Chat failed: "
@@ -263,6 +289,7 @@ def execute_turn(world, client, turn, messages, tag):
                       generation={"verdict": verdict, "checks": checks})
         content = answer + ((("\n\n" if answer else "") + "⚠️ " + errors[0]["detail"]) if errors else "")
         messages.append({"role": "assistant", "content": content, "evidence": meta["results"]})
+    result["department_filters"] = world.department_filters[filters_before:]
     result.update(rescue_calls=world.rescue_calls - rescues_before, retrieval_traces=world.retrieval_traces[traces_before:])
     result["route_contract"] = score_retrieval(turn["expected"], result)
     result["stream_contract"] = score_stream(turn["expected"], result)
@@ -390,7 +417,9 @@ def run_eval(cases=None, *, vector_mode="normal"):
     for name in ("eval/route_eval.py", "eval/route_ui.py", "eval/route_world.py", "eval/route_guard.py",
                  "scripts/eval_route_offline.py",
                  "rag/query_normalizer.py", "rag/followup.py", "rag/filters.py", "rag/rejection.py",
-                 "llm/query_filter_extractor.py", "llm/prompts/chat_v3.py", "api/models.py", "db/repository.py",
+                 "api/program_scope.py", "api/exceptions.py", "schemas/program_names.py", "schemas/program_scope.py",
+                 "schemas/plan_selection.py", "schemas/course_program_context.py", "schemas/program_plan.py",
+                 "llm/prompts/chat_v3.py", "api/models.py", "db/repository.py",
                  "db/program_repository.py", "db/program_plan_repository.py", "db/alias_repository.py",
                  "db/catalog_source_repository.py", "db/course_requisite_repository.py", "db/query_log_repository.py"):
         identity["code_files_sha256"][name] = hashlib.sha256((ROOT / name).read_bytes()).hexdigest()

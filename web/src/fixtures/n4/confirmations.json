@@ -1,0 +1,271 @@
+{
+  "programZh": {
+    "status_code": 409,
+    "error_type": "conflict",
+    "reason": "program_conflict",
+    "detail": "Synthetic detail",
+    "result": "needs_confirmation",
+    "lang": "zh",
+    "candidates": [
+      {
+        "id": "program:CS",
+        "type": "program",
+        "label": "计算机科学（CS）"
+      },
+      {
+        "id": "program:DS",
+        "type": "program",
+        "label": "数据科学（DS）"
+      }
+    ]
+  },
+  "programEn": {
+    "status_code": 409,
+    "error_type": "conflict",
+    "reason": "program_ambiguous",
+    "detail": "Synthetic detail",
+    "result": "needs_confirmation",
+    "lang": "en",
+    "candidates": [
+      {
+        "id": "program:AAI",
+        "type": "program",
+        "label": "Applied Artificial Intelligence (AAI)"
+      },
+      {
+        "id": "other_program",
+        "type": "other",
+        "label": "Other program"
+      }
+    ]
+  },
+  "moreEn": {
+    "status_code": 409,
+    "error_type": "conflict",
+    "reason": "program_ambiguous",
+    "detail": "Synthetic detail",
+    "result": "needs_confirmation",
+    "lang": "en",
+    "candidates": [
+      {
+        "id": "program:CS",
+        "type": "program",
+        "label": "Computer Science (CS)"
+      },
+      {
+        "id": "program:DS",
+        "type": "program",
+        "label": "Data Science (DS)"
+      },
+      {
+        "id": "program:INFO",
+        "type": "program",
+        "label": "Information Systems (INFO)"
+      }
+    ]
+  },
+  "departmentZh": {
+    "status_code": 409,
+    "error_type": "conflict",
+    "reason": "program_ambiguous",
+    "detail": "Synthetic detail",
+    "result": "needs_confirmation",
+    "lang": "zh",
+    "candidates": [
+      {
+        "id": "department:CS",
+        "type": "department",
+        "label": "计算机科学（CS）"
+      },
+      {
+        "id": "department:CSYE",
+        "type": "department",
+        "label": "计算机系统工程（CSYE）"
+      }
+    ]
+  },
+  "departmentEn": {
+    "status_code": 409,
+    "error_type": "conflict",
+    "reason": "program_ambiguous",
+    "detail": "Synthetic detail",
+    "result": "needs_confirmation",
+    "lang": "en",
+    "candidates": [
+      {
+        "id": "department:CS",
+        "type": "department",
+        "label": "Computer Science (CS)"
+      },
+      {
+        "id": "department:CSYE",
+        "type": "department",
+        "label": "Computer Systems Engineering (CSYE)"
+      }
+    ]
+  },
+  "pathZh": {
+    "status_code": 409,
+    "error_type": "conflict",
+    "reason": "program_ambiguous",
+    "detail": "Synthetic detail",
+    "result": "needs_confirmation",
+    "lang": "zh",
+    "candidates": [
+      {
+        "id": "plan:CS-standard",
+        "type": "plan",
+        "label": "普通 MSCS"
+      },
+      {
+        "id": "plan:CS-Align",
+        "type": "plan",
+        "label": "CS Align"
+      }
+    ]
+  },
+  "pathEn": {
+    "status_code": 409,
+    "error_type": "conflict",
+    "reason": "program_ambiguous",
+    "detail": "Synthetic detail",
+    "result": "needs_confirmation",
+    "lang": "en",
+    "candidates": [
+      {
+        "id": "plan:CS-Align",
+        "type": "plan",
+        "label": "CS Align"
+      },
+      {
+        "id": "other_program",
+        "type": "other",
+        "label": "Other program"
+      }
+    ]
+  },
+  "planZh": {
+    "status_code": 409,
+    "error_type": "conflict",
+    "reason": "program_ambiguous",
+    "detail": "Synthetic detail",
+    "result": "needs_confirmation",
+    "lang": "zh",
+    "candidates": [
+      {
+        "id": "version:ds-core:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "type": "plan",
+        "label": "普通方向",
+        "plan": {
+          "program_id": "ds-ms",
+          "plan_id": "ds-core",
+          "campus": "boston",
+          "catalog_year": "2026-2027",
+          "pathway": "standard",
+          "concentration": null,
+          "plan_content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      {
+        "id": "version:ds-systems:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "type": "plan",
+        "label": "系统方向",
+        "plan": {
+          "program_id": "ds-ms",
+          "plan_id": "ds-systems",
+          "campus": "boston",
+          "catalog_year": "2026-2027",
+          "pathway": "standard",
+          "concentration": "systems",
+          "plan_content_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      },
+      {
+        "id": "other_plan",
+        "type": "other",
+        "label": "其他方案"
+      }
+    ]
+  },
+  "planEn": {
+    "status_code": 409,
+    "error_type": "conflict",
+    "reason": "program_ambiguous",
+    "detail": "Synthetic detail",
+    "result": "needs_confirmation",
+    "lang": "en",
+    "candidates": [
+      {
+        "id": "version:ds-core:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "type": "plan",
+        "label": "Standard",
+        "plan": {
+          "program_id": "ds-ms",
+          "plan_id": "ds-core",
+          "campus": "boston",
+          "catalog_year": "2026-2027",
+          "pathway": "standard",
+          "concentration": null,
+          "plan_content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      {
+        "id": "version:ds-systems:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "type": "plan",
+        "label": "Systems",
+        "plan": {
+          "program_id": "ds-ms",
+          "plan_id": "ds-systems",
+          "campus": "boston",
+          "catalog_year": "2026-2027",
+          "pathway": "standard",
+          "concentration": "systems",
+          "plan_content_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      },
+      {
+        "id": "other_plan",
+        "type": "other",
+        "label": "Other plan"
+      }
+    ]
+  },
+  "morePlans": {
+    "status_code": 409,
+    "error_type": "conflict",
+    "reason": "program_ambiguous",
+    "detail": "Synthetic detail",
+    "result": "needs_confirmation",
+    "lang": "en",
+    "candidates": [
+      {
+        "id": "version:ds-data:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "type": "plan",
+        "label": "Data",
+        "plan": {
+          "program_id": "ds-ms",
+          "plan_id": "ds-data",
+          "campus": "boston",
+          "catalog_year": "2026-2027",
+          "pathway": "standard",
+          "concentration": "data",
+          "plan_content_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      },
+      {
+        "id": "version:ds-theory:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "type": "plan",
+        "label": "Theory",
+        "plan": {
+          "program_id": "ds-ms",
+          "plan_id": "ds-theory",
+          "campus": "boston",
+          "catalog_year": "2026-2027",
+          "pathway": "standard",
+          "concentration": "theory",
+          "plan_content_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      }
+    ]
+  }
+}

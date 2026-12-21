@@ -75,8 +75,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from api.google_oauth import OAuthError
 from api.error_fields import safe_error_fields
+from api.google_oauth import OAuthError
+from api.models import ScopeConfirmation
 from db.repository import CourseNotFound
 from llm.gemini_client import GeminiError, error_log_fields
 
@@ -149,6 +150,8 @@ async def http_exception_handler(
     if isinstance(exc, ChatConflict):  # The one HTTPException that also carries a reason. 中文：另带 reason 的那一种。
         body = ErrorResponse(detail=str(exc.detail), error_type="conflict", status_code=409).model_dump()
         body["reason"] = exc.reason
+        if exc.confirmation is not None:
+            body = exc.confirmation.model_dump(mode="json", exclude_unset=True)
         return JSONResponse(status_code=409, content=body, headers=exc.headers)
     return _error_response(
         status_code=exc.status_code,
@@ -235,21 +238,19 @@ async def plan_selection_conflict_handler(
 
 
 class ChatConflict(HTTPException):
-    """A /chat 409 (F's plan selection, OPT-04's program prefix) that also carries `reason`, one of REASONS, the way the
-    login 401 carries its reason: the web front end words it from `reason` without reading the detail (R3c, R3e).
-    The Chinese detail is for API clients and names the web front end's selectors, 「项目」 and 「方案」; for a plan
-    refusal it is the web's own sentence (web/src/models/chatFailure.ts).
-    中文：/chat 的 409（F 的方案确认、OPT-04 的项目前缀）另带 `reason`（REASONS 之一），和登录 401 带 reason 一样：
-    新前端按 `reason` 说话、不读 detail（R3c、R3e）。中文的 detail 给 API 的调用方，用新前端选择框的名字「项目」「方案」；
-    方案那几条就是新前端的原话。"""
+    """Both routes retain reason and detail. Only a scope confirmation adds buttons.
+    中文：两端都保留 reason 和 detail，只有本问范围待确认时才附按钮。
+    """
 
     REASONS = ("plan_missing", "plan_stale", "plan_draft", "plan_unusable", "plan_unavailable", "program_ambiguous",
                "program_conflict")
 
-    def __init__(self, reason: str, detail: str):
+    def __init__(self, reason: str, detail: str, *, confirmation: ScopeConfirmation | None = None):
+        self.confirmation = confirmation
         if reason not in self.REASONS:
             raise ValueError("unknown chat conflict reason")
-        super().__init__(status_code=409, detail=detail)
+        headers = {"cache-control": "no-store"} if confirmation is not None else None
+        super().__init__(status_code=409, detail=detail, headers=headers)
         self.reason = reason
 
 

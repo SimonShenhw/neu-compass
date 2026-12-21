@@ -7,10 +7,12 @@ import { curriculumQuery, programListQuery } from '../api/programs';
 import { configQuery, createQueryClient } from '../api/queries';
 import ds from '../fixtures/landing/curriculum-ds-ms.json';
 import programs from '../fixtures/landing/programs.json';
+import answers from '../fixtures/n4/answers.json';
+import confirmations from '../fixtures/n4/confirmations.json';
 import privacy from '../fixtures/privacy/privacy-90-days-feedback-contact.json';
 import curriculum from '../fixtures/programs/curriculum-cs-ms.json';
 import alias from '../fixtures/search/alias-cs-6140.json';
-import { fakeApi, json } from '../test/fakeApi';
+import { fakeApi, held, json } from '../test/fakeApi';
 import type { Call } from '../test/fakeApi';
 import { WithApi, seededQueryClient } from '../test/withApi';
 import { SearchProvider, useSearch } from './SearchContext';
@@ -310,11 +312,11 @@ it('a refusal keeps the same plan picked again from a list asked for since (revi
   act(() => client.setQueryData(curriculumQuery(CS).queryKey, body));
   await waitFor(() => expect(hook.result.current.planRevised).toBe(true));
   act(() => hook.result.current.choosePlan(ALIGN));
+  // A late refusal still refreshes the list, but cannot clear the new revision.
+  // 中文：原问仍能触发重读，只清除当时被拒的版本。
   release(refusal('plan_stale'));
   await waitFor(() => expect(hook.result.current.busy).toBe(false));
-  // The refusal asks for the plans again; the answer is the same new list.
   await waitFor(() => expect(api.count('GET', `/programs/${CS}`)).toBe(2));
-  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
   expect(hook.result.current.plan?.plan.plan_id).toBe(ALIGN);
   expect(hook.result.current.plan?.revision).toBe('e'.repeat(64));
 });
@@ -397,4 +399,255 @@ it('another person, or nobody, looking empties it all; /auth/me’s first answer
   expect(hook.result.current.programId).toBeNull();
   expect(hook.result.current.plan).toBeNull();
   expect(hook.result.current.allowSave).toBe(false);
+});
+
+it('replays the same turn once per click with its context and unchanged page plan', async () => {
+  const replies = [
+    stream(alias.lines),
+    json(confirmations.programZh, 409),
+    json(confirmations.planZh, 409),
+    stream(answers.zh),
+    stream(alias.lines),
+  ];
+  const { api, hook, chats } = setup({ answer: () => replies.shift()! });
+  await asked(hook, 'CS 6140 讲什么？');
+  await choose(hook, ALIGN);
+  act(() => hook.result.current.setAllowSave(true));
+  const query = 'DS 第一学期选什么？';
+  await asked(hook, query);
+  const first = hook.result.current.turns.at(-1)!;
+  const original = first.pending!.request;
+  expect(chats()).toHaveLength(2);
+  expect(chats()[1]).toEqual(original);
+  expect(original).toMatchObject({
+    query,
+    k: 10,
+    program_id: CS,
+    plan: { plan_id: ALIGN },
+    allow_feedback_capture: true,
+    context_course_ids: ['c-cs-6140'],
+  });
+  expect(original.history).toHaveLength(2);
+  const click = hook.result.current.chooseScope;
+  act(() => {
+    click(first, 'program:DS');
+    click(first, 'program:CS');
+  });
+  await waitFor(() => expect(hook.result.current.busy).toBe(false));
+  expect(chats()).toHaveLength(3);
+  expect(chats()[2]).toEqual({
+    ...original,
+    scope_choices: [{ id: 'program:DS' }],
+  });
+  const second = hook.result.current.turns.at(-1)!;
+  expect(second.id).toBe(first.id);
+  const { id, plan } = second.pending!.confirmation.candidates[0]!;
+  const pick = hook.result.current.chooseScope;
+  act(() => hook.result.current.setAllowSave(false));
+  act(() => {
+    click(first, 'program:CS');
+    pick(second, 'not-offered');
+    pick(second, id);
+  });
+  await waitFor(() => expect(hook.result.current.busy).toBe(false));
+  expect(chats()).toHaveLength(4);
+  expect(chats()[3]).toEqual({
+    ...original,
+    allow_feedback_capture: false,
+    scope_choices: [{ id: 'program:DS' }, { id, plan }],
+  });
+  expect(original).not.toHaveProperty('scope_choices');
+  expect(hook.result.current.programId).toBe(CS);
+  expect(hook.result.current.plan?.plan.plan_id).toBe(ALIGN);
+  expect(api.count('GET', `/programs/${CS}`)).toBe(1);
+  expect(hook.result.current.turns).toHaveLength(2);
+  expect(hook.result.current.turns.at(-1)).toMatchObject({
+    id: first.id,
+    status: 'done',
+    question: query,
+    text: answers.zh[1]!.text,
+    allowSave: false,
+  });
+  act(() => pick(second, id));
+  await asked(hook, '再介绍一门课');
+  expect(chats()).toHaveLength(5);
+  expect(chats()[4]).not.toHaveProperty('scope_choices');
+  expect(chats()[4]).toMatchObject({
+    history: [
+      ...original.history!,
+      { role: 'user', content: query },
+      { role: 'assistant', content: answers.zh[1]!.text },
+    ],
+  });
+});
+
+it('keeps other-page clicks and never adds a later opt-in to an old question', async () => {
+  const replies = [
+    json(confirmations.programEn, 409),
+    json(confirmations.moreEn, 409),
+    stream(answers.en),
+  ];
+  const { hook, chats } = setup({ answer: () => replies.shift()! });
+  await asked(hook, 'Which program covers AI?');
+  act(() => hook.result.current.setAllowSave(true));
+  for (const id of ['other_program', 'program:INFO']) {
+    const current = hook.result.current;
+    act(() => current.chooseScope(current.turns[0]!, id));
+    await waitFor(() => expect(hook.result.current.busy).toBe(false));
+  }
+  expect(chats()).toHaveLength(3);
+  expect(chats()[2]).toMatchObject({
+    scope_choices: [{ id: 'other_program' }, { id: 'program:INFO' }],
+    allow_feedback_capture: false,
+  });
+  expect(hook.result.current.programId).toBeNull();
+  expect(hook.result.current.allowSave).toBe(true);
+  expect(hook.result.current.turns[0]?.status).toBe('done');
+});
+
+it('skips pending and expired questions in history and keeps earlier courses', async () => {
+  const replies = [
+    stream(alias.lines),
+    json(confirmations.departmentEn, 409),
+    json(confirmations.programEn, 409),
+    stream(answers.en),
+  ];
+  const { hook, chats } = setup({ answer: () => replies.shift()! });
+  await asked(hook, 'Tell me about CS 6140');
+  await asked(hook, 'Show me computing courses');
+  const old = hook.result.current;
+  const previous = old.turns.at(-1)!;
+  await asked(hook, 'What should I take in AI?');
+  act(() => old.chooseScope(previous, 'department:CS'));
+  expect(hook.result.current.turns[1]?.status).toBe('expired');
+  expect(hook.result.current.turns[1]).not.toHaveProperty('pending');
+  await asked(hook, 'What about prerequisites?');
+  expect(chats()).toHaveLength(4);
+  for (const request of chats().slice(2)) {
+    expect(request).toMatchObject({
+      history: previous.pending!.request.history,
+      context_course_ids: ['c-cs-6140'],
+    });
+    expect(request).not.toHaveProperty('scope_choices');
+  }
+});
+
+it.each(['program', 'plan', 'revision', 'owner'])(
+  'a change to %s revokes even a captured callback',
+  async (change) => {
+    const { hook, client, props, chats } = setup({
+      answer: () => json(confirmations.programZh, 409),
+    });
+    await choose(hook, STANDARD);
+    await asked(hook, 'DS 的核心课有哪些？');
+    const old = hook.result.current;
+    expect(old.turns[0]?.status).toBe('confirming');
+    if (change === 'owner') {
+      props.owner = 'changed';
+      hook.rerender();
+      expect(hook.result.current.turns).toEqual([]);
+    } else if (change === 'revision') {
+      act(() =>
+        client.setQueryData(
+          curriculumQuery(CS).queryKey,
+          programBody({ ...revisions, [STANDARD]: 'f'.repeat(64) }),
+        ),
+      );
+      await waitFor(() => expect(hook.result.current.planRevised).toBe(true));
+    } else if (change === 'plan') {
+      act(() => old.choosePlan(ALIGN));
+      act(() => hook.result.current.choosePlan(STANDARD));
+    } else {
+      act(() => old.chooseProgram(null));
+      await choose(hook, STANDARD);
+    }
+    act(() => old.chooseScope(old.turns[0]!, 'program:DS'));
+    expect(hook.result.current.turns.at(-1)?.pending).toBeUndefined();
+    expect(chats()).toHaveLength(1);
+  },
+);
+
+it.each(['program', 'owner'])(
+  'drops a late confirmation or answer after a change of %s',
+  async (change) => {
+    const late = held();
+    const replies = [
+      json(confirmations.programZh, 409),
+      late.response,
+      stream(answers.en),
+    ];
+    const { hook, api, chats, props } = setup({
+      answer: () => replies.shift()!,
+    });
+    await choose(hook, STANDARD);
+    await asked(hook, 'DS 的核心课有哪些？');
+    const old = hook.result.current;
+    act(() => old.chooseScope(old.turns[0]!, 'program:DS'));
+    expect(hook.result.current.busy).toBe(true);
+    if (change === 'owner') {
+      props.owner = 'changed';
+      hook.rerender();
+    } else {
+      act(() => old.chooseProgram(null));
+    }
+    expect(hook.result.current.busy).toBe(false);
+    const requests = api.calls.filter((c) => c.path === '/chat');
+    expect(requests[1]!.init.signal?.aborted).toBe(true);
+    await asked(hook, 'What courses are available?');
+    const current = hook.result.current.turns;
+    await act(async () => {
+      late.answer(
+        change === 'owner'
+          ? stream(answers.zh)
+          : json(confirmations.planZh, 409),
+      );
+      await late.response;
+    });
+    expect(hook.result.current.turns).toBe(current);
+    expect(current.at(-1)?.text).toBe(answers.en[1]!.text);
+    expect(current).toHaveLength(change === 'owner' ? 1 : 2);
+    expect(chats()).toHaveLength(3);
+  },
+);
+
+it('expires a late first confirmation after a change of plan', async () => {
+  const late = held();
+  const { hook } = setup({ answer: () => late.response });
+  await choose(hook, STANDARD);
+  act(() => hook.result.current.ask('DS 的核心课有哪些？'));
+  act(() => hook.result.current.choosePlan(ALIGN));
+  late.answer(json(confirmations.programZh, 409));
+  await waitFor(() => expect(hook.result.current.busy).toBe(false));
+  expect(hook.result.current.turns[0]?.status).toBe('expired');
+  expect(hook.result.current.turns[0]?.pending).toBeUndefined();
+});
+
+it('keeps streaming an ordinary answer when the plan changes', async () => {
+  let feed!: ReadableStreamDefaultController<Uint8Array>;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      feed = controller;
+    },
+  });
+  const push = (line: unknown) =>
+    feed.enqueue(new TextEncoder().encode(JSON.stringify(line) + '\n'));
+  const { hook } = setup({ answer: () => new Response(body) });
+  await choose(hook, STANDARD);
+  act(() => hook.result.current.ask('CS 的核心课有哪些？'));
+  push(answers.zh[0]);
+  push({ type: 'token', text: '已显示' });
+  await waitFor(() =>
+    expect(hook.result.current.turns[0]?.text).toBe('已显示'),
+  );
+  act(() => hook.result.current.choosePlan(ALIGN));
+  await act(async () => {
+    push({ type: 'token', text: '迟到' });
+    push({ type: 'done' });
+    feed.close();
+  });
+  expect(hook.result.current.turns[0]).toMatchObject({
+    status: 'done',
+    text: '已显示迟到',
+  });
+  expect(hook.result.current.busy).toBe(false);
 });

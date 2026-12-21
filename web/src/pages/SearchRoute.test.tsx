@@ -14,6 +14,9 @@ import { configQuery, createQueryClient, meQuery } from '../api/queries';
 import type { Member } from '../api/queries';
 import { readyQuery } from '../api/ready';
 import coop from '../fixtures/landing/coop-guest.json';
+import answers from '../fixtures/n4/answers.json';
+import confirmations from '../fixtures/n4/confirmations.json';
+import refusals from '../fixtures/n4/refusals.json';
 import privacy from '../fixtures/privacy/privacy-90-days-feedback-contact.json';
 import alias from '../fixtures/search/alias-cs-6140.json';
 import receipt from '../fixtures/search/feedback-receipt.json';
@@ -1067,3 +1070,326 @@ it.each([
     ).toEqual([]);
   },
 );
+
+it('hands focus to the conversation on a keyboard retry without a second question', async () => {
+  const replies = [json(confirmations.programZh, 409), stream(answers.zh)];
+  const api = world((call) =>
+    call.path === '/chat' ? replies.shift() : undefined,
+  );
+  page('/');
+  await landed();
+  await choose('项目', CS_PROGRAM);
+  await choose('方案', ALIGN_PLAN);
+  const query = 'DS 第一学期选什么？';
+  await ask(query);
+  const group = await screen.findByRole('group', { name: '按哪个项目回答？' });
+  expect(chats(api.calls)).toHaveLength(1);
+  expect(screen.getByRole('textbox', { name: '课程问题' })).toHaveFocus();
+  const button = within(group).getByRole('button', { name: '数据科学（DS）' });
+  button.focus();
+  await userEvent.setup().keyboard('{Enter}');
+  expect(await screen.findByText(answerText(answers.zh))).toBeVisible();
+  expect(screen.getByRole('group', { name: '对话' })).toHaveFocus();
+  expect(screen.getAllByText(query)).toHaveLength(1);
+  expect(group).not.toBeInTheDocument();
+  expect(combobox('项目')).toHaveTextContent(CS_PROGRAM);
+  expect(combobox('方案')).toHaveTextContent(ALIGN_PLAN);
+  const sent = chats(api.calls);
+  expect(sent).toHaveLength(2);
+  expect(sent[0]).not.toHaveProperty('scope_choices');
+  expect(sent[1]).toEqual({
+    ...(sent[0] as object),
+    scope_choices: [{ id: 'program:DS' }],
+  });
+  expect(api.count('POST', '/search')).toBe(0);
+});
+
+it.each(['legacy', 'bad', 'duplicate'] as const)(
+  'uses only the old conflict advice for %s and leaves both selectors alone',
+  async (kind) => {
+    const api = world((call) =>
+      call.path === '/chat' ? json(refusals[kind], 409) : undefined,
+    );
+    page('/');
+    await landed();
+    await choose('项目', CS_PROGRAM);
+    await choose('方案', ALIGN_PLAN);
+    await ask('DS 的核心课有哪些？');
+    expect(
+      await screen.findByText(/「项目」里选的项目和问题里的专业前缀不一致/, {
+        selector: '[data-kind="failure"]',
+      }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('group', { name: '按哪个项目回答？' }),
+    ).toBeNull();
+    expect(screen.queryByText(/Synthetic detail/)).toBeNull();
+    expect(combobox('项目')).toHaveTextContent(CS_PROGRAM);
+    expect(combobox('方案')).toHaveTextContent(ALIGN_PLAN);
+    expect(chats(api.calls)).toHaveLength(1);
+  },
+);
+
+it('labels nonempty reference courses by department without claiming a plan', async () => {
+  const meta = {
+    type: 'meta',
+    matched_via: 'department',
+    notices: ['no_plan_reference'],
+    results: [
+      {
+        course_id: 'c-eece-5100',
+        primary_code: 'EECE 5100',
+        primary_name: 'Synthetic circuits',
+        score: 1,
+      },
+    ],
+  };
+  const text = '本站没有 EECE 培养方案。以下仅列 EECE 开的课供参考。';
+  world((call) =>
+    call.path === '/chat'
+      ? stream([meta, { type: 'token', text }, { type: 'done' }])
+      : undefined,
+  );
+  page('/');
+  await landed();
+  await ask('EECE 必修课，给点参考');
+  expect(await screen.findByText(text)).toBeVisible();
+  expect(screen.getByText('按开课院系列出，供参考')).toBeVisible();
+  expect(screen.getByText('Synthetic circuits')).toBeVisible();
+  expect(screen.queryByText('按培养方案')).toBeNull();
+});
+
+it.each(['reference', 'only', 'unavailable'] as const)(
+  'shows the server answer once for %s and ignores unknown notice codes',
+  async (kind) => {
+    const lines = answers[kind];
+    const meta = lines[0]!;
+    const notices = [...meta.notices!, 'unknown_notice'];
+    world((call) =>
+      call.path === '/chat'
+        ? stream([{ ...meta, notices }, ...lines.slice(1)])
+        : undefined,
+    );
+    const { container } = page('/');
+    await landed();
+    await ask('Which courses are required?');
+    expect(await screen.findAllByText(answerText(lines))).toHaveLength(1);
+    expect(container.querySelector('[data-kind="notice"]')).toBeNull();
+    expect(container.querySelector('[data-kind="failure"]')).toBeNull();
+    for (const code of notices) expect(screen.queryByText(code)).toBeNull();
+  },
+);
+
+// Exercise the actual selectors and a background GET, including the page's
+// status announcement. 中文：经真实选框和后台重读触发变化，同时核对读屏状态。
+const scopeChanges = ['program', 'plan', 'revision'] as const;
+type ScopeChange = (typeof scopeChanges)[number];
+
+async function reviewPage(answer: () => Response | Promise<Response>) {
+  let curriculum = csBody();
+  const api = world((call) => {
+    if (call.path === '/chat') return answer();
+    if (call.path === '/programs/cs-ms') return json(curriculum);
+    return undefined;
+  });
+  const { client } = page('/');
+  await landed();
+  await choose('项目', CS_PROGRAM);
+  await choose('方案', ALIGN_PLAN);
+
+  async function changePage(change: ScopeChange) {
+    if (change === 'program') {
+      await choose('项目', '不指定');
+      expect(combobox('项目')).toHaveTextContent('不指定');
+    } else if (change === 'plan') {
+      await choose('方案', PLAN_PLACEHOLDER);
+      expect(combobox('方案')).toHaveTextContent(PLAN_PLACEHOLDER);
+    } else {
+      curriculum = csBody({ ...revisions, [ALIGN]: 'e'.repeat(64) });
+      await act(() =>
+        client.invalidateQueries({ queryKey: curriculumQuery(CS).queryKey }),
+      );
+      expect(await screen.findByText(PLAN_REVISED)).toBeVisible();
+      expect(combobox('方案')).toHaveTextContent(PLAN_PLACEHOLDER);
+    }
+  }
+  return { api, changePage };
+}
+
+it.each([
+  ['program', 'waiting'],
+  ['program', 'streaming'],
+  ['plan', 'waiting'],
+  ['plan', 'streaming'],
+  ['revision', 'waiting'],
+  ['revision', 'streaming'],
+] as const)(
+  'FE1 keeps the full ordinary answer on a %s change while %s',
+  async (change, stage) => {
+    // FE1. A change before the first byte or between tokens must not cancel
+    // an ordinary answer. 中文：普通问答在首帧前或出字后改选都要完整显示。
+    let feed!: ReadableStreamDefaultController<Uint8Array>;
+    const streamBody = new ReadableStream<Uint8Array>({
+      start(controller) {
+        feed = controller;
+      },
+    });
+    const push = (line: unknown) =>
+      feed.enqueue(new TextEncoder().encode(JSON.stringify(line) + '\n'));
+    const { api, changePage } = await reviewPage(
+      () => new Response(streamBody),
+    );
+    const query = 'CS 6140 讲什么？';
+    await ask(query);
+    expect(chats(api.calls)).toHaveLength(1);
+    expect(chats(api.calls)[0]).toMatchObject({
+      query,
+      program_id: CS,
+      plan: { plan_id: ALIGN },
+    });
+    const status = screen.getByRole('status', { name: '回答状态' });
+    expect(status).toHaveTextContent('正在回答');
+    const start = () => {
+      push(alias.lines[0]);
+      push({ type: 'token', text: '这门课讲监督学习' });
+    };
+    if (stage === 'streaming') {
+      start();
+      expect(await screen.findByText('这门课讲监督学习')).toBeVisible();
+    }
+    await changePage(change);
+    // The transport also closes its signal after success, so sample it now.
+    // 中文：正常收尾也会关闭信号，须在放行剩余正文前记录是否被取消。
+    const chat = api.calls.find((call) => call.path === '/chat')!;
+    const aborted = chat.init.signal?.aborted;
+    await act(async () => {
+      if (stage === 'waiting') start();
+      push({ type: 'token', text: '和模型选择。' });
+      push({ type: 'done' });
+      feed.close();
+    });
+    expect(aborted).toBe(false);
+    expect(
+      await screen.findByText('这门课讲监督学习和模型选择。'),
+    ).toBeVisible();
+    expect(status).toHaveTextContent('回答完成');
+    expect(screen.getAllByText(query)).toHaveLength(1);
+    expect(chats(api.calls)).toHaveLength(1);
+  },
+);
+
+it.each(scopeChanges)(
+  'FE1 removes pending choices after a %s change without resubmitting',
+  async (change) => {
+    // FE1 control. Preserving ordinary answers must not preserve stale buttons.
+    // 中文：保留普通回答的同时，待确认轮的按钮仍须失效。
+    const { api, changePage } = await reviewPage(() =>
+      json(confirmations.programZh, 409),
+    );
+    await ask('DS 的核心课有哪些？');
+    const group = await screen.findByRole('group', {
+      name: '按哪个项目回答？',
+    });
+    expect(
+      within(group).getByRole('button', { name: '数据科学（DS）' }),
+    ).toBeVisible();
+    await changePage(change);
+    expect(group).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '数据科学（DS）' })).toBeNull();
+    expect(chats(api.calls)).toHaveLength(1);
+  },
+);
+
+it.each(scopeChanges)(
+  'FE1 discards an in-flight confirmed retry after a %s change',
+  async (change) => {
+    // FE1 control. The confirmed replay belongs to the old selection only.
+    // 中文：确认后的重问在页面改选或版本变化后失效，迟到的正文不能补回。
+    const late = held();
+    const replies = [json(confirmations.programZh, 409), late.response];
+    const { api, changePage } = await reviewPage(() => replies.shift()!);
+    await ask('DS 的核心课有哪些？');
+    const button = await screen.findByRole('button', {
+      name: '数据科学（DS）',
+    });
+    await userEvent.click(button);
+    expect(chats(api.calls)[1]).toMatchObject({
+      scope_choices: [{ id: 'program:DS' }],
+    });
+    await changePage(change);
+    const status = screen.getByRole('status', { name: '回答状态' });
+    expect(status).not.toHaveTextContent('正在回答');
+    await act(async () => {
+      late.answer(stream(answers.zh));
+      await late.response;
+    });
+    expect(screen.queryByText(answerText(answers.zh))).toBeNull();
+    expect(screen.queryByRole('button', { name: '数据科学（DS）' })).toBeNull();
+    expect(chats(api.calls)).toHaveLength(2);
+  },
+);
+
+it('FE2 a double-click on Other program sends only one choice', async () => {
+  // FE2. The second click lands at the same position on the NEW page.
+  // 中文：快速 409 已替换按钮，双击第二下落在新页同一位置，不能替学生选项目。
+  const replies = [
+    json(confirmations.programEn, 409),
+    json(confirmations.moreEn, 409),
+    stream(answers.en),
+  ];
+  const api = world((call) =>
+    call.path === '/chat' ? replies.shift() : undefined,
+  );
+  page('/');
+  await landed();
+  const query = 'What should I take first semester in the AI program?';
+  await ask(query);
+  const more = await screen.findByRole('button', { name: 'Other program' });
+  const point = { button: 0, clientX: 120, clientY: 50 };
+  fireEvent.click(more, { ...point, detail: 1 });
+  const next = await screen.findByRole('button', { name: 'Data Science (DS)' });
+  expect(more).not.toBeInTheDocument();
+  expect(chats(api.calls)).toHaveLength(2);
+  expect(chats(api.calls)[1]).toEqual({
+    ...(chats(api.calls)[0] as object),
+    scope_choices: [{ id: 'other_program' }],
+  });
+
+  // dblClick(more) would dispatch both clicks to the detached first button.
+  // 中文：不能对旧节点直接 dblClick，否则第二下根本不会落到新候选。
+  await act(async () => {
+    fireEvent.click(next, { ...point, detail: 2 });
+  });
+  expect(chats(api.calls)).toHaveLength(2);
+  expect(next).toBeVisible();
+  expect(screen.getAllByText(query)).toHaveLength(1);
+});
+
+it('FE2 a double-click on Other plan leaves the new page available to the keyboard', async () => {
+  const replies = [
+    json(confirmations.planEn, 409),
+    json(confirmations.morePlans, 409),
+    stream(answers.en),
+  ];
+  const api = world((call) =>
+    call.path === '/chat' ? replies.shift() : undefined,
+  );
+  page('/');
+  await landed();
+  await ask('Which courses are required for MSDS?');
+  const more = await screen.findByRole('button', { name: 'Other plan' });
+  fireEvent.click(more, { detail: 1 });
+  const next = await screen.findByRole('button', { name: 'Theory' });
+  await act(async () => {
+    fireEvent.click(next, { detail: 2 });
+  });
+  expect(chats(api.calls)).toHaveLength(2);
+  expect(next).toBeVisible();
+  next.focus();
+  await userEvent.keyboard('{Enter}');
+  await waitFor(() => expect(chats(api.calls)).toHaveLength(3));
+  const { id, plan } = confirmations.morePlans.candidates[1]!;
+  expect(chats(api.calls)[2]).toMatchObject({
+    scope_choices: [{ id: 'other_plan' }, { id, plan }],
+  });
+});

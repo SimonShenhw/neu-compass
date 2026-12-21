@@ -12,11 +12,21 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_serializer, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    RootModel,
+    StringConstraints,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
+from schemas.answer_evidence import CourseAnswerEvidence, PlanContext
 from schemas.coop import Industry
 from schemas.course import Course, InstructorContact
-from schemas.answer_evidence import CourseAnswerEvidence
+from schemas.course_program_context import CoursePlacement
 from schemas.course_requisite_document import CourseRequisiteListing
 from schemas.plan_selection import PlanSelection
 
@@ -24,7 +34,74 @@ from schemas.plan_selection import PlanSelection
 # === /search ===
 
 
-class SearchRequest(BaseModel):
+class ScopeChoice(BaseModel):
+    """One click, replayed in order. 中文：原问下按次序重放的一次选择。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    id: str = Field(min_length=1, max_length=180)
+    plan: PlanSelection | None = None
+
+
+class ScopeCandidate(ScopeChoice):
+    type: Literal["program", "department", "plan", "other"]
+    label: str = Field(min_length=1, max_length=300)
+
+
+class ScopeConfirmation(BaseModel):
+    status_code: Literal[409]
+    error_type: Literal["conflict"]
+    reason: Literal["program_conflict", "program_ambiguous"]
+    detail: str
+    result: Literal["needs_confirmation"]
+    lang: Literal["zh", "en"]
+    candidates: list[ScopeCandidate] = Field(min_length=2, max_length=3)
+
+
+class PlanRefusal(BaseModel):
+    status_code: Literal[409]
+    error_type: Literal["conflict"]
+    reason: Literal["plan_missing", "plan_stale", "plan_draft", "plan_unusable", "plan_unavailable"]
+    detail: str
+
+
+class ScopeConflict(RootModel[ScopeConfirmation | PlanRefusal]):
+    """Shared 409 schema, without a wrapper on the wire. 中文：共用 409 模型，不增加外层字段。"""
+
+
+SCOPE_CONFLICT_RESPONSE = {
+    "model": ScopeConflict,
+    "description": "Confirm this question's scope or resolve an invalid page plan (reason).",
+}
+
+
+class ScopeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    program_id: str | None = Field(default=None, min_length=1, max_length=64)
+    plan: PlanSelection | None = None
+    scope_choices: list[ScopeChoice] = Field(default_factory=list, max_length=64)
+
+    @model_validator(mode="after")
+    def plan_family_matches(self):
+        if self.plan is not None and self.program_id != self.plan.program_id:
+            raise ValueError("A plan requires its matching program_id")
+        return self
+
+
+class ScopeInfo(BaseModel):
+    """Effective scope for this question only. 中文：仅供本次回答使用，不写回页面。"""
+
+    action: Literal["filter", "plan", "no_plan"]
+    program_id: str | None = None
+    include: list[str] = Field(default_factory=list)
+    exclude: list[str] = Field(default_factory=list)
+    missing_plan_for: str | None = None
+    course_focus: list[str] = Field(default_factory=list)
+    omitted: int = Field(default=0, ge=0)
+    legacy_seed: bool = False
+
+
+class SearchRequest(ScopeRequest):
     """Search query body. Filters are optional; all combine with AND.
     搜索请求体。过滤条件均为可选，多个条件之间以 AND 组合。"""
 
@@ -45,7 +122,14 @@ class SearchHitOut(BaseModel):
     primary_code: str
     primary_name: str
     score: float
-    matched_via: Literal["alias", "hybrid"]
+    matched_via: Literal["alias", "hybrid", "program", "department"]
+
+
+class SearchPlanContext(PlanContext):
+    # Search accepts 50 results. Keep the chat prompt's 20-course budget intact.
+    # 中文：搜索可取 50 门课，聊天的 20 门课上限保持不变。
+    placements: dict[str, list[CoursePlacement]] = Field(max_length=50)
+    placements_omitted: dict[str, int] = Field(max_length=50)
 
 
 class SearchResponse(BaseModel):
@@ -53,10 +137,13 @@ class SearchResponse(BaseModel):
 
     query: str
     k: int
-    matched_via: Literal["alias", "hybrid", "empty", "rejected"]
+    matched_via: Literal["alias", "hybrid", "program", "department", "empty", "rejected"]
     results: list[SearchHitOut]
     latency_ms: float
     rejection_reason: str | None = None
+    scope: ScopeInfo | None = None
+    notices: list[str] = Field(default_factory=list)
+    plan_context: SearchPlanContext | None = None
 
 
 # === /course/{id} ===
@@ -166,7 +253,7 @@ class ChatTurn(BaseModel):
     content: str = Field(min_length=1, max_length=4000)
 
 
-class ChatRequest(BaseModel):
+class ChatRequest(ScopeRequest):
     """Body for POST /chat. Filters mirror /search for re-use.
 
     POST /chat 的请求体。过滤字段与 /search 保持一致，便于复用。
@@ -192,18 +279,9 @@ class ChatRequest(BaseModel):
     professor: str | None = None
     history: list[ChatTurn] = Field(default_factory=list, max_length=12)
     context_course_ids: list[str] = Field(default_factory=list, max_length=10)
-    program_id: str | None = Field(default=None, min_length=1, max_length=64)
-    plan: PlanSelection | None = None
-
     # Only a JSON boolean; omitted/false preserves legacy no-answer-storage.
     # 中文：技术保存许可，不是身份／法律同意凭证；不得将字符串转成 true。
     allow_feedback_capture: bool = Field(default=False, strict=True)
-
-    @model_validator(mode="after")
-    def plan_family_matches(self):
-        if self.plan is not None and self.program_id != self.plan.program_id:
-            raise ValueError("A plan requires its matching program_id")
-        return self
 
 
 # === /coop ===

@@ -1,13 +1,12 @@
-"""Frozen pre-F bytes: a missing plan does not change metadata or course evidence. Only the non-deterministic time,
-the prompt version (which must go up), 4.6's rename of the flat prerequisite lists and the program 409s' new selector
-name (both undone before comparing, so the rest is still compared byte for byte) are left out; the baseline is never
-regenerated.
-中文：只排除非确定耗时、必然升级的提示词版本、4.6 对平铺先修列表的改名和项目 409 里选择框的新名字（比较前还原，其余仍逐字节比较）；
-其余不放宽或重生成基线。
+"""Preserve the historical response and prompt bytes, including the two old retrieval pools.
+Check N4 scope separately, compare the two wider pools with their prompts, then replay
+their original search inputs for the frozen hashes. Never regenerate the baseline.
+中文：单独核对本问范围和两轮扩大后的命中，再重放原检索条件核对历史字节，基线不重录。
 """
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 # The program 409s name the web front end's 「项目」 where d7c5530 named the Streamlit page's selector (CONTENT-01,
@@ -46,10 +45,37 @@ def before_4_6(block: str) -> str:
     return json.dumps(records, ensure_ascii=False, indent=2)
 
 
+N4_FROZEN = Path(__file__).parent / "fixtures/chat_no_plan_n4.json"
+
+
+def _n4_turn(meta: dict, block: str) -> dict:
+    """Hash the complete current payload including scope, scores and evidence.
+    中文：只略过耗时和提示词版本，范围、分数、证据及当前版课程块原样参与摘要。
+    """
+    return {
+        "http_status": 200,
+        "meta_sha256": hashlib.sha256(json.dumps(meta, ensure_ascii=False, sort_keys=True).encode()).hexdigest(),
+        "course_block_sha256": hashlib.sha256(block.encode()).hexdigest(),
+    }
+
+
+def _check_n4_freeze(turns: dict) -> None:
+    snapshot = {"normalization": ["retrieval_ms", "prompt_version"], "turns": turns}
+    # Opt-in recording, never update a baseline in place. 中文：显式录制且只许新建，绝不覆盖基线。
+    if os.environ.get("N4_RECORD_CHAT_FREEZE") == "1":
+        with N4_FROZEN.open("x", encoding="utf-8") as target:
+            json.dump(snapshot, target, ensure_ascii=False, indent=2)
+            target.write("\n")
+    if N4_FROZEN.exists():
+        assert snapshot == json.loads(N4_FROZEN.read_text(encoding="utf-8"))
+
+
 def test_all_unselected_turns_keep_the_base_meta_and_course_block_bytes(monkeypatch):
-    import api.routes.chat as chat
-    from eval.route_eval import run_eval
     from fastapi.testclient import TestClient
+
+    import api.routes.chat as chat
+    from eval.route_eval import load_cases, run_eval
+    from rag.hybrid import HybridRetriever
 
     frozen = json.loads((Path(__file__).parent / "fixtures/chat_no_plan_d7c5530.json").read_text())
     assert frozen["base_commit"] == "d7c5530a3707151ab53bad3ad3879f15d683c3f1"
@@ -74,6 +100,12 @@ def test_all_unselected_turns_keep_the_base_meta_and_course_block_bytes(monkeypa
     keys = [f"{case['case_id']}:{index}" for case in report["cases"] for index in range(len(case["turns"]))]
     assert len(keys) == len(responses) == len(frozen["turns"]) == 53
     prompt_iter = iter(prompts)
+    # Only these two pools widened. Compare their current evidence directly and
+    # replay the original retrieval inputs below to keep both old byte checks.
+    # 中文：只有这两轮扩大了候选池。另用旧检索输入复查原始字节，不重录基线。
+    widened = {"filter_anchor:0", "program_versioned:0"}
+    n4_turns = {}
+    seeds = {"program_selected:0", "program_bad:0", "followup_after_409:1"}
     renamed = details_renamed = 0
     for key, response in zip(keys, responses, strict=True):
         expected = frozen["turns"][key]
@@ -85,12 +117,52 @@ def test_all_unselected_turns_keep_the_base_meta_and_course_block_bytes(monkeypa
             continue
         meta = json.loads(response.text.splitlines()[0])
         meta.pop("retrieval_ms")
-        assert meta.pop("prompt_version") in {"4.4", "4.5", "4.6", "4.7", "4.8"}
-        assert "plan_context" not in meta
-        assert hashlib.sha256(json.dumps(meta, ensure_ascii=False, sort_keys=True).encode()).hexdigest() == expected["meta_sha256"], key
+        assert meta.pop("prompt_version") == "4.9"
         block = next(prompt_iter).split("# Retrieved course evidence (JSON DATA)\n", 1)[1].rsplit("\n\nAnswer:", 1)[0].strip()
+        if key in widened:
+            n4_turns[key] = _n4_turn(meta, block)
+        assert "plan_context" not in meta
+        if key in seeds:
+            assert meta.pop("scope") == {"action": "plan", "program_id": "synthetic-cs-standard", "legacy_seed": True}
+        if key == "program_versioned:0":
+            assert meta.pop("scope") == {"action": "plan", "program_id": "synthetic-cs-align"}
+        if key in widened:
+            records = json.loads(block)
+            assert meta["matched_via"] == "hybrid" and len(records) == len(meta["results"]) == 10
+            for item, hit in zip(records, meta["results"], strict=True):
+                assert all(item[name] == hit[name] for name in ("course_id", "primary_code", "primary_name"))
+                assert item["answer_evidence"]["warnings"] == hit["answer_evidence"]["warnings"]
+            continue
+        assert hashlib.sha256(json.dumps(meta, ensure_ascii=False, sort_keys=True).encode()).hexdigest() == expected["meta_sha256"], key
         assert hashlib.sha256(before_4_6(block).encode()).hexdigest() == expected["course_block_sha256"], key
         renamed += before_4_6(block) != block
     assert next(prompt_iter, None) is None
     assert renamed  # The undoing is exercised: some of these blocks carry flat lists (26 of 49 at 4.6).
     assert details_renamed == 3  # Every 409 here is a program one: two ambiguous prefixes, one conflict.
+
+    original_search = HybridRetriever.search
+
+    def old_inputs(self, query, *, hard_filters=None, k=10):
+        assert "CS " in query
+        return original_search(self, query.replace("CS ", "", 1),
+                               hard_filters={**(hard_filters or {}), "primary_code_prefix": "CS"}, k=k)
+
+    monkeypatch.setattr(HybridRetriever, "search", old_inputs)
+    responses.clear()
+    prompts.clear()
+    cases = [case for case in load_cases()["cases"] if case["case_id"] + ":0" in widened]
+    assert len(cases) == 2
+    replay = run_eval(cases)
+    # Old retrieval inputs intentionally disagree with the current route cases.
+    # 中文：旧检索输入会与当前预期不符，仍须确认两次请求均已真正执行。
+    assert replay["execution_status"] == "complete"
+    for case, response, prompt_text in zip(cases, responses, prompts, strict=True):
+        expected = frozen["turns"][case["case_id"] + ":0"]
+        meta = json.loads(response.text.splitlines()[0])
+        for field in ("retrieval_ms", "prompt_version", "scope"):
+            meta.pop(field, None)
+        block = prompt_text.split("# Retrieved course evidence (JSON DATA)\n", 1)[1].rsplit("\n\nAnswer:", 1)[0].strip()
+        assert hashlib.sha256(json.dumps(meta, ensure_ascii=False, sort_keys=True).encode()).hexdigest() == expected["meta_sha256"]
+        assert hashlib.sha256(before_4_6(block).encode()).hexdigest() == expected["course_block_sha256"]
+    assert n4_turns.keys() == widened
+    _check_n4_freeze(n4_turns)

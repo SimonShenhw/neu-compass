@@ -354,28 +354,28 @@ TAIL = " " + " ".join(f"pad{i}" for i in range(16))
 # 中文：编号、路由、问题、其他请求字段、场景设置、必须各出现一次的事件。
 SCENARIOS = [
     ("search-hybrid", "/search", f"opaque topic {CANARY}{TAIL}", {}, {}, ["search.hybrid"]),
-    ("search-prefix", "/search", f"CS opaque topic {CANARY}{TAIL}", {}, {},
+    ("search-prefix", "/search", f"CS courses, opaque topic {CANARY}{TAIL}", {}, {},
      ["search.prefilter_applied", "search.hybrid"]),
     ("search-alias", "/search", f"CS 5800 {CANARY}{TAIL}", {}, {}, ["search.alias_hit"]),
     ("search-alias-filtered", "/search", f"CS 5800 {CANARY}{TAIL}", {"credits": 3}, {},
      ["search.alias_filtered_empty"]),
-    ("search-anchor", "/search", f"planning courses like CS 5800 {CANARY}{TAIL}", {"credits": 3}, {},
+    ("search-anchor", "/search", f"CS courses, planning courses like CS 5800 {CANARY}{TAIL}", {"credits": 3}, {},
      ["search.alias_anchor_filtered_fallback", "search.prefilter_applied", "search.hybrid_empty"]),
     ("search-declined", "/search", f"opaque topic {CANARY}{TAIL}", {}, {"rescue": "decline"},
      ["rescue.declined", "search.rejected"]),
-    ("search-rescued", "/search", f"CS opaque topic {CANARY}{TAIL}", {}, {"rescue": "expand"},
+    ("search-rescued", "/search", f"CS courses, opaque topic {CANARY}{TAIL}", {}, {"rescue": "expand"},
      ["search.prefilter_applied", "rescue.accepted", "search.hyde_rescued", "search.hybrid"]),
     ("search-rescue-empty", "/search", f"opaque topic {CANARY}{TAIL}", {}, {"rescue": "expand", "empty_retry": True},
      ["rescue.empty_retrieval", "search.rejected"]),
     ("search-code-guard", "/search", f"CS 9999 {CANARY}{TAIL}", {}, {"rescue": "expand"},
-     ["search.prefilter_applied", "rescue.code_pattern_guard", "search.rejected"]),
+     ["rescue.code_pattern_guard", "search.rejected"]),
     ("chat-hybrid", "/chat", f"opaque topic {CANARY}{TAIL}", {}, {}, ["chat.retrieved"]),
-    ("chat-prefix", "/chat", f"CS opaque topic {CANARY}{TAIL}", {}, {}, ["chat.prefilter_applied", "chat.retrieved"]),
+    ("chat-prefix", "/chat", f"CS courses, opaque topic {CANARY}{TAIL}", {}, {}, ["chat.prefilter_applied", "chat.retrieved"]),
     ("chat-context", "/chat", f"this course please {CANARY}{TAIL}", {"context_course_ids": [parity.IDS[0]]}, {},
      ["chat.context_path", "chat.retrieved"]),
-    ("chat-anchor", "/chat", f"planning courses like CS 5800 {CANARY}{TAIL}", {"credits": 3}, {},
+    ("chat-anchor", "/chat", f"CS courses, planning courses like CS 5800 {CANARY}{TAIL}", {"credits": 3}, {},
      ["chat.alias_anchor_filtered_fallback", "chat.prefilter_applied", "chat.retrieved"]),
-    ("chat-rescued", "/chat", f"CS opaque topic {CANARY}{TAIL}", {}, {"rescue": "expand"},
+    ("chat-rescued", "/chat", f"CS courses, opaque topic {CANARY}{TAIL}", {}, {"rescue": "expand"},
      ["chat.prefilter_applied", "rescue.accepted", "chat.hyde_rescued", "chat.retrieved"]),
     # Earlier turns carry the canary too: they go to the prompt, never to a log line.
     # 中文：前几轮对话里也有标记：它们只进提示词，不进日志。
@@ -395,9 +395,9 @@ def _arrange(state, setup: dict) -> None:
 
 
 def _sanitized(query: str) -> str:
-    # The program prefix the scenarios use is "CS"; the extractor removes it and collapses spaces.
-    # 中文：场景里的专业前缀都是 "CS"；抽取器去掉它并合并空格。
-    return " ".join(query.replace("CS", "", 1).split())
+    # Only an explicit provider is removed. Keep any course reference in the hashed copy.
+    # 中文：只移除开课方，检索副本中的完整课号也必须参与哈希。
+    return " ".join(query.removeprefix("CS courses, ").split())
 
 
 def test_the_scenarios_reach_every_event_that_logs_a_question() -> None:
@@ -514,12 +514,12 @@ def test_search_logs_the_hash_and_query_log_keeps_the_text_that_matches_it(app_a
 
 def test_search_prefilter_hashes_the_sanitized_question(app_and_db) -> None:
     client, _ = app_and_db
-    _, entries = _post(client, "/search", {"query": "CS " + LONG, "k": 3})
+    _, entries = _post(client, "/search", {"query": "CS courses, " + LONG, "k": 3})
     _text_free(entries)
     event = _one(entries, "search.prefilter_applied")
     assert event["program_prefix"] == "CS"
     assert (event["sanitized_query_hash"], event["sanitized_query_len"]) == (documented(SECRET, LONG), len(LONG))
-    assert _one(entries, "search.hybrid")["query_hash"] == documented(SECRET, "CS " + LONG)
+    assert _one(entries, "search.hybrid")["query_hash"] == documented(SECRET, "CS courses, " + LONG)
 
 
 def test_search_alias_path_logs_the_hash(app_and_db) -> None:
@@ -558,7 +558,7 @@ def test_chat_logs_the_hash_and_query_log_keeps_the_text(app_and_db) -> None:
 
 def test_chat_prefilter_and_context_paths_log_the_hash(app_and_db) -> None:
     client, _ = app_and_db
-    _, entries = _post(client, "/chat", {"query": "CS " + LONG, "k": 3})
+    _, entries = _post(client, "/chat", {"query": "CS courses, " + LONG, "k": 3})
     _text_free(entries)
     assert _one(entries, "chat.prefilter_applied")["sanitized_query_hash"] == documented(SECRET, LONG)
     followup = "what are the prerequisites of this course " + CANARY

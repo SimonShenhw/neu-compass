@@ -1,4 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import confirmations from '../fixtures/n4/confirmations.json';
+import refusals from '../fixtures/n4/refusals.json';
+import { retryScope } from '../models/chatFailure';
+import type { Schemas } from './types';
 import {
   API_BASE_URL,
   ApiError,
@@ -57,6 +61,53 @@ const apiError = async (promise: Promise<unknown>) => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+it('search keeps a checked 409 and replays only the exact choice and original filters', async () => {
+  const request: Schemas['SearchRequest'] = {
+    query: 'What courses do I need for MSDS?',
+    program_id: 'ds-ms',
+    term: 'Spring 2026',
+    credits: 4,
+    delivery_mode: 'in_person',
+    k: 8,
+  };
+  const first = respond(json(confirmations.planEn, 409));
+  const error = await apiError(
+    apiPost('/search', request, { timeout: 'slow' }),
+  );
+  expect(first).toHaveBeenCalledOnce();
+  expect(error.confirmation).toMatchObject({
+    candidates: confirmations.planEn.candidates,
+    lang: 'en',
+  });
+  expect(JSON.stringify(error)).not.toContain('Synthetic detail');
+  const confirmation = error.confirmation!;
+  const { id, plan } = confirmation.candidates[0]!;
+  const retry = retryScope(request, confirmation, id);
+  const sent = respond(json({ results: [] }));
+  await apiPost('/search', retry, { timeout: 'slow' });
+  expect(sent).toHaveBeenCalledOnce();
+  expect(JSON.parse(String(sent.mock.calls[0]![1].body))).toEqual({
+    ...request,
+    scope_choices: [{ id, plan }],
+  });
+  expect(request).not.toHaveProperty('scope_choices');
+});
+
+it('only a complete 409 can supply buttons to the client', async () => {
+  for (const [body, status] of [
+    [refusals.legacy, 409],
+    [refusals.bad, 409],
+    [refusals.duplicate, 409],
+    [confirmations.programZh, 403],
+  ] as const) {
+    respond(json(body, status));
+    const error = await apiError(apiPost('/search', {}, { timeout: 'slow' }));
+    expect(error.confirmation).toBeNull();
+    expect(error.reason).toBe('program_conflict');
+    expect(JSON.stringify(error)).not.toContain('Synthetic detail');
+  }
 });
 
 describe('where requests go', () => {

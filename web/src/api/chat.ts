@@ -3,9 +3,16 @@
 // feedback receipt.
 import type { ApiFailure } from './load';
 import type { ChatEvent } from './chatStream';
+import type { Schemas } from './types';
 
 export type { ChatEvent };
-export type ChatFailure = ApiFailure;
+export type ScopeCandidate = Schemas['ScopeCandidate'];
+export type ScopeChoice = Schemas['ScopeChoice'];
+// HTTP detail stays out of the UI. 中文：只留核验后的确认字段，不保存错误原文。
+export type ScopeConfirmation = Omit<Schemas['ScopeConfirmation'], 'detail'>;
+export type ChatFailure = ApiFailure & {
+  confirmation?: ScopeConfirmation | null;
+};
 export interface ChatResult {
   course_id: string;
   primary_code: string;

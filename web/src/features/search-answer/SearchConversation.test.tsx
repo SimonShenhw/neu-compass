@@ -4,6 +4,9 @@ import { expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { SearchConversation } from './SearchConversation';
 import { fixtureTurn, expandSearch } from './searchTestUtils';
+import confirmations from '../../fixtures/n4/confirmations.json';
+import { scopeConfirmation } from '../../models/chatFailure';
+import type { Turn } from '../../models/chatTurn';
 import { newTurn, turnReducer } from '../../models/chatTurn';
 import { parseChatMeta } from '../../models/chatMeta';
 import { searchFixture } from '../../fixtures/searchDemo';
@@ -290,6 +293,9 @@ it('plan position says when the plan does not place a course and when places wer
   plan.placements_omitted['c-ds-5220'] = 2;
   const { container } = render(<SearchConversation {...props()} turns={[t]} />);
   await expandSearch(container);
+  expect(screen.getByText(/本次回答使用的方案/)).toBeVisible();
+  expect(screen.getByText('Plan used for this answer')).toBeVisible();
+  expect(screen.queryByText(/明确选择的方案文档/)).toBeNull();
   expect(
     screen.getByText(
       'DS 5220：方案里没有写到这门课；不代表不能算，也不代表能算，请向项目核实。',
@@ -550,6 +556,76 @@ it.each([
   if (name === 'feedback-receipt')
     await screen.findByRole('button', { name: '有帮助' });
   await expandSearch(container);
+  expect(
+    (await axe(container, { rules: { 'color-contrast': { enabled: false } } }))
+      .violations,
+  ).toEqual([]);
+});
+
+function waitingForChoice(id: number, body: unknown): Turn {
+  const query = `Question ${id}`;
+  return {
+    ...newTurn(id, query, false),
+    status: 'confirming',
+    pending: {
+      request: { query, k: 10, allow_feedback_capture: false },
+      confirmation: scopeConfirmation(body)!,
+    },
+  };
+}
+
+it.each([
+  ['按哪个项目回答？', confirmations.programZh],
+  ['Which program?', confirmations.programEn],
+  ['只看哪个系的课？', confirmations.departmentZh],
+  ['Which department?', confirmations.departmentEn],
+  ['按哪份方案解释？', confirmations.planZh],
+  ['Which plan?', confirmations.planEn],
+] as const)('announces %s under the newest question only', (name, body) => {
+  const older = waitingForChoice(1, confirmations.programEn);
+  const current = waitingForChoice(2, body);
+  const view = { ...props(), onChooseScope: vi.fn(), turns: [older, current] };
+  const { rerender } = render(<SearchConversation {...view} />);
+  const status = screen.getByRole('status', { name: '回答状态' });
+  expect(status).toHaveTextContent(name);
+  expect(status).toHaveAttribute('lang', body.lang);
+  const first = screen.getByRole('region', { name: '第 1 轮问答' });
+  const last = screen.getByRole('region', { name: '第 2 轮问答' });
+  expect(within(first).queryByRole('button')).toBeNull();
+  expect(within(last).getByText(current.question)).toBeVisible();
+  const group = within(last).getByRole('group', { name });
+  const buttons = within(group).getAllByRole('button');
+  expect(buttons.map((b) => b.textContent)).toEqual(
+    body.candidates.map((item) => item.label),
+  );
+  rerender(<SearchConversation {...view} busy />);
+  for (const button of buttons) expect(button).toBeDisabled();
+  const next = newTurn(3, 'Next', false);
+  rerender(<SearchConversation {...view} turns={[current, next]} />);
+  expect(screen.queryByRole('group', { name })).toBeNull();
+});
+
+it('offers plain text buttons by keyboard and has no DOM axe violations', async () => {
+  const { programEn } = confirmations;
+  const label = '<b>AI</b>';
+  const current = waitingForChoice(1, {
+    ...programEn,
+    candidates: [
+      { ...programEn.candidates[0], label },
+      programEn.candidates[1],
+    ],
+  });
+  const click = vi.fn();
+  const { container } = render(
+    <SearchConversation {...props()} turns={[current]} onChooseScope={click} />,
+  );
+  const button = screen.getByRole('button', { name: label });
+  expect(button.querySelector('b')).toBeNull();
+  const user = userEvent.setup();
+  await user.tab();
+  expect(button).toHaveFocus();
+  await user.keyboard('{Enter}');
+  expect(click).toHaveBeenCalledExactlyOnceWith(current, 'program:AAI');
   expect(
     (await axe(container, { rules: { 'color-contrast': { enabled: false } } }))
       .violations,

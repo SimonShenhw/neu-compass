@@ -8,7 +8,7 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -22,6 +22,7 @@ import { askNotices, privacyQuery } from '../api/privacy';
 import { curriculumQuery, programListQuery } from '../api/programs';
 import { configQuery, shownData } from '../api/queries';
 import { useConversation } from '../features/search-answer/useConversation';
+import { retryScope } from '../models/chatFailure';
 import { chatPlans, planSelection, plansSignature } from '../models/chatPlans';
 import type { ChatPlan } from '../models/chatPlans';
 import type { Turn } from '../models/chatTurn';
@@ -47,6 +48,7 @@ export interface SearchState {
   turns: readonly Turn[];
   busy: boolean;
   ask: (question: string) => void;
+  chooseScope: (turn: Turn, id: string) => void;
   programId: string | null;
   chooseProgram: (programId: string | null) => void;
   // What this program offers for a question, and the plan chosen; null when none is, or the list changed under it.
@@ -84,6 +86,7 @@ function chatSource(request: ChatRequest, planRefused: () => void): ChatSource {
       yield* streamChat(request, { signal });
     } catch (error) {
       if (
+        !signal.aborted &&
         error instanceof ApiError &&
         error.status === 409 &&
         PLAN_REFUSALS.has(error.reason ?? '')
@@ -109,7 +112,7 @@ export function SearchProvider({
   children: ReactNode;
 }) {
   const queryClient = useQueryClient();
-  const { turns, busy, ask: askWith, reset } = useConversation();
+  const { turns, busy, ask: askWith, reset, invalidate } = useConversation();
   const [programId, setProgramId] = useState<string | null>(null);
   const [choice, setChoice] = useState<Choice | null>(null);
   const [planRevised, setPlanRevised] = useState(false);
@@ -149,7 +152,7 @@ export function SearchProvider({
   // Another person, or nobody, is looking now: what the last one asked and chose goes. The first answer of /auth/me
   // only says who it was all along.
   const last = useRef(owner);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (owner === undefined) return;
     if (last.current !== undefined && last.current !== owner) {
       reset();
@@ -184,41 +187,50 @@ export function SearchProvider({
     (askNotices(shownData(privacy))?.capture ?? null) !== null;
   if (!offered && allowSave) setAllowSave(false);
 
-  const chooseProgram = useCallback((id: string | null) => {
+  // A revision can change without a click. The first plan list arriving on
+  // its own is not a change. 中文：首份列表到达不打断提问，后续改版让旧确认失效。
+  const page = useRef({ programId, programShown, signature });
+  const canSave = useRef(false);
+  useLayoutEffect(() => {
+    canSave.current = offered && allowSave;
+  }, [allowSave, offered]);
+  useLayoutEffect(() => {
+    const previous = page.current;
+    page.current = { programId, programShown, signature };
+    if (
+      previous.programId !== programId ||
+      previous.programShown !== programShown ||
+      (previous.signature !== null && previous.signature !== signature)
+    )
+      invalidate();
+  }, [invalidate, programId, programShown, signature]);
+
+  const setProgram = useCallback((id: string | null) => {
     setProgramId(id);
     setChoice(null);
     setPlanRevised(false);
   }, []);
   const choosePlan = useCallback(
     (id: string | null) => {
+      invalidate();
       setPlanRevised(false);
       setChoice(
         id === null || signature === null ? null : { planId: id, signature },
       );
     },
-    [signature],
+    [invalidate, signature],
   );
 
-  const ask = useCallback(
-    (question: string) => {
-      const query = question.trim();
-      if (query === '' || questionLength(query) > MAX_QUESTION_CHARS) return;
-      const asked = programShown ? programId : null;
-      const sent = asked === null ? null : plan;
-      // The choice as it was when this question went: a refusal takes only that plan of that list.
-      const refused = sent === null ? null : choice;
-      const request: ChatRequest = {
-        query,
-        k: RESULTS,
-        allow_feedback_capture: allowSave,
-        history: recentHistory(turns),
-        context_course_ids: contextCourseIds(turns),
-        ...(asked === null ? {} : { program_id: asked }),
-        ...(sent === null ? {} : { plan: planSelection(sent) }),
-      };
+  const send = useCallback(
+    (request: ChatRequest, retry?: Turn) => {
+      const query = request.query;
+      const asked = request.program_id ?? null;
+      const refused = request.plan ? choice : null;
       askWith({
         question: query,
-        allowSave,
+        allowSave: request.allow_feedback_capture === true,
+        request,
+        retry,
         source: chatSource(request, () => {
           // Only the plan that was refused, from the list it was chosen in: a choice made since, the same plan picked
           // again from a list asked for since included, stays.
@@ -237,16 +249,46 @@ export function SearchProvider({
         }),
       });
     },
-    [
-      allowSave,
-      askWith,
-      choice,
-      plan,
-      programId,
-      programShown,
-      queryClient,
-      turns,
-    ],
+    [askWith, choice, queryClient],
+  );
+
+  const ask = useCallback(
+    (question: string) => {
+      const query = question.trim();
+      if (query === '' || questionLength(query) > MAX_QUESTION_CHARS) return;
+      const asked = programShown ? programId : null;
+      const sent = asked === null ? null : plan;
+      send({
+        query,
+        k: RESULTS,
+        allow_feedback_capture: allowSave,
+        history: recentHistory(turns),
+        context_course_ids: contextCourseIds(turns),
+        ...(asked === null ? {} : { program_id: asked }),
+        ...(sent === null ? {} : { plan: planSelection(sent) }),
+      });
+    },
+    [allowSave, plan, programId, programShown, send, turns],
+  );
+
+  const chooseScope = useCallback(
+    (turn: Turn, id: string) => {
+      if (!turn.pending || turn !== turns.at(-1) || busy) return;
+      const { request, confirmation } = turn.pending;
+      const next = retryScope(request, confirmation, id);
+      if (!next) return;
+      // Consent can only narrow on replay. Page selectors remain independent.
+      // 中文：重问只取原许可和当前许可的交集，不写回页面选框。
+      send(
+        {
+          ...next,
+          allow_feedback_capture:
+            request.allow_feedback_capture === true && canSave.current,
+        },
+        turn,
+      );
+    },
+    [busy, send, turns],
   );
 
   const value = useMemo<SearchState>(
@@ -254,8 +296,14 @@ export function SearchProvider({
       turns,
       busy,
       ask,
+      chooseScope,
       programId,
-      chooseProgram,
+      chooseProgram: (id) => {
+        // Re-selecting this program can clear its plan, even if the ID stays.
+        // 中文：重选同一项目也会清掉方案，先让旧按钮失效。
+        invalidate();
+        setProgram(id);
+      },
       plans,
       plan,
       choosePlan,
@@ -269,8 +317,10 @@ export function SearchProvider({
       turns,
       busy,
       ask,
+      chooseScope,
       programId,
-      chooseProgram,
+      invalidate,
+      setProgram,
       plans,
       plan,
       choosePlan,

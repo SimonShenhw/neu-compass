@@ -169,6 +169,8 @@ function SearchColumn() {
   // focus (recheck 1 of round 34). So does focus left on nothing. Focus elsewhere, as in the ask box, stays there, for
   // the first question as for those after it (the focus rule of 10-25).
   const region = useRef<HTMLDivElement>(null);
+  const focusConversation = () =>
+    region.current?.focus({ preventScroll: true });
   const location = useLocation();
   const seen = useRef(search.turns.length);
   const arrived = useRef(showsNewestQuestion(location.state));
@@ -184,7 +186,7 @@ function SearchColumn() {
     const pressed = handOver.current;
     handOver.current = false;
     if (!asked || landing) return;
-    if (pressed || focusLost()) region.current?.focus({ preventScroll: true });
+    if (pressed || focusLost()) focusConversation();
     const questions = region.current?.querySelectorAll<HTMLElement>(
       '[data-kind="question"]',
     );
@@ -256,6 +258,12 @@ function SearchColumn() {
           openCourse(courseId, codeOf(courseId) ?? courseId)
         }
         onFollowUp={askFromButton}
+        onChooseScope={(turn, id) => {
+          // Same turn, no new scroll. Move focus before the pressed button disappears.
+          // 中文：同轮重问不再滚动，趁按钮还在把焦点交给对话。
+          focusConversation();
+          search.chooseScope(turn, id);
+        }}
         onFeedback={sendFeedback}
       />
     </div>

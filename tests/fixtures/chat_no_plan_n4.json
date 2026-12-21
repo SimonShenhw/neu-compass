@@ -1,0 +1,18 @@
+{
+  "normalization": [
+    "retrieval_ms",
+    "prompt_version"
+  ],
+  "turns": {
+    "filter_anchor:0": {
+      "http_status": 200,
+      "meta_sha256": "ddf0d439a990f5d306e821c831e6a9a6a664e4d0a70740590d3c97a9309cd4d4",
+      "course_block_sha256": "1a22ee67d2124b497b2a4c270957893b1959eeabac42ec7380bbd52d00bbc124"
+    },
+    "program_versioned:0": {
+      "http_status": 200,
+      "meta_sha256": "0348274ead4ecdeae99b9c0f48f2f429a64ab98df9b1cff4e6068316b8091e62",
+      "course_block_sha256": "b3477881e44add8a3d13f1fecb70d8908381f540eff5898de2c8e334da8a4d8b"
+    }
+  }
+}

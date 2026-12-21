@@ -1,0 +1,54 @@
+{
+  "legacy": {
+    "status_code": 409,
+    "error_type": "conflict",
+    "reason": "program_conflict",
+    "detail": "Synthetic detail"
+  },
+  "legacyPlan": {
+    "status_code": 409,
+    "error_type": "conflict",
+    "reason": "plan_stale",
+    "detail": "Synthetic detail"
+  },
+  "bad": {
+    "status_code": 409,
+    "error_type": "conflict",
+    "reason": "program_conflict",
+    "detail": "Synthetic detail",
+    "result": "needs_confirmation",
+    "lang": "zh",
+    "candidates": [
+      {
+        "id": "program:CS",
+        "type": "program",
+        "label": "计算机科学（CS）"
+      },
+      {
+        "id": "program:DS",
+        "type": "program",
+        "label": "   "
+      }
+    ]
+  },
+  "duplicate": {
+    "status_code": 409,
+    "error_type": "conflict",
+    "reason": "program_conflict",
+    "detail": "Synthetic detail",
+    "result": "needs_confirmation",
+    "lang": "zh",
+    "candidates": [
+      {
+        "id": "program:CS",
+        "type": "program",
+        "label": "计算机科学（CS）"
+      },
+      {
+        "id": "program:CS",
+        "type": "program",
+        "label": "数据科学（DS）"
+      }
+    ]
+  }
+}
