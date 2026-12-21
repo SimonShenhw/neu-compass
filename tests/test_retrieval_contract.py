@@ -129,13 +129,13 @@ def test_program_prefix_does_not_disable_rejection(api_client, monkeypatch, rout
             return gate
         module = "api.routes.chat" if route == "/chat" else "api.routes.search"
         monkeypatch.setattr(f"{module}.build_gate_fn", build_gate)
-    body = _response(api_client, route, {"query": "CS banana monkey yellow nonsense"})
+    body = _response(api_client, route, {"query": "CS courses, banana monkey yellow nonsense"})
     assert body["matched_via"] == "rejected"
     assert body["results"] == []
     assert body["rejection_reason"]
     if mode == "calibrated":
         assert len(calls) == 1
-        assert calls[0]["query"] == "CS banana monkey yellow nonsense"
+        assert calls[0]["query"] == "CS courses, banana monkey yellow nonsense"
 
 
 @pytest.mark.parametrize("route", ["/chat", "/search"])
@@ -154,8 +154,8 @@ def test_hyde_retry_preserves_effective_filters(api_client, monkeypatch, route) 
         filters_seen.append(dict(hard_filters or {}))
         return original_search(self, query, hard_filters=hard_filters, k=k)
     monkeypatch.setattr(HybridRetriever, "search", capture_search)
-    body = _response(api_client, route, {"query": "CS opaque topic", "credits": 4, "k": 1})
-    assert rescued_queries == ["CS opaque topic"]
+    body = _response(api_client, route, {"query": "CS courses, opaque topic", "credits": 4, "k": 1})
+    assert rescued_queries == ["CS courses, opaque topic"]
     assert filters_seen == [{"credits": 4, "primary_code_prefix": "CS"}] * 2
     assert [hit["course_id"] for hit in body["results"]] == ["c-cs-5800"]
 
@@ -176,7 +176,7 @@ def test_prefix_query_can_use_calibrated_crosslingual_acceptance(api_client, mon
             return False, "review crosslingual evidence accepted"
         return gate
     monkeypatch.setattr("api.routes.chat.build_gate_fn", build_gate)
-    body = _response(api_client, "/chat", {"query": "CS 算法相关课程"})
+    body = _response(api_client, "/chat", {"query": "CS 的课，算法相关课程"})
     assert body["matched_via"] == "hybrid"
     assert seen == [[0.044]]
     assert [hit["course_id"] for hit in body["results"]] == ["c-cs-5800"]
@@ -224,7 +224,7 @@ def test_high_confidence_prefix_rejection_skips_hyde(api_client, monkeypatch, ro
         return gate
     module = "api.routes.chat" if route == "/chat" else "api.routes.search"
     monkeypatch.setattr(f"{module}.build_gate_fn", build_gate)
-    body = _response(api_client, route, {"query": "CS banana monkey yellow nonsense"})
+    body = _response(api_client, route, {"query": "CS courses, banana monkey yellow nonsense"})
     assert body["matched_via"] == "rejected"
     assert body["results"] == []
 
@@ -256,7 +256,9 @@ def test_filtered_out_anchor_of_alternatives_question_falls_back_to_hybrid(ancho
     return EMPTY because the alias tier resolved the 4-credit anchor and the
     filter removed it. The question is about OTHER courses: hybrid answers it
     under the same filter (and the excluded anchor never comes back)."""
-    body = _response(anchor_client, route, {"query": "planning courses like CS 5800", "credits": 3})
+    # Name the provider separately, so the 3-credit alternative must still be a CS course.
+    # 中文：另行点明开课方，继续锁住三学分和开课方两个条件。
+    body = _response(anchor_client, route, {"query": "CS courses, planning courses like CS 5800", "credits": 3})
     assert body["matched_via"] == "hybrid"
     assert [hit["course_id"] for hit in body["results"]] == ["c-cs-5200"]
 

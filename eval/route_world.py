@@ -335,6 +335,17 @@ class SyntheticWorld:
                 self.stack.enter_context(patch.object(faiss, name, side_effect=lambda *a, **k: self.guard.deny("file_attempts")))
             self.stack.enter_context(patch.object(acronyms, "load_glossary", lambda path=None: SYNTHETIC_GLOSSARY))
             self.retrieval_traces = []
+            self.department_filters = []
+            original_search = hybrid_module.HybridRetriever.search
+
+            # Observe actual first-pass and retry filters, independent of tie ordering.
+            # 中文：直接记录首搜和重试是否按系过滤，不能靠并列课程恰好排进结果推测。
+            def capture_search(retriever, *args, **kwargs):
+                keys = {"primary_code_prefix", "primary_code_prefixes", "excluded_code_prefixes"}
+                self.department_filters.append(bool(keys.intersection(kwargs.get("hard_filters") or {})))
+                return original_search(retriever, *args, **kwargs)
+
+            self.stack.enter_context(patch.object(hybrid_module.HybridRetriever, "search", capture_search))
             original_fusion = hybrid_module.reciprocal_rank_fusion
 
             def capture_fusion(rankings, **kwargs):

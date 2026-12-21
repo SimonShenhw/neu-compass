@@ -3,19 +3,19 @@
 POST /chat —— 流式输出、基于检索证据的选课顾问（Week 6 PLAN §4.1）。
 
 Pipeline:
-  query
+  query → prepare_scope → confirmation, plan lookup or fixed answer when applicable
     → query_normalizer → AliasRepository.resolve  (cheap exact path)
     → HybridRetriever.search (k=5 by default)     (semantic fallback)
     → llm.prompts.chat_v4.build_prompt (history + explicit provenance/gaps)
     → Gemini stream (token-by-token)
 
-流水线：查询依次经过 query_normalizer → AliasRepository.resolve（低成本的
+流水线：先确认范围，按需取方案或发固定回答。普通查询依次经过 query_normalizer → AliasRepository.resolve（低成本的
 精确匹配路径），再到 HybridRetriever.search（默认 k=5，语义兜底路径），
 然后交给 llm.prompts.chat_v4.build_prompt（感知历史、区分来源与缺失值），
 最后由 Gemini 逐 token 流式输出。
 
 Wire format: NDJSON. One JSON object per line, chunks of:
-  {"type": "meta",  "matched_via": "alias|hybrid|empty",
+  {"type": "meta",  "matched_via": "context|alias|program|department|hybrid|empty|rejected",
                     "results": [{"course_id", "primary_code", "primary_name", "score"}]}
   {"type": "token", "text": "..."}     (zero or more)
   {"type": "error", "error_type": "upstream_error|no_answer|internal_error|daily_limit", "detail": "..."}
@@ -37,7 +37,6 @@ The web front end reads it with fetch and a stream reader (web/src/api/chatStrea
 from __future__ import annotations
 
 import json
-import re
 import sqlite3
 import time
 from collections.abc import Iterator as _Iter
@@ -59,8 +58,16 @@ from api.dependencies import (
     get_reranker,
 )
 from api.eval_marker import eval_user_id
-from api.exceptions import ChatConflict
-from api.models import ChatRequest
+from api.exceptions import ErrorResponse
+from api.models import SCOPE_CONFLICT_RESPONSE, ChatRequest
+from api.program_scope import (
+    RequestScope,
+    fixed_answer,
+    plan_selection,
+    prepare_scope,
+    program_shortcut,
+    resolve_ambiguous_program,
+)
 from api.query_fields import query_fields
 from api.routes.common import (
     BLEND_ALPHA,
@@ -72,56 +79,22 @@ from api.routes.common import (
     log_query,
     rerank_with_gate_and_rescue,
 )
-from db.alias_repository import AliasRepository
-from db.program_repository import ProgramAmbiguous, ProgramNotFound, ProgramRepository
-from db.program_plan_repository import ProgramPlanRepository
-from db.repository import CourseRepository
 from config import settings
+from db.alias_repository import AliasRepository
+from db.program_repository import ProgramAmbiguous, ProgramRepository
+from db.repository import CourseRepository
 from llm.gemini_client import GeminiError, error_log_fields
 from llm.prompts.chat_v4 import PROMPT_VERSION, build_prompt
-from llm.query_filter_extractor import extract_filters_adaptive
-from rag.followup import is_followup_query
 from rag.answer_evidence import build_answer_evidence, build_plan_context
+from rag.filters import scope_filters
+from rag.followup import is_followup_query
 from rag.hybrid import HybridRetriever
 from rag.query_normalizer import asks_for_alternatives, normalize_query_to_course_ids
 from rag.rejection import build_gate_fn
 from rag.reranker import CrossEncoderReranker
 from rag.retriever import SearchHit
 from schemas.course import DeliveryMode
-from schemas.plan_selection import PLAN_SELECTION_MESSAGES
-
-# Layer 3 (PLAN v3.0): regex detecting "first-semester / foundational" intent.
-# When this fires AND the user mentions a program prefix, we short-circuit
-# to the program ontology (programs + program_required_courses) instead of
-# guessing via hybrid retrieval. ASCII flag mirrors query_normalizer fix —
-# CJK chars don't act as word chars so '基础' boundary works correctly.
-# 中文（Layer 3，PLAN v3.0）：识别"第一学期/基础课"意图的正则。当它命中且
-# 用户提到了专业前缀时，直接短路到培养方案本体（programs +
-# program_required_courses），而不是靠混合检索去猜。ASCII 标志位与
-# query_normalizer 的修复思路一致 —— CJK 字符不算单词字符，因此 '基础' 的
-# 边界匹配才能正常工作。
-#
-# N25: 基础 / 入门 on their own are not that intent ("机器学习需要什么数学基础"
-# asks about background, not about courses). They count only when the same
-# sentence asks about choosing courses: 基础 / 入门 naming a course (基础课,
-# 基础一点的课, 入门级的课), or 选 / 推荐 / 哪些 / 有没有 anywhere in that
-# sentence, before or after. A sentence ends at 。！？!? or a line break.
-# English and the other signals are unchanged.
-# 中文（N25）：单独的「基础」「入门」不算这种意图（「机器学习需要什么数学基础」问的是
-# 背景知识，不是选课）。只有同一句里明确在问选课才算：「基础／入门」直接说的是课
-# （基础课、基础一点的课、入门级的课），或者这句里前后有「选／推荐／哪些／有没有」。
-# 一句话到 。！？!? 或换行为止。英文和其他信号不变。
-_SAME_SENTENCE = r"[^。！？!?\r\n]*"
-_ZH_BASICS = r"(?:基础|入门)"
-_ZH_CHOOSING = r"(?:选|推荐|哪些|有没有)"
-_FOUNDATIONAL_INTENT_RE = re.compile(
-    r"(?:first[- ]?semester|foundational|core course|"
-    r"第一(?:个)?学期|第一年|first[- ]?year|recommended for new|刚入学|"
-    rf"{_ZH_BASICS}(?:一点|一些|点|些)?(?:级|类)?的?课|"
-    rf"{_ZH_CHOOSING}{_SAME_SENTENCE}{_ZH_BASICS}|"
-    rf"{_ZH_BASICS}{_SAME_SENTENCE}{_ZH_CHOOSING})",
-    re.IGNORECASE,
-)
+from schemas.program_scope import _FOUNDATIONAL_INTENT_RE as _FOUNDATIONAL_INTENT_RE
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -178,18 +151,19 @@ def _log_chat_timing(
     "",
     summary="Streamed grounded course advisor (NDJSON)",
     description=(
-        "Streams a Gemini-generated answer grounded in the retrieved courses.\n\n"
+        "Streams a grounded answer or a fixed notice when no program plan is available.\n\n"
         "**Wire format**: `application/x-ndjson` — one JSON object per "
         "newline. Object types in order:\n\n"
-        "1. `{\"type\": \"meta\", \"matched_via\": \"alias|hybrid|empty\", "
+        "1. `{\"type\": \"meta\", \"matched_via\": \"context|alias|program|department|hybrid|empty|rejected\", "
         "\"retrieval_ms\": float, \"results\": [{course_id, primary_code, "
-        "primary_name, score, answer_evidence}, ...], prompt_version, notices?}` — emitted first so the client can "
+        "primary_name, score, answer_evidence}, ...], prompt_version, scope?, plan_context?, notices?}` "
+        "— emitted first so the client can "
         "render evidence bubbles before tokens land. `notices` appears only when "
         "non-empty, e.g. `program_schedule_unverified`: a first-semester/foundational "
         "question for a family whose version-scoped rules carry no verified schedule "
         "was answered from hybrid retrieval instead of a guessed sequence.\n"
         "2. `{\"type\": \"token\", \"text\": \"...\"}` — zero or more, "
-        "Gemini stream chunks.\n"
+        "model chunks or fixed no-plan text.\n"
         "3. `{\"type\": \"error\", \"error_type\": \"upstream_error|no_answer|internal_error|daily_limit\", "
         "\"detail\": \"...\"}` — only on stream failure, or `daily_limit` instead of tokens when "
         "today's model calls are used up (`MODEL_DAILY_CALL_LIMIT`). `detail` is fixed text, never the "
@@ -210,11 +184,9 @@ def _log_chat_timing(
             "description": "NDJSON event stream. See description for shape.",
             "content": {"application/x-ndjson": {}},
         },
-        422: {"description": "Invalid query / k / delivery_mode."},
-        409: {"description": "The selected plan cannot be confirmed, or the program selection is ambiguous or conflicts "
-                             "with the query's program prefix; `reason` says which (`plan_missing`, `plan_stale`, "
-                             "`plan_draft`, `plan_unusable`, `plan_unavailable`, `program_ambiguous`, "
-                             "`program_conflict`)."},
+        404: {"model": ErrorResponse, "description": "Selected program_id not found."},
+        409: SCOPE_CONFLICT_RESPONSE,
+        422: {"model": ErrorResponse, "description": "Invalid request or unoffered scope choice."},
     },
 )
 def chat(
@@ -273,32 +245,17 @@ def chat(
     started = time.perf_counter()
     retrieval_ms: float | None = None
     try:
-        program = None
-        if req.program_id is not None:
-            try:
-                program = program_repo.get_program(req.program_id)
-            except ProgramNotFound as exc:
-                raise HTTPException(status_code=404, detail="Selected program_id not found") from exc
-        plan = None
-        if req.plan is not None:
-            resolution = ProgramPlanRepository(conn).resolve_selection(req.plan)
-            if resolution.outcome != "selected":
-                # Controlled outcome and bounded plan ID only; no query/scope/exception reflection.
-                log.warning("chat.plan_selection", plan_outcome=resolution.outcome, plan_id=req.plan.plan_id)
-                raise ChatConflict("plan_" + resolution.outcome, PLAN_SELECTION_MESSAGES[resolution.outcome])
-            plan = resolution.plan
+        scope = prepare_scope(req, program_repo, conn, alias_repo)
+        program, plan = scope.program, scope.plan
         try:
             hits, matched_via, hard_filters, notices = _retrieve(
-                req, alias_repo, course_repo, hybrid, reranker, program_repo, conn,
+                req, alias_repo, course_repo, hybrid, reranker, conn, scope,
             )
         except ProgramAmbiguous as exc:
-            # The web front end words this refusal itself from `reason`; the detail, Chinese first, is for API clients and
-            # names the web's 「项目」 selector.
-            # 中文：新前端按 reason 用自己的话；detail（中文在前）给 API 的调用方，用新前端「项目」的名字。
-            choices = ", ".join(p.program_id for p in exc.programs)
-            raise ChatConflict("program_ambiguous", (
-                f"这个专业前缀对应多个项目，请先在「项目」里选择：{choices}。"
-            )) from exc
+            # Late repository failures use the same safe 409 as scope resolution.
+            # 中文：检索阶段仍可能报同前缀歧义，复用安全的 409，不泄露异常文本。
+            resolve_ambiguous_program(scope.decision, exc.programs, [])
+            raise  # Unreachable without a choice. 无选择时上面必定抛出 409。
         retrieval_ms = (time.perf_counter() - started) * 1000
 
         # Prefixes scope candidates, not relevance; keep the /search gate policy.
@@ -347,18 +304,21 @@ def chat(
             user_id=eval_user_id(x_eval_run),
         )
 
-        answer_evidence = build_answer_evidence(
-            conn, [hit.course for hit in hits], program_seed=matched_via == "program",
+        tokens = fixed_answer(scope, hits)
+        answer_evidence = {} if tokens is not None and not hits else build_answer_evidence(
+            conn, [hit.course for hit in hits], program_seed=scope.legacy_seed,
             **({"selected_year": plan.catalog_year} if plan is not None else {}),
         )
         # One placement result feeds the prompt and the meta, so the model and the evidence panel get the same positions.
         # 中文：提示词和 meta 用同一份课程位置结果，模型和证据面板拿到的位置相同。
         plan_context = build_plan_context(plan, [hit.course for hit in hits]) if plan is not None else None
-        prompt = build_prompt(
+        prompt = None if tokens is not None else build_prompt(
             req.query, hits,
             history=[t.model_dump() for t in req.history],
             evidence=answer_evidence, retrieval_mode=matched_via, notices=notices,
-            **({"plan": plan, "plan_context": plan_context, "program_name": program.full_name} if plan is not None else {}),
+            plan=plan, plan_context=plan_context, plan_origin=scope.plan_origin,
+            program_name=program.full_name if program else None,
+            program_prefix=scope.decision.program if scope.decision.action == "plan" else None,
         )
 
         # Meta first so the client can render evidence bubbles before LLM tokens land. It is built
@@ -388,6 +348,9 @@ def chat(
         # 中文：仅在非空时出现，旧的 meta 形状保持不变。
         if notices:
             meta_payload["notices"] = list(notices)
+        info = scope.info()
+        if info is not None:
+            meta_payload["scope"] = info.model_dump(mode="json", exclude_unset=True)
         if plan_context is not None:
             meta_payload["plan_context"] = plan_context.model_dump(mode="json")
         meta_line = (json.dumps(meta_payload) + "\n").encode("utf-8")
@@ -408,7 +371,7 @@ def chat(
 
         # One place right before the model call; none left means no call today (batch T, P5).
         # 中文：调用模型之前占一个名额；没有名额今天就不调用（T 批，P5）。
-        if budget is not None and not budget.acquire():
+        if tokens is None and budget is not None and not budget.acquire():
             yield _stream_error_event("daily_limit")
             _log_chat_timing(started, retrieval_ms, None, "first_token", "daily_limit")
             yield (json.dumps({"type": "done"}) + "\n").encode("utf-8")
@@ -427,7 +390,8 @@ def chat(
         failed_stage: str | None = None
         failure_type: str | None = None
         try:
-            for chunk in stream_fn(prompt):
+            chunks = tokens if tokens is not None else stream_fn(prompt)
+            for chunk in chunks:
                 if not isinstance(chunk, str):
                     raise TypeError('Chat tokens must be text')
                 if capture_answer and chunk:
@@ -460,8 +424,13 @@ def chat(
 
         else:
             if capture_answer and ''.join(answer_parts).strip():
-                feedback_receipt = _store_completed_answer(conn, query_log_id,
-                    ''.join(answer_parts), req)
+                # Only the effective selection belongs to this answer. Never overwrite the page request.
+                # 中文：反馈只关联本问有效的项目和方案，页面请求保持原样。
+                effective = req.model_copy(update={
+                    "program_id": program.program_id if program else None,
+                    "plan": plan_selection(plan) if plan else None,
+                })
+                feedback_receipt = _store_completed_answer(conn, query_log_id, ''.join(answer_parts), effective)
         _log_chat_timing(started, retrieval_ms, first_token_at, failed_stage, failure_type)
         done: dict[str, Any] = {"type": "done"}
         if feedback_receipt is not None:
@@ -507,70 +476,17 @@ def _retrieve(
     course_repo: CourseRepository,
     hybrid: HybridRetriever,
     reranker: CrossEncoderReranker | None,
-    program_repo: ProgramRepository,
     conn: sqlite3.Connection,
+    scope: RequestScope,
 ) -> tuple[list[SearchHit], str, dict[str, object], list[str]]:
-    """Multi-tier retrieval: hits, route, effective hard filters, notices.
-
-    多层级检索，返回命中、路由、实际生效的硬筛选条件和提示码。
-
-    Tier order (most-specific first; first hit wins):
-
-      0. **context** — a follow-up resolves previously returned course IDs.
-      1. **alias** — explicit course-code or slang resolution via
-         v_course_lookup. Cheapest path; bypasses hybrid + reranker.
-      2. **program** (Layer 3) — prefix or explicit program_id plus
-         "first-semester / foundational" intent. Ambiguity requires selection
-         (409). A family with stored version-scoped rules but no verified
-         schedule falls through to hybrid with the
-         `program_schedule_unverified` notice — never the legacy guessed
-         sequence, never an error. Only legacy-only families retain the
-         unverified semester=1 shortcut.
-      3. **hybrid** — BM25 + vector fusion over the indexed corpus, with
-         Layer 2 program-prefix pre-filter applied at the SQLite layer.
-         Caller runs reranker reject on this output.
-      4. **empty** — nothing surfaced anywhere.
-
-    层级顺序（从最具体到最泛，第一个命中者获胜）：
-
-      0. **context** —— 追问解析上一轮返回的课程 ID。
-      1. **alias** —— 经 v_course_lookup 显式解析课程代码或俗称。代价最低
-         的路径；完全绕开 hybrid + reranker。
-      2. **program**（Layer 3）—— 前缀或显式项目加"第一学期/基础课"意图。
-         歧义需选择（409）；已有版本化规则却无核验学期安排时，带
-         `program_schedule_unverified` 提示码落到 hybrid —— 不用旧猜测顺序，
-         也不报错。仅旧 seed 项目保留未核验的 semester=1 捷径，不代表注册资格。
-      3. **hybrid** —— 在已索引语料上融合 BM25 + 向量，并在 SQLite 层
-         应用 Layer 2 的专业前缀预过滤。调用方会对这一路输出跑 reranker
-         拒答检查。
-      4. **empty** —— 哪一路都没有命中。
-
-    Return the effective filters so an optional HyDE retry cannot lose the
-    extracted prefix. Exact shortcuts filter BEFORE top-k and do not replace
-    an excluded referent with unrelated hybrid results.
-    中文：返回生效筛选供 HyDE 复用；精确入口先筛选再截断，不用无关课程替代。
-
-    When a reranker is available the hybrid leg requests a wider pool
-    (RERANK_POOL_SIZE=20) so the reranker has room to reorder.
-
-    有 reranker 可用时，hybrid 这一路会请求更大的候选池
-    （RERANK_POOL_SIZE=20），给 reranker 留出重新排序的空间。
+    """Resolve the target before shortcuts. Return effective filters for the same HyDE retry.
+    中文：确认后才取课，所有入口在截断前用同一组条件，重试仍用这组条件。
     """
-    # Tier 0: conversation context (2026-06 continuity). A follow-up that
-    # references "this course" without naming one resolves against the
-    # previous turn's evidence (context_course_ids from the client) —
-    # otherwise retrieval runs on a query with zero course signal, returns
-    # noise, and the user gets "找不到匹配课程" right after discussing the
-    # course. score=1.0 like the alias tier: the referent is explicit, no
-    # ranking or rejection gate applies.
-    # 中文：Tier 0：对话上下文（2026-06 连续性功能）。追问中提到"这门课"却
-    # 没点名具体是哪门时，靠上一轮的证据（客户端传来的 context_course_ids）
-    # 来解析所指 —— 否则检索会在一个不含任何课程信号的查询上运行，返回
-    # 噪声，用户在刚讨论完某门课后却收到"找不到匹配课程"。score=1.0 与
-    # 别名层一样：所指对象已经明确，不需要跑排序或拒答门。
-    hard_filters = build_hard_filters(req)
-    notices: list[str] = []
-    if req.context_course_ids and is_followup_query(req.query):
+    d = scope.decision
+    hard_filters = {**build_hard_filters(req), **scope_filters(d)}
+    notices = scope.notices
+    if (req.context_course_ids and not d.missing_plan_for and scope.codes is None
+            and (d.action != "plan" or d.intent == "credit") and is_followup_query(req.query)):
         ctx_courses = course_repo.get_batch(req.context_course_ids)
         if ctx_courses:
             courses = filter_courses(conn, [
@@ -580,9 +496,16 @@ def _retrieve(
             log.info("chat.context_path", **query_fields(req.query), count=len(ctx_hits))
             return ctx_hits, ("context" if ctx_hits else "empty"), hard_filters, notices
 
+    shortcut = program_shortcut(req, scope, hard_filters, course_repo, conn)
+    if shortcut is not None:
+        hits, via = shortcut
+        return hits, via, hard_filters, notices
+
     # Exact references obey filters without becoming unrelated semantic searches.
     # 中文：精确课程引用也遵守筛选，不将排除的课程替换成语义检索结果。
-    alias_ids = normalize_query_to_course_ids(req.query, alias_repo=alias_repo)
+    alias_ids = [] if d.action == "plan" or d.missing_plan_for else normalize_query_to_course_ids(
+        req.query, alias_repo=alias_repo,
+    )
     if alias_ids:
         alias_courses = course_repo.get_batch(alias_ids)
         if alias_courses:
@@ -598,76 +521,15 @@ def _retrieve(
                 return hits, ("alias" if hits else "empty"), hard_filters, notices
             log.info("chat.alias_anchor_filtered_fallback", **query_fields(req.query))
 
-    # Layer 2 + Layer 3: extract program prefix from query (regex first).
-    # 中文：Layer 2 + Layer 3：从查询中抽取专业前缀（优先走正则）。
-    extracted = extract_filters_adaptive(req.query, llm_fn=None)
-
-    # Tier 2: prefix or explicit family plus foundational intent. Resolve
-    # ambiguity before retrieval; scoped rule documents never imply a schedule.
-    # Unseeded families/other intents continue to hybrid as before.
-    # 中文：前缀或显式项目加基础课意图；先消除歧义，版本化规则不等于学期安排。
-    if (
-        (extracted.program_prefix is not None or req.program_id is not None)
-        and _FOUNDATIONAL_INTENT_RE.search(req.query)
-    ):
-        program = (program_repo.get_program(req.program_id) if req.program_id
-                   else program_repo.find_by_prefix(extracted.program_prefix))
-        if program is not None:
-            if req.program_id and extracted.program_prefix and program.prefix.upper() != extracted.program_prefix.upper():
-                raise ChatConflict("program_conflict", (
-                    "「项目」里选的项目与问题里的专业前缀不一致；请改回「不指定」或改写问题。"
-                    " (Selected program_id conflicts with the detected program prefix.)"
-                ))
-            if ProgramPlanRepository(conn).has_records_for_program(program.program_id):
-                # Version-scoped rules exist but no verified schedule does. The
-                # legacy guessed sequence must stay off — but this is the most
-                # common onboarding question, so answer it (hybrid, below) and
-                # say plainly that no verified schedule exists, never a 409.
-                # 中文：已有版本化规则、但没有核验过的学期安排。旧的猜测顺序仍然
-                # 不用 —— 但这是新生最常问的问题，所以走下面的 hybrid 照常回答，
-                # 并明确说明没有核验的学期安排，而不是返回 409。
-                notices.append("program_schedule_unverified")
-                log.info("chat.program_schedule_unverified", program_id=program.program_id)
-            else:
-                edges = program_repo.list_required_courses(
-                    program.program_id, semester=1,
-                )
-                program_courses = course_repo.get_batch([edge.course_id for edge in edges])
-                for edge in edges:
-                    if edge.course_id not in program_courses:
-                        log.warning(
-                            "chat.program_dangling", program_id=program.program_id,
-                            course_id=edge.course_id,
-                        )
-                if program_courses:
-                    courses = filter_courses(conn, [
-                        program_courses[edge.course_id] for edge in edges
-                        if edge.course_id in program_courses
-                    ], hard_filters)
-                    program_hits = [
-                        SearchHit(course=course, score=1.0) for course in courses[: req.k]
-                    ]
-                    log.info(
-                        "chat.program_path", program_id=program.program_id,
-                        prefix=program.prefix, count=len(program_hits),
-                    )
-                    return program_hits, ("program" if program_hits else "empty"), hard_filters, notices
-
-    # Tier 3: hybrid with Layer 2 prefix pre-filter.
-    # 中文：Tier 3：带 Layer 2 前缀预过滤的 hybrid。
-    prefix_applied = not extracted.is_empty()
-    if prefix_applied:
-        hard_filters.update(extracted.to_hard_filter())
+    # The original text remains available to the gate and prompt.
+    # 中文：只有检索使用去掉范围短语的副本，拒答门和提示词保留原问。
+    retrieval_query = d.retrieval_query
+    if d.action == "filter":
         log.info(
             "chat.prefilter_applied",
-            program_prefix=extracted.program_prefix,
-            **query_fields(extracted.sanitized_query, "sanitized_query"),
+            program_prefix=hard_filters.get("primary_code_prefix"),
+            **query_fields(retrieval_query, "sanitized_query"),
         )
-    retrieval_query = (
-        extracted.sanitized_query
-        if prefix_applied and extracted.sanitized_query
-        else req.query
-    )
     pool_size = max(req.k, RERANK_POOL_SIZE) if reranker is not None else req.k
     hits = hybrid.search(retrieval_query, hard_filters=hard_filters or None, k=pool_size)
     return hits, ("hybrid" if hits else "empty"), hard_filters, notices

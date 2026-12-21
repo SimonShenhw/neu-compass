@@ -72,6 +72,9 @@ def test_the_eval_asks_for_ten_courses_as_the_pages_do():
 @pytest.mark.parametrize("status,body,headers,line", [
     (400, {"detail": "the API's own words"}, {}, "the API's own words"),
     (409, {"detail": "冲突的原话", "reason": "program_conflict"}, {}, "冲突的原话"),
+    (409, {"detail": "确认范围", "reason": "program_conflict", "result": "needs_confirmation",
+           "lang": "zh", "candidates": [{"id": "program:CS", "type": "program", "label": "计算机科学"},
+                                         {"id": "program:DS", "type": "program", "label": "数据科学"}]}, {}, "确认范围"),
     (422, {"detail": [{"loc": ["body", "query"]}]}, {}, GENERIC),  # A detail that is not text. 中文：detail 不是文字。
     (400, ["a list"], {}, GENERIC),
     (404, None, {}, GENERIC),  # Not JSON. 中文：不是 JSON。

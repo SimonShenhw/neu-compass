@@ -101,16 +101,17 @@ def decision_client(api_client, monkeypatch):
     return state
 
 
-def request(state, route, payload, via, ids, *, reason=None, telemetry=None):
+def request(state, route, payload, via, ids, *, reason=None, telemetry=None, scope=None):
     with capture_logs() as logs:
         response = state.client.post(route, json=payload, headers={"X-Eval-Run": "sim02-parity"})
     assert response.status_code == 200, response.text
+    extra_keys = {"scope"} if scope else set()
     if route == "/chat":
         assert response.headers["content-type"].startswith("application/x-ndjson")
         events = [json.loads(line) for line in response.text.splitlines()]
         body = events[0]
         assert body["type"] == "meta"
-        assert set(body) == {"type", "matched_via", "retrieval_ms", "prompt_version", "results"} | (
+        assert set(body) == extra_keys | {"type", "matched_via", "retrieval_ms", "prompt_version", "results"} | (
             {"rejection_reason"} if reason is not None else set())
         assert events[1:] == [{"type": "token", "text": "fixed "}, {"type": "token", "text": "answer"},
                               {"type": "done"}]
@@ -118,9 +119,10 @@ def request(state, route, payload, via, ids, *, reason=None, telemetry=None):
         assert ("rejection_reason" in body) is (reason is not None)
     else:
         body = response.json()
-        assert set(body) == {"query", "k", "matched_via", "results", "latency_ms", "rejection_reason"}
+        assert set(body) == extra_keys | {"query", "k", "matched_via", "results", "latency_ms", "rejection_reason"}
         assert body["query"] == payload["query"] and body["k"] == payload.get("k", 10)
         assert all(hit["matched_via"] == via for hit in body["results"])
+    assert body.get("scope") == scope
     assert body["matched_via"] == via
     assert [hit["course_id"] for hit in body["results"]] == ids
     assert body.get("rejection_reason") == reason
@@ -160,15 +162,17 @@ def test_threshold_path_characterization(decision_client, route, scenario):
         if scenario == "rescue_success":
             ids, via, reason, telemetry = [IDS[0]], "hybrid", None, "hyde_rescued"
     body, logs = request(state, route, {"query": query, "k": 1}, via, ids, reason=reason, telemetry=telemetry)
-    filters = {"primary_code_prefix": "CS"} if scenario == "code_guard" else {}
+    # The rescue guard still sees the entire code, which no longer restricts the candidate pool.
+    # 中文：课号不再限系，仍要把完整课号交给救援保护逻辑。
+    filters = {}
     pool = 1 if scenario == "no_reranker" else search.RERANK_POOL_SIZE
-    assert state.hybrid.calls[0] == ("9999" if scenario == "code_guard" else query, filters, pool)
+    assert state.hybrid.calls[0] == (query, filters, pool)
     retry = scenario in {"rescue_success", "rescue_empty"}
     assert state.hybrid.calls[1:] == ([(f"{query}\n\n{EXPANSION}", filters, pool)] if retry else [])
     expected_rescues = [query] if scenario.startswith("rescue_") else []
     assert state.rescue_calls == expected_rescues
     passes = 0 if scenario in {"empty", "no_reranker"} else (2 if scenario == "rescue_success" else 1)
-    assert state.reranker.calls == [(query, RAW if not filters else [RAW[0]])] * passes
+    assert state.reranker.calls == [(query, RAW)] * passes
     assert state.gate_features == []
     if scenario == "hybrid":
         assert body["results"][0]["score"] == pytest.approx(0.7348469228349535)
@@ -176,7 +180,7 @@ def test_threshold_path_characterization(decision_client, route, scenario):
         rejected = [entry for entry in logs if entry["event"] == "search.rejected"]
         assert len(rejected) == 1
         assert rejected[0]["max_sigmoid"] == 0.0
-        assert rejected[0]["n_candidates"] == (1 if filters else 3)
+        assert rejected[0]["n_candidates"] == 3
     if telemetry == "hyde_rescued":
         assert len([entry for entry in logs if entry["event"] == f"{route[1:]}.hyde_rescued"]) == 1
 
@@ -212,17 +216,39 @@ def test_calibrated_path_characterization(decision_client, monkeypatch, route, m
 
 
 @pytest.mark.parametrize("route", ["/search", "/chat"])
+def test_filtered_unknown_code_rejects_the_single_candidate_without_rescue(decision_client, route):
+    """M9. Keep code protection after narrowing the pool. 中文：限系、未知课号、禁救援和拒答日志一起验。"""
+    state = decision_client
+    state.enable_rescue()
+    state.reranker.scores = [0.0]
+    query = "CS courses, CS 9999"
+    _, logs = request(state, route, {"query": query, "k": 1}, "rejected", [], reason=REASON,
+                      scope={"action": "filter", "include": ["CS"]})
+    assert state.hybrid.calls == [("CS 9999", {"primary_code_prefix": "CS"}, search.RERANK_POOL_SIZE)]
+    assert state.reranker.calls == [(query, [RAW[0]])]
+    assert not state.rescue_calls
+    if route == "/search":
+        rejected = [row for row in logs if row["event"] == "search.rejected"]
+        assert len(rejected) == 1
+        assert rejected[0]["n_candidates"] == 1 and rejected[0]["max_sigmoid"] == 0.0
+    else:
+        retrieved = [row for row in logs if row["event"] == "chat.retrieved"]
+        assert len(retrieved) == 1
+        assert retrieved[0]["rejection_reason"] == REASON and retrieved[0]["count"] == 0
+
+
+@pytest.mark.parametrize("route", ["/search", "/chat"])
 def test_rescue_preserves_effective_filters_and_original_query(decision_client, route):
     state = decision_client
     state.reranker.scores = [0.0] * 3
     state.enable_rescue()
-    request(state, route, {"query": "CS opaque topic", "credits": 4, "k": 1}, "hybrid", [IDS[0]],
-            telemetry="hyde_rescued")
+    request(state, route, {"query": "CS courses, opaque topic", "credits": 4, "k": 1}, "hybrid", [IDS[0]],
+            telemetry="hyde_rescued", scope={"action": "filter", "include": ["CS"]})
     filters = {"credits": 4, "primary_code_prefix": "CS"}
     assert state.hybrid.calls == [("opaque topic", filters, search.RERANK_POOL_SIZE),
-                                  (f"CS opaque topic\n\n{EXPANSION}", filters, search.RERANK_POOL_SIZE)]
-    assert state.reranker.calls == [("CS opaque topic", [RAW[0]])] * 2
-    assert state.rescue_calls == ["CS opaque topic"]
+                                  (f"CS courses, opaque topic\n\n{EXPANSION}", filters, search.RERANK_POOL_SIZE)]
+    assert state.reranker.calls == [("CS courses, opaque topic", [RAW[0]])] * 2
+    assert state.rescue_calls == ["CS courses, opaque topic"]
 
 
 @pytest.mark.parametrize("route", ["/search", "/chat"])
@@ -258,8 +284,21 @@ def test_chat_shortcuts_skip_the_decision(decision_client, branch):
         programs.upsert_required_course(ProgramRequiredCourse(program_id="cs-parity", course_id=IDS[0],
                                         requirement_type="foundation", semester_recommended=1))
         payload = {"query": "CS major first semester", "k": 1}
-    request(state, "/chat", payload, branch, [IDS[0]])
+    scope = {"action": "plan", "program_id": "cs-parity", "legacy_seed": True} if branch == "program" else None
+    request(state, "/chat", payload, branch, [IDS[0]], scope=scope)
     assert state.hybrid.calls == state.reranker.calls == state.rescue_calls == state.gate_features == []
+
+
+@pytest.mark.parametrize("route", ["/search", "/chat"])
+def test_three_credit_anchor_reaches_other_departments_with_original_query(decision_client, route):
+    """M9. The anchor is not a department filter. 中文：仅以四学分课作锚，两路都保留原问并重排三学分课。"""
+    state = decision_client
+    query = "planning courses like CS 5800"
+    request(state, route, {"query": query, "credits": 3, "k": 1}, "hybrid", [IDS[2]])
+    assert state.hybrid.calls == [(query, {"credits": 3}, search.RERANK_POOL_SIZE)]
+    assert state.reranker.calls == [(query, [RAW[2]])]
+    if route == "/chat":
+        assert json.dumps(query) in state.prompts[0]
 
 
 @pytest.mark.parametrize("route", ["/search", "/chat"])
@@ -270,10 +309,11 @@ def test_filtered_alternative_anchor_still_reaches_hybrid(decision_client, route
                 raw_text="database query planning")
     repo.mark_indexed("c-cs-5200")
     state.hybrid.ids.append("c-cs-5200")
-    request(state, route, {"query": "planning courses like CS 5800", "credits": 3, "k": 1}, "hybrid", ["c-cs-5200"])
+    request(state, route, {"query": "CS courses, planning courses like CS 5800", "credits": 3, "k": 1},
+            "hybrid", ["c-cs-5200"], scope={"action": "filter", "include": ["CS"]})
     assert len(state.hybrid.calls) == 1
     assert state.hybrid.calls[0][1] == {"credits": 3, "primary_code_prefix": "CS"}
-    assert state.reranker.calls == [("planning courses like CS 5800", ["database query planning"])]
+    assert state.reranker.calls == [("CS courses, planning courses like CS 5800", ["database query planning"])]
 
 
 @pytest.mark.parametrize("route", ["/search", "/chat"])

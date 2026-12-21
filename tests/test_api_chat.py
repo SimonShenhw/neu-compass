@@ -417,22 +417,22 @@ def test_chat_program_path_for_first_semester_query(api_client: TestClient) -> N
     assert "c-aai-6600" in course_ids
 
 
-def test_chat_program_path_falls_through_when_program_not_seeded(
+def test_chat_missing_program_does_not_substitute_department_courses(
     api_client: TestClient,
 ) -> None:
-    """If the prefix is detected but no program is seeded for it, we must
-    NOT short-circuit to a 'program' path with empty results — fall
-    through to hybrid (Layer 2 prefix filter still applied)."""
-    _override_stream(api_client, lambda p: iter(["ok"]))
+    """A missing program cannot supply a schedule or a course recommendation.
+    中文：项目未收录，不能用同前缀课程代替项目安排。
+    """
+    _override_stream(api_client, lambda _: pytest.fail("unexpected generation"))
     r = api_client.post(
         "/chat",
         json={"query": "DS 专业第一学期推荐", "k": 5},
     )
     meta = _parse_ndjson(r.text)[0]
-    # No DS program seeded → program path skipped → falls through to hybrid
-    # (which then either succeeds or gets rejected by the reranker, but
-    # never reports matched_via='program').
-    assert meta["matched_via"] != "program"
+    assert r.status_code == 200
+    assert meta["matched_via"] == "empty" and meta["results"] == []
+    assert meta["notices"] == ["program_unavailable"]
+    assert meta["scope"] == {"action": "no_plan", "missing_plan_for": "DS"}
 
 
 def test_chat_program_path_skipped_without_foundational_intent(

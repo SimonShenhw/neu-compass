@@ -1,0 +1,75 @@
+{
+  "zh": [
+    {
+      "type": "meta",
+      "matched_via": "empty",
+      "results": []
+    },
+    {
+      "type": "token",
+      "text": "已按本问确认的项目核对。"
+    },
+    {
+      "type": "done"
+    }
+  ],
+  "en": [
+    {
+      "type": "meta",
+      "matched_via": "empty",
+      "results": []
+    },
+    {
+      "type": "token",
+      "text": "No matching courses for this question."
+    },
+    {
+      "type": "done"
+    }
+  ],
+  "reference": [
+    {
+      "type": "meta",
+      "matched_via": "empty",
+      "results": [],
+      "notices": ["no_plan_reference"]
+    },
+    {
+      "type": "token",
+      "text": "本站没有 IE 培养方案。没有符合条件的参考课。"
+    },
+    {
+      "type": "done"
+    }
+  ],
+  "only": [
+    {
+      "type": "meta",
+      "matched_via": "empty",
+      "results": [],
+      "notices": ["no_plan_only"]
+    },
+    {
+      "type": "token",
+      "text": "No BINF plan is available here. I cannot confirm requirements. Ask for suggestions to see courses offered by BINF."
+    },
+    {
+      "type": "done"
+    }
+  ],
+  "unavailable": [
+    {
+      "type": "meta",
+      "matched_via": "empty",
+      "results": [],
+      "notices": ["program_unavailable"]
+    },
+    {
+      "type": "token",
+      "text": "本站暂时无法核对 DS 的培养方案。"
+    },
+    {
+      "type": "done"
+    }
+  ]
+}

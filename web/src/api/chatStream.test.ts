@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import confirmations from '../fixtures/n4/confirmations.json';
+import refusals from '../fixtures/n4/refusals.json';
 import {
   MAX_LINE_CHARS,
   STREAM_MESSAGES,
@@ -365,6 +367,41 @@ describe('a broken stream', () => {
 });
 
 describe('before the stream starts', () => {
+  it('shares validated confirmations without emitting a stream or retrying', async () => {
+    for (const [body, expected] of [
+      [confirmations.departmentEn, confirmations.departmentEn.candidates],
+      [confirmations.planZh, confirmations.planZh.candidates],
+      [refusals.legacy, null],
+      [refusals.bad, null],
+      [refusals.legacyPlan, null],
+    ] as const) {
+      const send = respond(json(body, 409));
+      const error = await failureOf(streamChat(REQUEST).next());
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error).toMatchObject({
+        status: 409,
+        reason: body.reason,
+        confirmation: expected ? { candidates: expected } : null,
+      });
+      expect(JSON.stringify(error)).not.toContain('Synthetic detail');
+      expect(send).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('drops a confirmation cancelled while reading its body', async () => {
+    const controller = new AbortController();
+    const response = json(confirmations.programEn, 409);
+    const read = vi.spyOn(response, 'text').mockImplementation(async () => {
+      controller.abort();
+      return JSON.stringify(confirmations.programEn);
+    });
+    const send = respond(response);
+    const stream = streamChat(REQUEST, { signal: controller.signal });
+    expect(await failureOf(stream.next())).toBe(controller.signal.reason);
+    expect(read).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledOnce();
+  });
+
   it('a refusal is an ApiError, as for any request, and never sent again', async () => {
     for (const [response, expected] of [
       [

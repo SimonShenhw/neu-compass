@@ -75,6 +75,7 @@ function setup({
     turns: [],
     busy,
     ask: vi.fn(),
+    chooseScope: vi.fn(),
     programId: null,
     chooseProgram: vi.fn(),
     plans: [],

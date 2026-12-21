@@ -45,14 +45,14 @@ class ScopeDecision:
     lang: str = "zh"
 
 
-# Keep the same-sentence test during the transition from the chat route.
-# 中文：第一批不改路由，暂时保留相同的基础课同句判断，接线时由路由导入这里的定义。
+# Both routes use this same-sentence test. The chat module re-exports it for compatibility.
+# 中文：两端共用基础课的同句判断，聊天路由保留原导入名。
 _SAME_SENTENCE = r"[^。！？!?\r\n]*"
 _ZH_BASICS = r"(?:基础|入门)"
 _ZH_CHOOSING = r"(?:选|推荐|哪些|有没有)"
+_TERM = r"first[- ]?semester|第一(?:个)?学期|第一年|first[- ]?year|recommended for new|刚入学"
 _FOUNDATIONAL_INTENT_RE = re.compile(
-    r"(?:first[- ]?semester|foundational|core course|"
-    r"第一(?:个)?学期|第一年|first[- ]?year|recommended for new|刚入学|"
+    rf"(?:{_TERM}|foundational|core course|"
     rf"{_ZH_BASICS}(?:一点|一些|点|些)?(?:级|类)?的?课|"
     rf"{_ZH_CHOOSING}{_SAME_SENTENCE}{_ZH_BASICS}|"
     rf"{_ZH_BASICS}{_SAME_SENTENCE}{_ZH_CHOOSING})",
@@ -63,10 +63,22 @@ _CREDIT = re.compile(
     r"(?:计入|计进|算入|算进|抵扣|算不算|(?<!计)算(?!法)).{0,8}(?:学分|毕业|要求)|"
     r"\b(?:count(?:s|ed)? (?:for|towards?)|transfer credit|apply towards?)\b", re.I,
 )
+# Strong plan questions can use the page program. Generic needs must bind to a
+# named target on the appropriate side, never just the speaker's identity.
+# 中文：方案专用问法可用页面项目。泛问法必须在目标位置点名项目，不能拿自述身份补位。
 _RULES = re.compile(
-    r"必修|必选课|必须(?:选|修)|(?:培养|毕业|学位|项目)(?:方案|要求)|"
+    r"核心课|必修|必选课|必须(?:选|修)|(?:培养|毕业|学位|项目)(?:方案|要求)|"
     r"\b(?:(?:degree|graduation|program|core) requirements?|(?:core|required) (?:courses?|classes)|"
-    r"requirements? for|required for|curriculum|degree plan)\b", re.I,
+    r"required for (?:(?:the|my|this|an?) )?(?:degree|program|major|graduation)|"
+    r"requirements? for|curriculum|degree plan)\b", re.I,
+)
+_NEED_AFTER = re.compile(
+    r"^\s*(?:的?(?:专业|项目|硕士|学位)\s*)?(?:的?学生\s*)?(?:毕业)?"
+    r"(?:一般|一共|总共|至少|主要|分别|都)?需?要[修上选]\s*(?:哪些|什么|哪几|几门|多少|的课)",
+)
+_NEED_BEFORE = re.compile(r"\b(?:need(?:ed)?(?: to take)?|required) for(?: the| my| an?)?\s*$", re.I)
+_SCHEDULE = re.compile(
+    rf"{_TERM}|新生\s*(?:(?:该|应该|一般|怎么|如何|要|能|可以)\s*)?(?:选|修|上|推荐)", re.I,
 )
 _ELIGIBILITY = re.compile(
     r"(?<!都)能选(?:哪些|什么|哪几)|可以(?:选|修)(?:哪些|什么|哪几)|可选课程|"
@@ -75,14 +87,16 @@ _ELIGIBILITY = re.compile(
 )
 
 
-def _intent(text: str) -> Intent | None:
+def _intent(text: str, *, has_provider: bool) -> Intent | None:
     if _CREDIT.search(text):
         return "credit"
     if _RULES.search(text):
         return "requirements"
     if _ELIGIBILITY.search(text):
         return "eligibility"
-    if _FOUNDATIONAL_INTENT_RE.search(text):
+    # Introductory courses from a department can be a plain search. An explicit
+    # semester still needs the plan. 中文：「某系入门课」可直接搜，明问学期安排则查方案。
+    if _SCHEDULE.search(text) or (not has_provider and _FOUNDATIONAL_INTENT_RE.search(text)):
         return "schedule"
     return None
 
@@ -101,6 +115,9 @@ _NAMES = {
 }
 _DEGREES = {name.lower() for row in PROGRAM_NAMES.values() for name in row.degrees}
 _MARKED = {name for row in PROGRAM_NAMES.values() for name in row.marked}
+# A short marked name may follow a function word, verb or conjunction. A noun
+# stem usually forms a compound instead. 中文：汉字紧邻短名时，只放行虚词、动词和连词。
+_SHORT_BOUNDARIES = frozenset("是些和与及跟或者看找选要读学上修在的个不没除了只都对从搜有么荐于下进扣")
 _COMMON_WORDS = {PROGRAM_NAMES[code].en.lower() for code in ("MATH", "ALY", "STAT")}
 
 
@@ -127,6 +144,20 @@ _IDENTITY = re.compile(
     r"(?:我是|我在读|我读(?:的)?(?:是)?|我的专业是|我主修|"
     r"\bi(?:'m|’m| am| study| major in)(?: (?:an?|in|in the))?)\s*$", re.I,
 )
+# Match a statement of past study. A course level ("undergraduate CS courses")
+# is not a student identity. 中文：只认学习经历句式，本科课程的层级不能充当学生背景。
+_PRIOR_STUDY = r"(?:undergrad(?:uate)?|bachelor(?:['’]s)?)\b"
+_PRIOR_LEFT = re.compile(
+    r"(?:本科\s*(?:(?:专业|主修)?是[学读]?|[学读](?:过|的)(?:是)?|主修)|我本科[学读]|"
+    r"(?:以前|之前)\s*(?:是|主修|[学读](?:过|的)?(?:是)?)|"
+    rf"\b(?:(?:my|an?) )?(?:{_PRIOR_STUDY}|background)(?: (?:degree|major|studies))?"
+    r"(?: (?:was|is)(?: in)?| in))\s*$", re.I,
+)
+_PRIOR_RIGHT = re.compile(
+    rf"^\s*(?:是我(?:的)?本科|背景|background\b|(?:was my|as an?) {_PRIOR_STUDY})", re.I,
+)
+_PAST_IDENTITY = re.compile(r"(?:我是|我读的是|\bi was(?: an?)?|\bi majored in)\s*$", re.I)
+_PAST_LEVEL = re.compile(rf"^\s*(?:本科|(?:in )?{_PRIOR_STUDY})", re.I)
 _PROGRAM = re.compile(r"^\s*(?:专业|项目(?!实践)|硕士|学位|(?:program|majors?|degree|students?)\b)", re.I)
 _OFFER = re.compile(
     r"\b(?:(?:(?:courses?|classes|labs?|electives?) )?(?:offered|taught|run)(?: only)? by|"
@@ -139,18 +170,45 @@ _DEPT = re.compile(
 )
 _COURSES = re.compile(r"^\s*(?:课(?:程)?|(?:department )?(?:courses?|classes|labs?|electives?)\b)", re.I)
 _ONLY = re.compile(r"(?:只(?:想)?(?:看(?:看)?|选|要|找|搜)|\bonly)\s*$", re.I)
+# Bind a whole negative word to the nearest name, within its own left gap.
+# Only known links to a provider justify exclusion. Other short gaps are uncertain.
+# 中文：否定只看紧邻名字的完整词，中间至多几个字或一个短修饰语，不跨名称传递。
+# 「是不是」不是「不是」，单字「别」须有词界，不能从「识别」「级别」「别的」截出。
+_BIE = r"(?<![特分级识区类个性差判辨鉴甄国职告离派])别(?![的人处])"
 _NEGATIVE = re.compile(
-    r"(?:不要|不想(?:要|选|看|上|学)|不(?:选|看)|别(?:选|看|推荐)|排除|除了|"
-    r"\b(?:no|not|exclude|excluding|except|without|avoid|(?:don't|do not) (?:want|show|include)))\s*$", re.I,
+    rf"(?:(?<!要)不要|(?<!想)不想|(?<!选)不选|(?<!看)不看|{_BIE}|非(?!常)|(?<!是)不是|排除|除了|"
+    r"\bnon-|\b(?:don['’]t|do not|not|no|other than|exclude|excluding|except|without|avoid)\b)"
+    r"(?P<gap>(?:\s*[\u3400-\u9fff]){0,4}|[\u3400-\u9fff]{1,6}的|(?: [a-z]+){1,4})\s*$", re.I,
 )
+_NEGATIVE_LINK = re.compile(
+    r"(?:再\s*)?(?:要|选|看|上|学|修|推荐)?|(?:want(?: to take)?|take|show|include)(?: any| the| more)?|"
+    r"any|the|more|for", re.I,
+)
+_HESITATION = re.compile(r"(?:要不要|不一定|不太想|不排除|不是不要)\s*(?:要|选|看|上|修)?\s*$")
 _POST_NEGATIVE = re.compile(r"^\s*(?:的课(?:程)?|课程?)\s*我?(?:不要|不选|不看)\s*$")
 _WIDEN = re.compile(
-    r"(?:不(?:要|想|能)?|别)\s*(?:只|仅|光|限|局限)|要不要|不一定|不排除|不太想|不是不要|"
-    r"(?:不确定|拿不准|不知道).{0,10}(?:想不想|想要|是不是要|是否|不要|要选|要看)|"
-    r"\b(?:not|don't|never)\s+(?:(?:want|show|include|limit to)\s+)?"
-    r"(?:only|just|limited to|necessarily|sure if)\b", re.I,
+    rf"(?:不(?:要|想|能)?|{_BIE})\s*(?:只|仅|光|限|局限)|"
+    r"\b(?:not|don['’]t|never)\s+(?:(?:want|show|include|limit to)\s+)?(?:only|just|limited to)\b", re.I,
 )
 _UNSURE = re.compile(r"不确定|可能是|不清楚|拿不准|到底是|还是|\b(?:unsure|not sure|uncertain|whether)\b", re.I)
+
+# Independent last check for positive filters. Do not try to parse the modifier:
+# mixed scripts, digits and punctuation inside it must not reverse a negative.
+# 中文：正筛前独立把关，不猜中间的修饰语。只阻止纳入，绝不据此推断排除。
+# Named yes/no forms only: a generic X不X also spans words (选修不修) and hides hesitation (选不选).
+# 中文：只列常见正反问。通配的「X不X」会跨词吞掉真否定，也会放过「选不选」这类犹豫。
+_NON_NEGATIVE = re.compile(
+    r"是不是|(?<!可)能不能|可不可以|会不会|适不适合|好不好|值不值得|行不行|不知道(?!是否)|有没有|不同|不错|不仅|非常"
+)
+_INCLUDE_RISK = re.compile(
+    rf"不|{_BIE}|没|非|无|勿|除|\bnon-|\b(?:no|not|don['’]t|never|without|except|exclude|excluding|avoid)\b",
+    re.I | re.ASCII,
+)
+
+
+def _safe_to_include(left: str) -> bool:
+    """Inspect the local gap only. 中文：左侧已按分句和前一个名称切开，只看邻近的 48 字符。"""
+    return not _INCLUDE_RISK.search(_NON_NEGATIVE.sub(" ", left[-48:]))
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,6 +221,20 @@ class _Group:
     left: str
     right: str
     degree: bool
+
+    @property
+    def prior_study(self) -> bool:
+        return bool(
+            _PRIOR_LEFT.search(self.left) or _PRIOR_RIGHT.match(self.right)
+            or (_PAST_IDENTITY.search(self.left) and _PAST_LEVEL.match(self.right))
+        )
+
+    @property
+    def need_target(self) -> bool:
+        return bool(
+            (self.codes or _PROGRAM.match(self.right))
+            and (_NEED_BEFORE.search(self.left) or _NEED_AFTER.match(self.right))
+        )
 
     @property
     def codes(self) -> tuple[str, ...]:
@@ -179,15 +251,26 @@ def _groups(text: str) -> list[_Group]:
     masked = _ANSWER_CODE_RE.sub(lambda m: "#" * len(m[0]), text)
     groups = []
     for clause in re.finditer(r"[^,;。.!?；！？\n\r]+", masked):
-        # "Not only X but also Y" widens this entire clause, not just the first name.
-        # 中文：「不只看 X 也看 Y」整段都不作硬过滤，下一分句仍可单独指定院系。
-        if _WIDEN.search(clause[0]):
-            continue
         chains: list[list[re.Match[str]]] = []
         for match in _NAME_RE.finditer(clause[0]):
             if match[0].upper() in AMBIGUOUS_PREFIXES and not match[0].isupper():
                 continue
-            if not chains or not _JOIN.fullmatch(clause[0][chains[-1][-1].end():match.start()]):
+            if match[0] in _MARKED and match.start():
+                before = clause[0][match.start() - 1]
+                if ("\u3400" <= before <= "\u9fff" and before not in _SHORT_BOUNDARIES
+                        and not clause[0][:match.start()].endswith(("计入", "算入", "算不算"))):
+                    continue
+            # Keep an attributive topic inside the modifier, not a separate provider.
+            # 中文：「机器学习方向的」修饰后面的课，不单独切出一个开课方。
+            if match[0].lower() in _TOPICS and clause[0][match.end():].lstrip().startswith("方向的"):
+                continue
+            # Keep a named pathway attached to its target in both languages.
+            # 中文：CS Align 共用同一组左右谓词，不能只留下 CS。
+            previous = chains[-1][-1] if chains else None
+            gap = clause[0][previous.end():match.start()] if previous else ""
+            pathway = (previous and _NAMES.get(previous[0].lower()) == "CS"
+                       and gap.isspace() and match[0].lower() == "align")
+            if not pathway and not _JOIN.fullmatch(gap):
                 chains.append([])
             chains[-1].append(match)
         for i, chain in enumerate(chains):
@@ -227,6 +310,41 @@ def _department(group: _Group) -> bool:
     return bool(group.codes and _COURSES.match(right))
 
 
+_Role = Literal["ignore", "background", "exclude", "provider", "identity", "target"]
+
+
+def _role(group: _Group) -> _Role:
+    """Assign one local role before combining names. 中文：先逐个判角色，再合并范围。"""
+    if re.match(r"\s*(?:(?:系|专业|学院)\s*)?(?:以外|之外)", group.right):
+        return "ignore"
+    provider = _department(group)
+    if _POST_NEGATIVE.match(group.right):
+        return "exclude"
+    left = _OFFER.sub("", group.left)
+    if provider and _HESITATION.search(left):
+        return "ignore"
+    cue = _NEGATIVE.search(left)
+    if cue and not _WIDEN.match(left, cue.start()):
+        # A denied identity is neither background nor an excluded department.
+        # 中文：否定身份不等于排除课。否认的身份、拿不准的否定都只丢掉当前名称。
+        gap = cue["gap"].strip()
+        # "Exclude CS" can stand alone, but "not a CS major" cannot exclude courses.
+        # 中文：明确的排除指令可省略“的课”，否认身份时仍须有开课证据。
+        bare_exclusion = (
+            group.codes and not group.degree and not _PROGRAM.match(group.right)
+            and not _PAST_LEVEL.match(group.right)
+            and not re.match(r"非|不是|non-|(?:not|no|without)\b", cue[0], re.I)
+        )
+        if not (provider or bare_exclusion) or not _NEGATIVE_LINK.fullmatch(gap):
+            return "ignore"
+        return "exclude"
+    if group.prior_study:
+        return "background"
+    if provider:
+        return "provider"
+    return "identity" if _IDENTITY.search(group.left) else "target"
+
+
 def _clarify(ids: Iterable[str], intent: Intent | None = None) -> ScopeDecision:
     options = _unique(ids)
     if len(options) > 3:
@@ -248,20 +366,20 @@ _REFUSE_REFERENCE = re.compile(
 
 
 def _no_plan(text: str, code: str) -> ScopeDecision:
-    # Keep the provisional opt-in policy in one place.
-    # 中文：没有方案时是否列参考课的临时规则集中在这里。
+    # Only explicit consent permits a department listing.
+    # 中文：没有方案时，学生明确接受参考才列课。
     if _REFERENCE.search(text) and not _REFUSE_REFERENCE.search(text):
         return ScopeDecision("filter", include=(code,), missing_plan_for=code, notices=("no_plan_reference",))
     return ScopeDecision("no_plan", missing_plan_for=code, notices=("no_plan_only",))
 
 
 def _plan(
-    text: str, intent: Intent, groups: list[_Group], selected: str | None,
-    background: tuple[str, ...], focus: tuple[str, ...],
+    text: str, intent: Intent, groups: list[tuple[_Group, _Role]], selected: str | None,
+    focus: tuple[str, ...],
 ) -> ScopeDecision | None:
     # Bind a degree or explicit plan target before falling back to the student's identity.
     # 中文：先找被问到的学位，再考虑自述或页面身份。课程来源不决定学分归属。
-    names = _unique(name for group in groups for name in group.names)
+    names = _unique(name for group, _ in groups for name in group.names)
     programs = tuple(name for name in names if name in PLAN_PROGRAMS)
     if "align" in names:
         if "CS" in programs and (_UNSURE.search(text) or re.search(r"普通|standard", text, re.I)):
@@ -270,12 +388,12 @@ def _plan(
     if len(programs) > 1 and _UNSURE.search(text):
         return _clarify((f"program:{p}" for p in programs), intent)
 
-    explicit = [g for g in groups if not _IDENTITY.search(g.left)]
+    explicit = [g for g, role in groups if role == "target"]
     targets = [g for g in explicit if g.degree or _PROGRAM.match(g.right)]
     codes = _unique(code for group in (targets or explicit) for code in group.codes)
     if not codes:
-        for group in groups:
-            if not _PROGRAM.match(group.right) and not _IDENTITY.search(group.left):
+        for group, role in groups:
+            if not _PROGRAM.match(group.right) and role != "identity":
                 continue
             if "ai" in group.names:
                 return _clarify(("program:AAI", "other_program"), intent)
@@ -283,7 +401,7 @@ def _plan(
                 return _clarify(("program:CS", "program:DS", "other_program"), intent)
             if "computing" in group.names:
                 return _clarify(("program:CS", "other_program"), intent)
-        codes = background
+        codes = _unique(code for group, role in groups if role == "identity" for code in group.codes)
     if len(codes) > 1:
         if all(code in PLAN_PROGRAMS for code in codes):
             return _clarify((f"program:{code}" for code in codes), intent)
@@ -309,8 +427,8 @@ _PROVIDER_SUFFIX = re.compile(
     r"(?:department\s+)?(?:courses?|classes|labs?|electives?)\b|department\b)", re.I,
 )
 _FILLER = re.compile(
-    r"(?:\s|[,。.!?；！？]|的|只|想|看|找|有|哪|些|什么|"
-    r"\b(?:show|me|only|list|the|please|which|are|what|courses?|classes)\b)*", re.I,
+    r"(?:\s|[,。.!?；！？]|我|了|的|只|想|看|找|有|哪|些|什么|"
+    r"\b(?:i|show|me|only|list|the|please|which|are|what|courses?|classes)\b)*", re.I,
 )
 
 
@@ -330,29 +448,45 @@ def _retrieval_text(text: str, scopes: list[_Group]) -> str:
     return "" if _FILLER.fullmatch(text) else text
 
 
-def _decide(
-    text: str, groups: list[_Group], selected: str | None, background: tuple[str, ...],
-) -> ScopeDecision:
-    negative = [
-        g for g in groups
-        if _NEGATIVE.search(_OFFER.sub("", g.left)) or _POST_NEGATIVE.match(g.right)
-    ]
-    sources = [g for g in groups if g not in negative and _department(g)]
+def _decide(text: str, roles: list[tuple[_Group, _Role]], selected: str | None) -> ScopeDecision:
+    # Widening spans clauses but clears only provider limits. It cannot cancel
+    # a plan, credit or conflict check. 中文：放宽只撤整问的限系，不跳过方案、学分和冲突。
+    scopes = [(g, role) for g, role in roles if role in ("provider", "exclude")]
+    intent = _intent(text, has_provider=bool(scopes))
+    if _WIDEN.search(text):
+        scopes = []
+    sources = [g for g, role in scopes if role == "provider" and _safe_to_include(g.left)]
     include = _unique(code for g in sources for code in g.codes)
-    exclude = _unique(code for g in negative for code in g.codes)
-    others = [g for g in groups if g not in sources and g not in negative]
-    intent = _intent(text)
-    if intent and not (intent == "schedule" and (sources or negative)):
-        plan = _plan(text, intent, others, selected, background, include)
+    exclude = _unique(code for g, role in scopes if role == "exclude" for code in g.codes)
+
+    programs = [(g, role) for g, role in roles if role in ("target", "identity")]
+    if intent is None:
+        programs = [(g, role) for g, role in programs if role == "target" and g.need_target]
+        if programs:
+            intent = "requirements"
+    # An exclusion alone is a course search even when the semester is named.
+    # 中文：只有学期背景和排除条件时保留排除，不回退到页面项目。
+    if intent and not (intent == "schedule" and exclude and not programs):
+        plan = _plan(text, intent, programs, selected, include)
         if plan is not None:
-            return replace(plan, course_focus=include) if plan.action == "clarify" else plan
+            # Even an opt-in reference list cannot reintroduce an excluded provider.
+            # 中文：同意参考也不能让缺方案的院系重新进入已否定的范围。
+            if set(plan.include).intersection(exclude) or any(
+                set(g.codes).intersection(plan.include) and not _safe_to_include(g.left) for g, _ in programs
+            ):
+                if plan.missing_plan_for:
+                    return replace(plan, action="no_plan", include=(), notices=("no_plan_only",))
+                return ScopeDecision("search")
+            if plan.action in ("plan", "clarify"):
+                return replace(plan, course_focus=include, exclude=exclude)
+            return plan
 
     # Explicit alternatives under uncertainty are choices, otherwise use a union.
     # 中文：明确表示拿不准时给候选，其余并列开课方取并集。
+    if set(include) & set(exclude):
+        return ScopeDecision("search")
     if sources and _UNSURE.search(text):
-        options = _unique(
-            code for g in groups if g not in negative and not _IDENTITY.search(g.left) for code in g.codes
-        )
+        options = _unique(code for g, role in roles if role in ("provider", "target") for code in g.codes)
         if len(options) > 1:
             return _clarify(f"department:{code}" for code in options)
         if len(options) == 1 and any(_UNSURE.search(g.left) for g in sources):
@@ -365,12 +499,11 @@ def _decide(
         if "ml" in group.names:
             return _clarify(("department:CS", "department:DS", "other_department"))
 
-    if set(include) & set(exclude) or not (include or exclude):
+    if not (include or exclude):
         return ScopeDecision("search")
-    scopes = [g for g in groups if g in sources or g in negative]
     return ScopeDecision(
         "filter", include=include, exclude=exclude,
-        retrieval_query=_retrieval_text(text, scopes),
+        retrieval_query=_retrieval_text(text, [g for g, _ in scopes]),
     )
 
 
@@ -386,14 +519,14 @@ def _choose(decision: ScopeDecision, choice: str, seen: set[str]) -> ScopeDecisi
             options = (f"program:{p}" for p in PLAN_PROGRAMS if p not in seen)
         else:
             options = (f"department:{p}" for p in PROGRAM_NAMES if p not in seen)
-        return replace(_clarify(options, decision.intent), course_focus=decision.course_focus)
+        return replace(_clarify(options, decision.intent), course_focus=decision.course_focus, exclude=decision.exclude)
     kind, value = choice.split(":", 1)
     if kind == "department":
         return ScopeDecision("filter", include=(value,))
     program, _, pathway = value.partition("-")
     return ScopeDecision(
         "plan", program=program, pathway=pathway.lower() or None,
-        intent=decision.intent, course_focus=decision.course_focus,
+        intent=decision.intent, course_focus=decision.course_focus, exclude=decision.exclude,
     )
 
 
@@ -408,9 +541,11 @@ def resolve_scope(
     if selected_program is not None and selected_program not in PLAN_PROGRAMS:
         raise ValueError("unknown selected program")
     text = re.sub(r"[^\S\r\n]+", " ", unicodedata.normalize("NFKC", query)).strip()
-    groups = _groups(text)
-    background = _unique(code for g in groups if _IDENTITY.search(g.left) for code in g.codes)
-    decision = _decide(text, groups, selected_program, background)
+    roles = [(group, _role(group)) for group in _groups(text)]
+    # Past study is useful context but cannot supply a current program or provider.
+    # 中文：过去的学习经历只记背景，不参与开课方、当前项目和冲突判断。
+    background = _unique(code for g, role in roles if role in ("background", "identity") for code in g.codes)
+    decision = _decide(text, roles, selected_program)
     seen: set[str] = set()
     for choice in choices:
         decision = _choose(decision, choice, seen)

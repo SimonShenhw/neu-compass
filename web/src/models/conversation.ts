@@ -1,9 +1,14 @@
 import type { Turn } from './chatTurn';
 import { isRunning } from './chatTurn';
 
+// An unanswered confirmation occupies no history or course context slot.
+// 中文：待确认和失效的轮次都不占历史或课程上下文的位置。
+const inHistory = (turn: Turn) =>
+  !isRunning(turn) && turn.status !== 'confirming' && turn.status !== 'expired';
+
 export function recentHistory(turns: readonly Turn[]) {
   return turns
-    .filter((t) => !isRunning(t))
+    .filter(inHistory)
     .flatMap((t) => {
       const content =
         t.status === 'failed'
@@ -25,7 +30,7 @@ export function recentHistory(turns: readonly Turn[]) {
 export function contextCourseIds(turns: readonly Turn[]): string[] {
   for (let i = turns.length - 1; i >= 0; i--) {
     const t = turns[i]!;
-    if (!isRunning(t) && t.meta?.kind === 'ok' && t.meta.results.length)
+    if (inHistory(t) && t.meta?.kind === 'ok' && t.meta.results.length)
       return t.meta.results.slice(0, 10).map((r) => r.course_id);
   }
   return [];

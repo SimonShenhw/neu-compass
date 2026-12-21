@@ -63,7 +63,19 @@ it.each(scenarios)(
     }
     const defaults = defaultDisclosures(container);
     await expandSearch(container);
-    expect(readSearch(container, defaults)).toEqual(scenario.visible);
+    // The frozen page predates automatic plans. Keep every other field and line.
+    // 中文：只替换冻结页中这一整句，继续核对全部文字、层级和顺序。
+    const expected = scenario.visible.map((line) =>
+      line.kind === 'note' &&
+      line.text ===
+        '这是明确选择的方案文档，不代表你的适用年度、注册或毕业资格；未列出课程不代表禁止，开放池仍需核实。'
+        ? {
+            ...line,
+            text: '这是本次回答使用的方案（Plan used for this answer）。它不代表你的适用年度、注册或毕业资格。未列出课程不代表禁止，开放池仍需核实。',
+          }
+        : line,
+    );
+    expect(readSearch(container, defaults)).toEqual(expected);
     expect(onFeedback).toHaveBeenCalledTimes(scenario.clicks.length);
     scenario.clicks.forEach((click, i) => {
       expect(Object.keys(onFeedback.mock.calls[i]![0] ?? {}).sort()).toEqual([

@@ -131,6 +131,17 @@ def _extract_candidates(query: str) -> list[str]:
     顺序有讲究:最具体的(完整代码)在前,其次是裸数字,最后才是整个
     查询。调用方的 resolve() 大小写不敏感,所以这里不用费心转小写。
     """
+    candidates = course_code_candidates(query)
+    # Whole query last, for short aliases such as "Algo".
+    # 中文：最后才把整句作为短别名尝试，不能把整句当作方案里的课号。
+    stripped = query.strip()
+    if 1 < len(stripped) <= MAX_WHOLE_QUERY_LEN and stripped not in candidates:
+        candidates.append(stripped)
+    return candidates
+
+
+def course_code_candidates(query: str) -> list[str]:
+    """Full codes and uncovered numbers, in lookup order. 中文：按解析顺序返回完整课号和裸数字。"""
     candidates: list[str] = []
     seen: set[str] = set()
 
@@ -153,14 +164,6 @@ def _extract_candidates(query: str) -> list[str]:
         if num not in seen:
             seen.add(num)
             candidates.append(num)
-
-    # 3. Whole query (after stripping). Effective for short queries like
-    #    "应用 AI", "Algo", "Hema's AI class" that don't match the regexes.
-    # 中文:3. 整个查询(去除首尾空白后)。对不匹配上述正则的短查询
-    #    (如 "应用 AI"、"Algo"、"Hema's AI class")有效。
-    stripped = query.strip()
-    if 1 < len(stripped) <= MAX_WHOLE_QUERY_LEN and stripped not in seen:
-        candidates.append(stripped)
 
     return candidates
 
@@ -234,6 +237,7 @@ __all__ = [
     "MAX_COURSE_REF_LEN",
     "MAX_WHOLE_QUERY_LEN",
     "asks_for_alternatives",
+    "course_code_candidates",
     "normalize_query_to_course_ids",
     "resolve_course_ref",
 ]

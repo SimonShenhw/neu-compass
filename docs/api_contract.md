@@ -115,8 +115,8 @@ real traffic. The first user request after a cold start otherwise hangs ~70s.
 
 ## POST /search
 
-Production search: alias-first short-circuit, then hybrid retrieval (BM25 +
-bge-m3 RRF), then rerank+blend+reject (PLAN v2.2 §3.4 + §3.5, ADR-0015 + 0016).
+The server resolves the question's scope before looking up courses. Ordinary course searches
+try aliases, then hybrid retrieval and reranking. Both endpoints use the same confirmation contract.
 
 ### Request
 
@@ -139,11 +139,109 @@ curl -s -X POST https://compass.<zone>.com/api/search \
 | `k`            | int              | no       | 1–50, default 10                           |
 | `term`         | string \| null   | no       | e.g. `"Spring 2026"`                       |
 | `credits`      | int \| null      | no       | 0–12                                       |
-| `delivery_mode`| string \| null   | no       | one of `in_person` / `online` / `hybrid`   |
+| `delivery_mode`| string \| null   | no       | one of `in_person` / `online` / `hybrid` / `async` |
 | `professor`    | string \| null   | no       | substring filter                           |
+| `program_id` | string or null | no | Current page selection, 1–64 characters |
+| `plan` | PlanSelection or null | no | Requires the matching `program_id` |
+| `scope_choices` | ScopeChoice[] | no | Ordered clicks for this question, default `[]`, at most 64 |
 
 `delivery_mode` validation: any other string returns 422 (e.g. `"telepathy"`).
 Filters combine with AND; nulls are dropped.
+
+### Question scope shared by search and chat
+
+Explicit departments restrict courses. Multiple providers form a union, exclusions remove providers,
+and metadata filters still apply before top-k. A course code, background or uncertain restriction alone
+does not narrow the pool. Asking for DS courses while CS is selected leaves the page set to CS.
+Asking about DS requirements can instead require a choice between projects.
+
+Both endpoints use the same `ScopeConflict` response for **409** before evidence retrieval or
+streaming. Version comparison can resolve course identifiers first. A confirmation has
+`result="needs_confirmation"`, `lang` (`zh` or `en`) and two or three ordered buttons.
+A client can still display `detail` if it cannot render buttons.
+
+```json
+{
+  "status_code": 409,
+  "error_type": "conflict",
+  "reason": "program_ambiguous",
+  "detail": "请确认本问的范围。",
+  "result": "needs_confirmation",
+  "lang": "zh",
+  "candidates": [
+    {"id": "program:AAI", "type": "program", "label": "应用人工智能（AAI）"},
+    {"id": "other_program", "type": "other", "label": "其他项目"}
+  ]
+}
+```
+
+- `program_conflict` means the question requires a different program identity. `program_ambiguous`
+  covers an unresolved program, provider, pathway or rule document. Each button has an opaque
+  `id`, a plain-text `label`, and `type` equal to `program`, `department`, `plan` or `other`.
+  Only an exact version button includes `plan`. Its ID binds the document ID and revision.
+  Other buttons omit the field even though the generated schema also accepts null.
+- Retry the original body, appending only `{"id":"other_program"}`, for example, to `scope_choices`.
+  An “other” click requests the next page. Append the next choice on each retry.
+  For an exact version, copy **both** `id` and `plan` unchanged. Omit `label` and `type`.
+  Keep the original query, page selection, filters, history and context. Start a fresh list for a new
+  question. A click applies to this question only and never changes the page selection.
+- `PlanSelection` contains `program_id`, `plan_id`, `campus`, `catalog_year`, `pathway`,
+  nullable `concentration` and `plan_content_sha256`. A matching page plan takes precedence.
+  Otherwise the server checks each document's identity, scope, revision and review. A single
+  verified version suffices. Different applicable rules trigger a choice. Equivalent answers use
+  one checked document for evidence. For a single course, the server compares coverage and
+  course positions, falling back to the full rule tree when any positions were truncated.
+  A single course in a credit follow-up can come from the previous results. Approved aliases
+  resolve to primary codes. For broader questions, including requests for remaining requirements
+  that mention a completed course, the server compares coverage and the full tree. A schedule cannot be inferred
+  from a rule tree, so multiple versions without verified schedules require no edition choice.
+- An updated revision on the current candidate page triggers a fresh confirmation. When the
+  same plan ID returns with a new digest, replace the stale final click with the new selection
+  and keep the earlier clicks. A matching change to both the ID suffix and the digest can look
+  like an old revision and trigger the same **409**. Neither case accepts the changed document.
+  Unoffered, out-of-order or mismatched choices return **422**. Restart without clicks.
+  An unknown page program returns **404**. An inconsistent program/plan pair returns **422**.
+- An invalid **page** plan still returns only `status_code`, `error_type`, `detail` and `reason`
+  on **409**. The five reasons are `plan_missing`, `plan_stale`, `plan_draft`, `plan_unusable`
+  and `plan_unavailable`. No buttons are included. A confirmation creates no query row,
+  generation charge or feedback receipt.
+
+Both routes document **404** and **422** as `ErrorResponse`. The body contains three fields.
+An unknown `program_id` supplied by the page returns `{"status_code":404,"error_type":"not_found","detail":"Selected program_id not found"}`.
+A rejected click can return `{"status_code":422,"error_type":"invalid_input","detail":"Invalid or expired scope choice. Retry the original question."}`.
+Other validation failures use the same **422** shape with a descriptive string in `detail`.
+
+### Scope fields on successful responses
+
+Search JSON and chat `meta` omit unused extensions. In particular, the schema permits null
+for `scope`, `plan_context`, `scope.program_id` and `scope.missing_plan_for`, but the server
+omits these fields when unused. Empty scope lists and empty notices are omitted too. Search
+always sends `rejection_reason` even though the schema allows omission. Its value is null
+unless results were rejected. Chat sends that field only on rejection.
+Both the search response and each hit use `matched_via="program"` for plan or legacy
+curriculum hits and `"department"` for a nonempty reference list. Chat uses the same tags in meta.
+
+| Optional field | Meaning |
+|---|---|
+| `scope` | An `action` of `filter`, `plan` or `no_plan`. Optional `include` and `exclude` are department lists. `program_id` identifies the effective program. `course_focus` restricts providers inside a plan. `missing_plan_for` names the unsupported subject. `omitted` counts eligible rows beyond k. `legacy_seed: true` marks unverified suggestions. |
+| `plan_context` | One verified document's scope, revision, coverage, review, source and course positions. `placements` and `placements_omitted` are keyed by returned course ID, up to 20 in chat or 50 in search. A position does not establish individual eligibility. |
+| `notices` | Nonempty list of stable codes described below. |
+
+Rule lookups take indexed courses explicitly named in the tree, in rule order, respecting each
+group's exclusions and the request's filters. A DS plan can return CS courses. Optional branches
+and selection pools retain their meaning in the positions. The server never enumerates an open pool.
+A specific credit question keeps the requested course even when its subject differs from the program.
+When the student asks how many credits a course carries, no plan comparison is needed.
+Explicit provider restrictions, including exclusions, also apply to plan and context hits before
+truncation. A missing course yields no substitute. `program_schedule_unverified` accompanies topic retrieval
+when version records exist without a verified schedule, including damaged or draft records.
+
+`no_plan_only` carries no courses. Chat explains the gap and invites the student to ask for
+suggestions with the department included, e.g. “EECE 必修课，给点参考”. With consent, `no_plan_reference` lists only matching indexed courses of that
+department, in stable ID order, or an explicit empty result. Chat sends the absence sentence first,
+then the reference list or empty message. `program_unavailable` indicates a program or verified rule
+document could not be obtained. These fixed answers use the normal meta/token/done order and
+feedback consent rules, without generation, expansion or model budget use.
 
 ### Response shapes
 
@@ -222,13 +320,13 @@ a "no good match — try rewording" affordance, not the empty-list state.
 }
 ```
 
-Hybrid retrieval returned zero candidates (filter dropped everything).
-Distinct from `rejected` — no reranker pass happened.
+No eligible result remained. The response can also carry an explanatory notice.
 
 ### Error responses
 
 - **422** on validation failure (empty query, k out of range, unknown
   `delivery_mode`, extra fields like `kk` instead of `k`).
+- **404**, **409** and **422** follow the shared question scope rules above.
 
 ---
 
@@ -404,8 +502,9 @@ curl -N -X POST https://compass.<zone>.com/api/chat \
   }'
 ```
 
-Body shape mirrors `SearchRequest` minus the response constraints (k
-default=5, max 20).
+Chat uses the [shared scope fields and retry rules](#question-scope-shared-by-search-and-chat)
+including `program_id`, `plan` and `scope_choices`. Chat defaults to k=5, with a maximum of 20.
+It also accepts `history`, `context_course_ids` and `allow_feedback_capture`.
 
 ### Wire format
 
@@ -413,9 +512,10 @@ One JSON object per line. Order of object types:
 
 1. **First line — meta**:
    ```json
-   {"type": "meta", "matched_via": "hybrid", "retrieval_ms": 47.8, "results": [{"course_id":"neu-ds-5220","primary_code":"DS 5220","primary_name":"Supervised ML","score":0.62}]}
+   {"type": "meta", "matched_via": "hybrid", "retrieval_ms": 47.8, "prompt_version":"4.9", "results": [{"course_id":"neu-ds-5220","primary_code":"DS 5220","primary_name":"Supervised ML","score":0.62,"answer_evidence":{"catalog":null,"field_evidence":[],"source_review_ids":[],"missing_fields":["professor"],"warnings":["catalog_source_unavailable"],"requisites":{"storage":"available","editions":[],"editions_omitted":0,"unusable_records":0}}}]}
    ```
-   Render evidence bubbles before tokens land.
+   Render evidence bubbles before tokens land. The server sends `prompt_version` even on
+   fixed responses and includes `answer_evidence` on every returned course.
 
 2. **Zero or more — token**:
    ```json
@@ -454,9 +554,8 @@ One JSON object per line. Order of object types:
    answer feedback is on, the request allowed saving (`allow_feedback_capture`), and the complete, non-empty answer
    was stored; never in meta.
 
-> **No reranker on the chat path** in v0.1 — first-token latency is the UX
-> currency, and the ~50ms blocking rerank cost would push it over budget.
-> If retrieval recall becomes the chat bottleneck, revisit at v0.2.
+Hybrid chat and search share reranking, rejection and retry filters. Chat meta can also
+include [scope, notices and plan context](#scope-fields-on-successful-responses).
 
 ### Error responses
 
@@ -464,10 +563,7 @@ Plain JSON, NOT NDJSON — the stream never starts:
 
 - **422** on invalid request body.
 - **404** for an unknown `program_id`.
-- **409** for a plan selection that does not resolve, a program prefix that matches several programs, or a selected
-  program that conflicts with the prefix in the question. `detail` leads with Chinese and names the web front end's
-  selectors, 「项目」 and 「方案」 (for a plan refusal it is the web's own sentence); the web front end words these from
-  `reason` instead.
+- **409** follows the [shared confirmation and page plan contracts](#question-scope-shared-by-search-and-chat).
 - **503** while the service warms up; **429** and **503** from the request guard.
 
 ---
@@ -694,8 +790,8 @@ log has `draft.storage_failed` with the error's type and location only). The 409
   one `request.unhandled` event and return the fixed 500 below, not a second traceback.
   Console mode also consumes exception information before rendering: no Rich locals.
   Route events never carry the question text: they log `query_hash` (a keyed HMAC) and `query_len` (the two
-  `prefilter_applied` events log `sanitized_query_hash` and `sanitized_query_len` for the question without its
-  program prefix), and `query_log.written` logs the `query_log` row id. See [PII 脱敏指南 §11](pii_redaction.md).
+  `prefilter_applied` events log `sanitized_query_hash` and `sanitized_query_len` for the retrieval copy).
+  Scope events log only bounded actions, reasons and counts. Existing chat plan refusals keep the bounded plan ID, and `query_log.written` logs the `query_log` row id. See [PII 脱敏指南 §11](pii_redaction.md).
 - **Versioning**: this is v0.1. Breaking changes go in v0.2 with a
   parallel `/v2/*` prefix; never silent breaks.
 
@@ -747,8 +843,9 @@ matches `[A-Za-z0-9._-]{1,64}`, otherwise a UUID4 replaces it in the response he
 and request log context.
 
 - Uncaught 500 detail: `Internal server error. Check API logs by x-request-id.`
-- Course/program missing: `Course not found` / `program_id not found`, without the
-  supplied path ID. Invalid delivery mode: `Invalid delivery_mode`, without the value.
+- A missing course or program in a path gives `Course not found` or `program_id not found`.
+  An unknown `program_id` in a chat or search request gives `Selected program_id not found`.
+  The supplied ID is omitted. Invalid delivery modes give `Invalid delivery_mode` without the value.
 - OAuth refusal remains 401, including Google network errors. Fixed text is selected
   from seven reasons: `token_exchange_rejected`, `token_endpoint_unreachable`,
   `missing_id_token`, `id_token_invalid`, `claims_invalid`, `email_unverified`,
@@ -756,7 +853,7 @@ and request log context.
   Status changes: malformed Google responses that used to raise an uncaught 500 are now
   this 401 — a 200 body that is not JSON or not a JSON object, a 4xx JSON body that is not
   an object, and a non-string email claim.
-- Chat 409 still offers database-backed program IDs and selection guidance, but no
+- Chat and search confirmations offer database-backed program IDs and selection guidance without
   appended exception text. The existing Gemini 502 and chat stream error contracts remain.
 
 Safe error diagnostics allow request_id, method, path, status, duration_ms; error_type,

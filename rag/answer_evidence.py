@@ -156,14 +156,17 @@ def build_answer_evidence(conn: sqlite3.Connection, courses: list[Course],
     return evidence
 
 
-def build_plan_context(plan, courses: list[Course]) -> PlanContext:
+def build_plan_context(
+    plan, courses: list[Course], *, context_type: type[PlanContext] = PlanContext,
+) -> PlanContext:
+    """Share placements across response budgets. 中文：两端共用位置计算，各自约束条数。"""
     from db.program_plan_repository import content_hash
     from schemas.course_program_context import course_placements
     from schemas.program_plan import ProgramPlan
 
     plan = ProgramPlan.model_validate(plan.model_dump())
     entries = {course.course_id: course_placements(plan.requirements, course.primary_code) for course in courses}
-    return PlanContext(
+    return context_type(
         **{name: getattr(plan, name) for name in ("program_id", "plan_id", "campus", "catalog_year", "pathway",
             "concentration", "coverage", "review_status", "checked_on", "captured_on", "source_catalog_year", "source_url")},
         plan_content_sha256=content_hash(plan), placements={key: value[0] for key, value in entries.items()},

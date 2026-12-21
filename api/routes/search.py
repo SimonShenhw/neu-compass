@@ -2,6 +2,9 @@
 
 POST /search —— 先走别名匹配 → HybridRetriever → 重排+融合+拒答。
 
+Resolve the scope first. Confirmations and plan lookups can finish before the normal pipeline.
+中文：先确认范围。需要确认或直接按方案取课时可以跳过普通检索。
+
 Pipeline (PLAN v2.2 §1.2 query path + §3.4 rejection + §3.5 blending):
   1. query_normalizer: regex → AliasRepository.resolve via v_course_lookup
      (which excludes review_status='pending' aliases — ADR §3.2 boundary).
@@ -57,10 +60,13 @@ from api.dependencies import (
     get_course_repo,
     get_hybrid_retriever,
     get_hyde_rescue_fn,
+    get_program_repo,
     get_reranker,
 )
 from api.eval_marker import eval_user_id
-from api.models import SearchHitOut, SearchRequest, SearchResponse
+from api.exceptions import ErrorResponse
+from api.models import SCOPE_CONFLICT_RESPONSE, SearchHitOut, SearchPlanContext, SearchRequest, SearchResponse
+from api.program_scope import prepare_scope, program_shortcut
 from api.query_fields import query_fields
 from api.routes.common import (
     BLEND_ALPHA,
@@ -72,8 +78,10 @@ from api.routes.common import (
     rerank_with_gate_and_rescue,
 )
 from db.alias_repository import AliasRepository
+from db.program_repository import ProgramRepository
 from db.repository import CourseRepository
-from llm.query_filter_extractor import extract_filters_adaptive
+from rag.answer_evidence import build_plan_context
+from rag.filters import scope_filters
 from rag.hybrid import HybridRetriever
 from rag.query_normalizer import asks_for_alternatives, normalize_query_to_course_ids
 from rag.rejection import build_gate_fn
@@ -94,9 +102,11 @@ def _elapsed_ms(started: float) -> float:
 @router.post(
     "",
     response_model=SearchResponse,
+    response_model_exclude_unset=True,
     summary="Course search (alias → hybrid → rerank+blend+reject)",
     description=(
-        "Production search path. Three-stage pipeline:\n\n"
+        "Resolve the question scope first. Confirm ambiguous choices with a 409. "
+        "Direct plan or department listings use indexed records. Other searches follow these steps.\n\n"
         "1. **Alias resolution** — `query_normalizer` strips/lowercases the "
         "query and looks it up in `v_course_lookup` (which excludes "
         "`review_status='pending'` aliases). On hit, returns immediately "
@@ -115,19 +125,16 @@ def _elapsed_ms(started: float) -> float:
         "post-warmup."
     ),
     responses={
+        404: {"model": ErrorResponse, "description": "Selected program_id not found."},
+        409: SCOPE_CONFLICT_RESPONSE,
         200: {
             "description": (
-                "Search resolved. `matched_via` ∈ {alias, hybrid, empty, "
+                "Search resolved. `matched_via` ∈ {alias, hybrid, program, department, empty, "
                 "rejected}. `results=[]` when matched_via is empty or "
                 "rejected; `rejection_reason` is non-null only when rejected."
             ),
         },
-        422: {
-            "description": (
-                "Invalid request (empty query, k out of range, unknown "
-                "delivery_mode, extra unknown fields)."
-            ),
-        },
+        422: {"model": ErrorResponse, "description": "Invalid request or unoffered scope choice."},
     },
 )
 def search(
@@ -140,6 +147,7 @@ def search(
         Callable[[str], str | None] | None, Depends(get_hyde_rescue_fn)
     ],
     conn: DbConn,
+    program_repo: Annotated[ProgramRepository, Depends(get_program_repo)],
     x_eval_run: Annotated[str | None, Header()] = None,
 ) -> SearchResponse:
     # Sync `def` on purpose: FastAPI runs it in the threadpool. The embedder +
@@ -177,6 +185,37 @@ def search(
                 detail="Invalid delivery_mode",
             ) from e
 
+    scope = prepare_scope(req, program_repo, conn, alias_repo)
+    d = scope.decision
+    hard_filters = {**build_hard_filters(req), **scope_filters(d)}
+
+    def extra(courses):
+        # Omit unused extensions, retaining the original nullable rejection field.
+        # 中文：未使用的扩展字段不发出，保留原来的拒答原因空值。
+        fields = {}
+        if info := scope.info():
+            fields["scope"] = info
+        if scope.notices:
+            fields["notices"] = scope.notices
+        if scope.plan is not None:
+            fields["plan_context"] = build_plan_context(scope.plan, courses, context_type=SearchPlanContext)
+        return fields
+
+    shortcut = program_shortcut(req, scope, hard_filters, course_repo, conn)
+    if shortcut is not None:
+        hits, via = shortcut
+        elapsed_ms = _elapsed_ms(started)
+        log_query(
+            conn, route="search", query=req.query, matched_via=via, k=req.k, latency_ms=elapsed_ms,
+            result_course_ids=[hit.course.course_id for hit in hits], user_id=telemetry_user,
+        )
+        return SearchResponse(
+            query=req.query, k=req.k, matched_via=via, latency_ms=elapsed_ms, rejection_reason=None,
+            results=[SearchHitOut(course_id=h.course.course_id, primary_code=h.course.primary_code,
+                                  primary_name=h.course.primary_name, score=h.score, matched_via=via) for h in hits],
+            **extra([h.course for h in hits]),
+        )
+
     # Exact references remain cheap but must obey the same metadata filters.
     # Filter before top-k; a filtered-out reference is empty, not a new search.
     # Exception: when the code is only an ANCHOR ("courses like CS 5800") and
@@ -186,8 +225,9 @@ def search(
     # 中文：精确引用先筛选再截断；排除的课程返回空结果，不另找无关课程替代。
     # 例外：课号只是锚点（"类似 CS 5800 的课"）且被筛选排除时，问的本来就是
     # 其他课程 —— 落到 hybrid（同样施加筛选），而不是返回空结果。
-    hard_filters = build_hard_filters(req)
-    alias_ids = normalize_query_to_course_ids(req.query, alias_repo=alias_repo)
+    alias_ids = [] if d.action == "plan" or d.missing_plan_for else normalize_query_to_course_ids(
+        req.query, alias_repo=alias_repo,
+    )
     if alias_ids:
         alias_courses = course_repo.get_batch(alias_ids)
         for cid in alias_ids:
@@ -222,7 +262,7 @@ def search(
             )
             return SearchResponse(
                 query=req.query, k=req.k, matched_via=matched_via,
-                results=results, latency_ms=elapsed_ms,
+                results=results, latency_ms=elapsed_ms, rejection_reason=None, **extra(courses[:req.k]),
             )
 
     # 2) Hybrid path — embedder + BM25 + RRF over a wider candidate pool
@@ -230,34 +270,13 @@ def search(
     # 中文：2）混合路径 —— 在更大的候选池上跑嵌入器 + BM25 + RRF，
     #    给 rerank 留出重新排序的空间。
 
-    # Layer 2 (PLAN v3.0+): if the query mentions a program / major prefix,
-    # narrow the candidate pool at SQLite WHERE so vector + BM25 don't pull
-    # in cross-discipline noise. Cheap regex first; LLM fallback is wired
-    # through llm_fn (passing None here = regex-only — adding the LLM hop
-    # is a follow-up once we measure regex hit rate from real query logs).
-    # 中文：Layer 2（PLAN v3.0+）：若查询中提到了培养方案/专业前缀，就在 SQLite
-    # WHERE 里收窄候选池，避免向量 + BM25 混入跨学科噪声。优先走廉价正则；
-    # LLM 兜底已经接入 llm_fn（这里传 None = 仅用正则 —— 等实测正则命中率后
-    # 再决定是否加上 LLM 这一跳，属于后续工作）。
-    extracted = extract_filters_adaptive(req.query, llm_fn=None)
-    if not extracted.is_empty():
-        hard_filters.update(extracted.to_hard_filter())
+    retrieval_query = d.retrieval_query
+    if d.action == "filter":
         log.info(
             "search.prefilter_applied",
-            program_prefix=extracted.program_prefix,
-            **query_fields(extracted.sanitized_query, "sanitized_query"),
+            program_prefix=hard_filters.get("primary_code_prefix"),
+            **query_fields(retrieval_query, "sanitized_query"),
         )
-
-    # The query passed to the embedder/BM25 is the sanitized form when
-    # filters were extracted — focuses similarity on semantic intent, not
-    # the program-name token (which has been moved into hard_filters).
-    # 中文：抽取出过滤条件时，传给嵌入器/BM25 的是清洗后的查询 —— 让相似度
-    # 计算聚焦于语义意图，而不是已经挪进 hard_filters 的专业名 token。
-    retrieval_query = (
-        extracted.sanitized_query
-        if not extracted.is_empty() and extracted.sanitized_query
-        else req.query
-    )
     pool_size = max(req.k, RERANK_POOL_SIZE) if reranker is not None else req.k
     hybrid_hits = hybrid.search(
         retrieval_query, hard_filters=hard_filters or None, k=pool_size,
@@ -276,7 +295,7 @@ def search(
         )
         return SearchResponse(
             query=req.query, k=req.k, matched_via="empty",
-            results=[], latency_ms=round(elapsed_ms, 2),
+            results=[], latency_ms=round(elapsed_ms, 2), rejection_reason=None, **extra([]),
         )
 
     # 3) Rerank + Z-score blend + reject (PLAN v2.2 §3.4 + §3.5).
@@ -311,7 +330,7 @@ def search(
             return SearchResponse(
                 query=req.query, k=req.k, matched_via="rejected",
                 results=[], latency_ms=round(elapsed_ms, 2),
-                rejection_reason=decision.rejection_reason,
+                rejection_reason=decision.rejection_reason, **extra([]),
             )
         final_hits = decision.hits
         rejection_reason = decision.rejection_reason
@@ -360,7 +379,5 @@ def search(
         matched_via="hybrid" if results else "empty",
         results=results,
         latency_ms=round(elapsed_ms, 2),
-        rejection_reason=rejection_reason,
+        rejection_reason=rejection_reason, **extra([h.course for h in final_hits]),
     )
-
-

@@ -377,6 +377,14 @@
             "title": "Query",
             "type": "string"
           },
+          "scope_choices": {
+            "items": {
+              "$ref": "#/components/schemas/ScopeChoice"
+            },
+            "maxItems": 64,
+            "title": "Scope Choices",
+            "type": "array"
+          },
           "term": {
             "anyOf": [
               {
@@ -1015,6 +1023,114 @@
           "primary_name"
         ],
         "title": "CourseDetailOut",
+        "type": "object"
+      },
+      "CoursePlacement": {
+        "additionalProperties": false,
+        "properties": {
+          "activate_when": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Activate When",
+            "type": "array"
+          },
+          "areas": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 40,
+            "title": "Areas",
+            "type": "array"
+          },
+          "course_ranges": {
+            "items": {
+              "$ref": "#/components/schemas/CourseRange"
+            },
+            "maxItems": 20,
+            "title": "Course Ranges",
+            "type": "array"
+          },
+          "min_areas": {
+            "anyOf": [
+              {
+                "maximum": 40.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Areas"
+          },
+          "min_courses": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Courses"
+          },
+          "min_credits": {
+            "anyOf": [
+              {
+                "maximum": 200.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Credits"
+          },
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Path",
+            "type": "array"
+          },
+          "relation": {
+            "enum": [
+              "required",
+              "any_of_option",
+              "select_candidate",
+              "optional_branch",
+              "excluded",
+              "open_pool"
+            ],
+            "title": "Relation",
+            "type": "string"
+          },
+          "subject_codes": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Subject Codes",
+            "type": "array"
+          },
+          "under_any_of": {
+            "default": false,
+            "title": "Under Any Of",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "relation"
+        ],
+        "title": "CoursePlacement",
         "type": "object"
       },
       "CoursePrereqOut": {
@@ -1885,6 +2001,30 @@
         "title": "DraftResult",
         "type": "object"
       },
+      "ErrorResponse": {
+        "description": "Canonical error body. `detail` retained for backward-compat with\nexisting tests + clients; `error_type` added for programmatic dispatch.\n规范化的错误响应体。`detail` 保留是为了向后兼容现有测试与客户端；\n新增 `error_type` 供程序化分发使用。",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "error_type": {
+            "title": "Error Type",
+            "type": "string"
+          },
+          "status_code": {
+            "title": "Status Code",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "detail",
+          "error_type",
+          "status_code"
+        ],
+        "title": "ErrorResponse",
+        "type": "object"
+      },
       "EvidenceSnippet": {
         "additionalProperties": false,
         "description": "One quote backing a soft field value (PLAN §2.3).\n\n中文:支撑某个软字段(soft field)取值的一条引用证据(PLAN §2.3)。",
@@ -2322,6 +2462,43 @@
           "policy_ids"
         ],
         "title": "PlanPolicyLink",
+        "type": "object"
+      },
+      "PlanRefusal": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "error_type": {
+            "const": "conflict",
+            "title": "Error Type",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "plan_missing",
+              "plan_stale",
+              "plan_draft",
+              "plan_unusable",
+              "plan_unavailable"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "status_code": {
+            "const": 409,
+            "title": "Status Code",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status_code",
+          "error_type",
+          "reason",
+          "detail"
+        ],
+        "title": "PlanRefusal",
         "type": "object"
       },
       "PlanSelection": {
@@ -3587,6 +3764,221 @@
         "title": "ResolvedCourseOut",
         "type": "object"
       },
+      "ScopeCandidate": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 180,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanSelection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": {
+            "enum": [
+              "program",
+              "department",
+              "plan",
+              "other"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "label"
+        ],
+        "title": "ScopeCandidate",
+        "type": "object"
+      },
+      "ScopeChoice": {
+        "additionalProperties": false,
+        "description": "One click, replayed in order. 中文：原问下按次序重放的一次选择。",
+        "properties": {
+          "id": {
+            "maxLength": 180,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanSelection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "ScopeChoice",
+        "type": "object"
+      },
+      "ScopeConfirmation": {
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/ScopeCandidate"
+            },
+            "maxItems": 3,
+            "minItems": 2,
+            "title": "Candidates",
+            "type": "array"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "error_type": {
+            "const": "conflict",
+            "title": "Error Type",
+            "type": "string"
+          },
+          "lang": {
+            "enum": [
+              "zh",
+              "en"
+            ],
+            "title": "Lang",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "program_conflict",
+              "program_ambiguous"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "result": {
+            "const": "needs_confirmation",
+            "title": "Result",
+            "type": "string"
+          },
+          "status_code": {
+            "const": 409,
+            "title": "Status Code",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status_code",
+          "error_type",
+          "reason",
+          "detail",
+          "result",
+          "lang",
+          "candidates"
+        ],
+        "title": "ScopeConfirmation",
+        "type": "object"
+      },
+      "ScopeConflict": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ScopeConfirmation"
+          },
+          {
+            "$ref": "#/components/schemas/PlanRefusal"
+          }
+        ],
+        "description": "Shared 409 schema, without a wrapper on the wire. 中文：共用 409 模型，不增加外层字段。",
+        "title": "ScopeConflict"
+      },
+      "ScopeInfo": {
+        "description": "Effective scope for this question only. 中文：仅供本次回答使用，不写回页面。",
+        "properties": {
+          "action": {
+            "enum": [
+              "filter",
+              "plan",
+              "no_plan"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "course_focus": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Course Focus",
+            "type": "array"
+          },
+          "exclude": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Exclude",
+            "type": "array"
+          },
+          "include": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Include",
+            "type": "array"
+          },
+          "legacy_seed": {
+            "default": false,
+            "title": "Legacy Seed",
+            "type": "boolean"
+          },
+          "missing_plan_for": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Plan For"
+          },
+          "omitted": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Omitted",
+            "type": "integer"
+          },
+          "program_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Program Id"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "ScopeInfo",
+        "type": "object"
+      },
       "SearchHitOut": {
         "additionalProperties": false,
         "properties": {
@@ -3597,7 +3989,9 @@
           "matched_via": {
             "enum": [
               "alias",
-              "hybrid"
+              "hybrid",
+              "program",
+              "department"
             ],
             "title": "Matched Via",
             "type": "string"
@@ -3623,6 +4017,126 @@
           "matched_via"
         ],
         "title": "SearchHitOut",
+        "type": "object"
+      },
+      "SearchPlanContext": {
+        "additionalProperties": false,
+        "properties": {
+          "campus": {
+            "pattern": "^[a-z][a-z0-9-]{0,39}$",
+            "title": "Campus",
+            "type": "string"
+          },
+          "captured_on": {
+            "format": "date",
+            "title": "Captured On",
+            "type": "string"
+          },
+          "catalog_year": {
+            "pattern": "^\\d{4}-\\d{4}$",
+            "title": "Catalog Year",
+            "type": "string"
+          },
+          "checked_on": {
+            "format": "date",
+            "title": "Checked On",
+            "type": "string"
+          },
+          "concentration": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concentration"
+          },
+          "coverage": {
+            "enum": [
+              "partial",
+              "complete"
+            ],
+            "title": "Coverage",
+            "type": "string"
+          },
+          "pathway": {
+            "enum": [
+              "standard",
+              "align",
+              "bridge"
+            ],
+            "title": "Pathway",
+            "type": "string"
+          },
+          "placements": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/CoursePlacement"
+              },
+              "type": "array"
+            },
+            "maxProperties": 50,
+            "title": "Placements",
+            "type": "object"
+          },
+          "placements_omitted": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "maxProperties": 50,
+            "title": "Placements Omitted",
+            "type": "object"
+          },
+          "plan_content_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Plan Content Sha256",
+            "type": "string"
+          },
+          "plan_id": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,99}$",
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "program_id": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "title": "Program Id",
+            "type": "string"
+          },
+          "review_status": {
+            "const": "source_checked",
+            "title": "Review Status",
+            "type": "string"
+          },
+          "source_catalog_year": {
+            "title": "Source Catalog Year",
+            "type": "string"
+          },
+          "source_url": {
+            "title": "Source Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "program_id",
+          "plan_id",
+          "campus",
+          "catalog_year",
+          "pathway",
+          "plan_content_sha256",
+          "coverage",
+          "review_status",
+          "checked_on",
+          "captured_on",
+          "source_catalog_year",
+          "source_url",
+          "placements",
+          "placements_omitted"
+        ],
+        "title": "SearchPlanContext",
         "type": "object"
       },
       "SearchRequest": {
@@ -3660,6 +4174,16 @@
             "title": "K",
             "type": "integer"
           },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanSelection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "professor": {
             "anyOf": [
               {
@@ -3671,11 +4195,32 @@
             ],
             "title": "Professor"
           },
+          "program_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Program Id"
+          },
           "query": {
             "maxLength": 500,
             "minLength": 1,
             "title": "Query",
             "type": "string"
+          },
+          "scope_choices": {
+            "items": {
+              "$ref": "#/components/schemas/ScopeChoice"
+            },
+            "maxItems": 64,
+            "title": "Scope Choices",
+            "type": "array"
           },
           "term": {
             "anyOf": [
@@ -3710,11 +4255,30 @@
             "enum": [
               "alias",
               "hybrid",
+              "program",
+              "department",
               "empty",
               "rejected"
             ],
             "title": "Matched Via",
             "type": "string"
+          },
+          "notices": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notices",
+            "type": "array"
+          },
+          "plan_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SearchPlanContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "query": {
             "title": "Query",
@@ -3737,6 +4301,16 @@
             },
             "title": "Results",
             "type": "array"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScopeInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -4083,7 +4657,7 @@
     },
     "/chat": {
       "post": {
-        "description": "Streams a Gemini-generated answer grounded in the retrieved courses.\n\n**Wire format**: `application/x-ndjson` — one JSON object per newline. Object types in order:\n\n1. `{\"type\": \"meta\", \"matched_via\": \"alias|hybrid|empty\", \"retrieval_ms\": float, \"results\": [{course_id, primary_code, primary_name, score, answer_evidence}, ...], prompt_version, notices?}` — emitted first so the client can render evidence bubbles before tokens land. `notices` appears only when non-empty, e.g. `program_schedule_unverified`: a first-semester/foundational question for a family whose version-scoped rules carry no verified schedule was answered from hybrid retrieval instead of a guessed sequence.\n2. `{\"type\": \"token\", \"text\": \"...\"}` — zero or more, Gemini stream chunks.\n3. `{\"type\": \"error\", \"error_type\": \"upstream_error|no_answer|internal_error|daily_limit\", \"detail\": \"...\"}` — only on stream failure, or `daily_limit` instead of tokens when today's model calls are used up (`MODEL_DAILY_CALL_LIMIT`). `detail` is fixed text, never the exception; the server log line carries the same `x-request-id`.\n4. `{\"type\": \"done\", \"feedback\": {answer_id, answer_sha256, feedback_token}}` — always last; feedback is optional and issued only after a complete, non-empty answer and successful private storage. Never in meta. Receipt authorizes only this answer's latest vote via `POST /feedback`.\n\nContext, exact aliases, and program shortcuts apply explicit filters before top-k. Hybrid candidates use the same reranker/rejection policy as `/search`, including queries with a program prefix. Answer evidence distinguishes archived catalog snapshots, extracted field quotes, unverified provenance and explicit data gaps; it is not a live catalog verification.",
+        "description": "Streams a grounded answer or a fixed notice when no program plan is available.\n\n**Wire format**: `application/x-ndjson` — one JSON object per newline. Object types in order:\n\n1. `{\"type\": \"meta\", \"matched_via\": \"context|alias|program|department|hybrid|empty|rejected\", \"retrieval_ms\": float, \"results\": [{course_id, primary_code, primary_name, score, answer_evidence}, ...], prompt_version, scope?, plan_context?, notices?}` — emitted first so the client can render evidence bubbles before tokens land. `notices` appears only when non-empty, e.g. `program_schedule_unverified`: a first-semester/foundational question for a family whose version-scoped rules carry no verified schedule was answered from hybrid retrieval instead of a guessed sequence.\n2. `{\"type\": \"token\", \"text\": \"...\"}` — zero or more, model chunks or fixed no-plan text.\n3. `{\"type\": \"error\", \"error_type\": \"upstream_error|no_answer|internal_error|daily_limit\", \"detail\": \"...\"}` — only on stream failure, or `daily_limit` instead of tokens when today's model calls are used up (`MODEL_DAILY_CALL_LIMIT`). `detail` is fixed text, never the exception; the server log line carries the same `x-request-id`.\n4. `{\"type\": \"done\", \"feedback\": {answer_id, answer_sha256, feedback_token}}` — always last; feedback is optional and issued only after a complete, non-empty answer and successful private storage. Never in meta. Receipt authorizes only this answer's latest vote via `POST /feedback`.\n\nContext, exact aliases, and program shortcuts apply explicit filters before top-k. Hybrid candidates use the same reranker/rejection policy as `/search`, including queries with a program prefix. Answer evidence distinguishes archived catalog snapshots, extracted field quotes, unverified provenance and explicit data gaps; it is not a live catalog verification.",
         "operationId": "chat_chat_post",
         "parameters": [
           {
@@ -4123,11 +4697,35 @@
             },
             "description": "NDJSON event stream. See description for shape."
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Selected program_id not found."
+          },
           "409": {
-            "description": "The selected plan cannot be confirmed, or the program selection is ambiguous or conflicts with the query's program prefix; `reason` says which (`plan_missing`, `plan_stale`, `plan_draft`, `plan_unusable`, `plan_unavailable`, `program_ambiguous`, `program_conflict`)."
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScopeConflict"
+                }
+              }
+            },
+            "description": "Confirm this question's scope or resolve an invalid page plan (reason)."
           },
           "422": {
-            "description": "Invalid query / k / delivery_mode."
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or unoffered scope choice."
           }
         },
         "summary": "Streamed grounded course advisor (NDJSON)",
@@ -4776,7 +5374,7 @@
     },
     "/search": {
       "post": {
-        "description": "Production search path. Three-stage pipeline:\n\n1. **Alias resolution** — `query_normalizer` strips/lowercases the query and looks it up in `v_course_lookup` (which excludes `review_status='pending'` aliases). On hit, returns immediately with `matched_via='alias'`, score=1.0. Covers `'CS 5800'` / `'cs5800'` / `'Algo'` / `'应用 AI'`.\n2. **Hybrid retrieval** — BM25 (110 stopwords filtered) + bge-m3 vector via Reciprocal Rank Fusion (RRF, k=60). Hard filters apply at SQLite layer; only `status='indexed'` rows surface (ADR-0013).\n3. **Rerank + Z-score blend + reject** (PLAN v2.2 §3.4 + §3.5) — single bge-reranker-v2-m3 pass over the candidate pool. If `max(raw_sigmoid) < 0.05` (ADR-0016): `matched_via='rejected'`, empty results, populated `rejection_reason`. Otherwise α=0.4 Z-score blend (ADR-0015) reorders the top-5 and returns `matched_via='hybrid'`.\n\n**Latency budget**: alias path ~3ms, hybrid+rerank ~50ms p50 post-warmup.",
+        "description": "Resolve the question scope first. Confirm ambiguous choices with a 409. Direct plan or department listings use indexed records. Other searches follow these steps.\n\n1. **Alias resolution** — `query_normalizer` strips/lowercases the query and looks it up in `v_course_lookup` (which excludes `review_status='pending'` aliases). On hit, returns immediately with `matched_via='alias'`, score=1.0. Covers `'CS 5800'` / `'cs5800'` / `'Algo'` / `'应用 AI'`.\n2. **Hybrid retrieval** — BM25 (110 stopwords filtered) + bge-m3 vector via Reciprocal Rank Fusion (RRF, k=60). Hard filters apply at SQLite layer; only `status='indexed'` rows surface (ADR-0013).\n3. **Rerank + Z-score blend + reject** (PLAN v2.2 §3.4 + §3.5) — single bge-reranker-v2-m3 pass over the candidate pool. If `max(raw_sigmoid) < 0.05` (ADR-0016): `matched_via='rejected'`, empty results, populated `rejection_reason`. Otherwise α=0.4 Z-score blend (ADR-0015) reorders the top-5 and returns `matched_via='hybrid'`.\n\n**Latency budget**: alias path ~3ms, hybrid+rerank ~50ms p50 post-warmup.",
         "operationId": "search_search_post",
         "parameters": [
           {
@@ -4815,10 +5413,37 @@
                 }
               }
             },
-            "description": "Search resolved. `matched_via` ∈ {alias, hybrid, empty, rejected}. `results=[]` when matched_via is empty or rejected; `rejection_reason` is non-null only when rejected."
+            "description": "Search resolved. `matched_via` ∈ {alias, hybrid, program, department, empty, rejected}. `results=[]` when matched_via is empty or rejected; `rejection_reason` is non-null only when rejected."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Selected program_id not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScopeConflict"
+                }
+              }
+            },
+            "description": "Confirm this question's scope or resolve an invalid page plan (reason)."
           },
           "422": {
-            "description": "Invalid request (empty query, k out of range, unknown delivery_mode, extra unknown fields)."
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or unoffered scope choice."
           }
         },
         "summary": "Course search (alias → hybrid → rerank+blend+reject)",

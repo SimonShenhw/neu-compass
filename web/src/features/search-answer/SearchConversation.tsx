@@ -3,10 +3,15 @@ import type { Turn } from '../../models/chatTurn';
 import { isRunning } from '../../models/chatTurn';
 import { BAD_RESULTS } from '../../models/chatMeta';
 import { oneLine } from '../../models/courseDetailFormat';
-import { chatFailureMessage, UNKNOWN_FAILURE } from '../../models/chatFailure';
+import {
+  chatFailureMessage,
+  scopeQuestion,
+  UNKNOWN_FAILURE,
+} from '../../models/chatFailure';
 import { Button } from '../../components/Button';
 import { AnswerText } from './AnswerText';
 import { AnswerFeedback } from './AnswerFeedback';
+import { ScopeChoices } from './ScopeChoices';
 import { PlanPosition, RelatedCourses, SearchText } from './SearchParts';
 import styles from './SearchConversation.module.css';
 
@@ -16,6 +21,7 @@ export interface SearchConversationProps {
   feedbackEnabled: boolean;
   onViewCourse: (courseId: string) => void;
   onFollowUp: (question: string) => void;
+  onChooseScope?: (turn: Turn, id: string) => void;
   onFeedback: (vote: FeedbackVote) => Promise<unknown>;
 }
 // tests/test_followup_chips.py reads these generic questions, including the fallback, to check context routing.
@@ -46,9 +52,12 @@ export function SearchConversation({
   feedbackEnabled,
   onViewCourse,
   onFollowUp,
+  onChooseScope,
   onFeedback,
 }: SearchConversationProps) {
   const last = turns.at(-1);
+  const pending =
+    last?.status === 'confirming' ? last.pending?.confirmation : null;
   const announcement = busy
     ? '正在回答…'
     : last?.status === 'done'
@@ -57,14 +66,21 @@ export function SearchConversation({
         ? '回答没有完成。'
         : last?.status === 'failed'
           ? chatFailureMessage(last.failure ?? UNKNOWN_FAILURE)
-          : '';
+          : pending
+            ? scopeQuestion(pending)
+            : '';
   return (
     <div
       className={styles.conversation}
       aria-label="搜索对话"
       data-search-conversation
     >
-      <p className={styles.srOnly} role="status" aria-label="回答状态">
+      <p
+        className={styles.srOnly}
+        role="status"
+        aria-label="回答状态"
+        lang={pending?.lang}
+      >
         {announcement}
       </p>
       {turns.map((turn, index) => (
@@ -76,7 +92,17 @@ export function SearchConversation({
           <p data-kind="question" className={styles.question}>
             {turn.question}
           </p>
-          {turn.status === 'failed' ? (
+          {turn.status === 'confirming' || turn.status === 'expired' ? (
+            turn === last &&
+            pending &&
+            onChooseScope && (
+              <ScopeChoices
+                confirmation={pending}
+                busy={busy}
+                onChoose={(id) => onChooseScope(turn, id)}
+              />
+            )
+          ) : turn.status === 'failed' ? (
             <SearchText kind="failure">
               {chatFailureMessage(turn.failure ?? UNKNOWN_FAILURE)}
             </SearchText>
@@ -100,6 +126,8 @@ export function SearchConversation({
               )}
               {turn.meta?.kind === 'ok' && (
                 <>
+                  {/* Missing-plan notices arrive as text. Ignore unknown codes.
+                      中文：无方案的固定正文由服务端发送，不重复提示，未知码略过。 */}
                   {Array.isArray(turn.meta.notices) &&
                     turn.meta.notices.map((code, n) =>
                       code === 'program_schedule_unverified' ? (

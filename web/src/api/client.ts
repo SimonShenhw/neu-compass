@@ -9,6 +9,8 @@
 // - A failure is an ApiError: the status, the API's error_type and Retry-After, and for a 422 the names of the
 //   fields it refused. Never the API's `detail` text, which is English and can name internals; apiErrorMessage gives
 //   the Chinese line instead (R0 0.6). Nothing is logged, so no course code in a path reaches the console (R0 14.1).
+import { scopeConfirmation } from '../models/chatFailure';
+import type { ScopeConfirmation } from './chat';
 import type { paths } from './schema';
 
 export const API_BASE_URL: string = __API_BASE_URL__;
@@ -84,6 +86,7 @@ export interface ApiErrorDetails {
   retryAfter?: number | null;
   invalidFields?: readonly string[];
   reason?: string | null;
+  confirmation?: ScopeConfirmation | null;
 }
 
 export class ApiError extends Error {
@@ -97,6 +100,7 @@ export class ApiError extends Error {
   readonly invalidFields: readonly string[];
   // A refused login's stable reason (the callback's 401, R2b), e.g. domain_not_allowed.
   readonly reason: string | null;
+  readonly confirmation: ScopeConfirmation | null;
 
   constructor(status: number, details: ApiErrorDetails = {}) {
     super(`API ${status}`);
@@ -105,6 +109,7 @@ export class ApiError extends Error {
     this.retryAfter = details.retryAfter ?? null;
     this.invalidFields = details.invalidFields ?? [];
     this.reason = details.reason ?? null;
+    this.confirmation = details.confirmation ?? null;
   }
 }
 
@@ -147,6 +152,7 @@ export function failureFrom(response: Response, text: string): ApiError {
     retryAfter: retryAfterSeconds(response.headers.get('Retry-After')),
     invalidFields: response.status === 422 ? refusedFields(fields.detail) : [],
     reason: plainName(fields.reason),
+    confirmation: response.status === 409 ? scopeConfirmation(fields) : null,
   });
 }
 

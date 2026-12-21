@@ -1,0 +1,489 @@
+"""Request-local scope shared by search and chat. No model or session state.
+
+中文：搜索和聊天共用的本问范围。只读页面选择，不调用模型，不改会话。
+"""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+import unicodedata
+from collections import defaultdict
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
+from typing import Literal, NoReturn
+
+import structlog
+from fastapi import HTTPException
+
+from api.exceptions import ChatConflict
+from api.models import (
+    ChatRequest,
+    ScopeCandidate,
+    ScopeChoice,
+    ScopeConfirmation,
+    ScopeInfo,
+    SearchRequest,
+)
+from db.alias_repository import AliasRepository
+from db.program_plan_repository import ProgramPlanRepository, content_hash
+from db.program_repository import ProgramAmbiguous, ProgramNotFound, ProgramRepository
+from db.repository import CourseRepository
+from rag.filters import filter_course_ids
+from rag.followup import is_followup_query
+from rag.query_normalizer import course_code_candidates, normalize_query_to_course_ids
+from rag.retriever import SearchHit
+from schemas.course import canonical_course_code
+from schemas.course_program_context import course_placements
+from schemas.plan_selection import PLAN_SELECTION_MESSAGES, PlanSelection
+from schemas.program import Program
+from schemas.program_names import _ANSWER_CODE_RE, PLAN_PROGRAMS, PROGRAM_NAMES
+from schemas.program_plan import ProgramPlan, RequirementNode
+from schemas.program_scope import ScopeDecision, resolve_scope
+
+log = structlog.get_logger("neu_compass.scope")
+RequestBody = ChatRequest | SearchRequest
+
+_CONFLICT_DETAIL = (
+    "「项目」里选的项目与问题里的专业前缀不一致；请改回「不指定」或改写问题。"
+    " (Selected program_id conflicts with the detected program prefix.)"
+)
+
+
+@dataclass
+class RequestScope:
+    """Derived once, before any course lookup. 中文：查课程前确定归属，截断数只在本次检索更新。"""
+
+    decision: ScopeDecision
+    program: Program | None = None
+    plan: ProgramPlan | None = None
+    versioned: bool = False
+    plan_origin: Literal["student", "unique", "equivalent"] = "student"
+    # None means no exact request, () means an unresolved number.
+    # 中文：None 表示非精确查课，空元组表示明确给了号码但查不到。
+    codes: tuple[str, ...] | None = None
+    omitted: int = 0
+    legacy_seed: bool = False
+    legacy_ids: tuple[str, ...] = ()
+
+    @property
+    def notices(self) -> list[str]:
+        if self.versioned and self.decision.intent == "schedule":
+            return ["program_schedule_unverified"]
+        return list(self.decision.notices)
+
+    def info(self) -> ScopeInfo | None:
+        d = self.decision
+        if d.action == "search":
+            return None
+        info = ScopeInfo(action=d.action)
+        if d.action == "plan" and self.program:
+            info.program_id = self.program.program_id
+        if d.include:
+            info.include = list(d.include)
+        if d.exclude:
+            info.exclude = list(d.exclude)
+        if d.missing_plan_for:
+            info.missing_plan_for = d.missing_plan_for
+        if d.course_focus:
+            info.course_focus = list(d.course_focus)
+        if self.omitted:
+            info.omitted = self.omitted
+        if self.legacy_seed:
+            info.legacy_seed = True
+        return info
+
+
+def _invalid() -> NoReturn:
+    raise HTTPException(status_code=422, detail="Invalid or expired scope choice. Retry the original question.")
+
+
+def _confirm(d: ScopeDecision, candidates: list[ScopeCandidate], detail: str = "") -> NoReturn:
+    reason = d.reason or "program_ambiguous"
+    if reason == "program_conflict":
+        detail = _CONFLICT_DETAIL
+    if not detail:
+        detail = "请确认本问的范围。" if d.lang == "zh" else "Please confirm the scope of this question."
+    body = ScopeConfirmation(
+        status_code=409, error_type="conflict", result="needs_confirmation",
+        reason=reason, detail=detail, lang=d.lang, candidates=candidates,
+    )
+    log.info("scope.confirmation", reason=reason, candidate_count=len(candidates))
+    raise ChatConflict(reason, detail, confirmation=body)
+
+
+def _name_candidate(key: str, zh: bool) -> ScopeCandidate:
+    if key in ("other_department", "other_program"):
+        labels = ("其他项目", "Other program") if key == "other_program" else ("其他院系", "Other department")
+        return ScopeCandidate(id=key, type="other", label=labels[0 if zh else 1])
+    kind, code = key.split(":", 1)
+    if kind == "plan":
+        label = "CS Align" if code == "CS-Align" else ("普通 MSCS" if zh else "Standard MSCS")
+    else:
+        row = PROGRAM_NAMES[code]
+        label = f"{row.zh}（{code}）" if zh else f"{row.en} ({code})"
+    return ScopeCandidate(id=key, type=kind, label=label)
+
+
+def _page(
+    d: ScopeDecision, candidates: list[ScopeCandidate], clicks: list[ScopeChoice],
+    *, detail: str = "",
+) -> ScopeCandidate:
+    """Only choices on the current page count. 中文：每一步仅接受当前页实际给出的按钮。"""
+    plans = candidates[0].type == "plan"
+    more = "other_plan" if plans else "other_program"
+    labels = ("其他方案", "Other plan") if plans else ("其他项目", "Other program")
+    while True:
+        page = candidates
+        if len(candidates) > 3:
+            page = [*candidates[:2], ScopeCandidate(id=more, type="other", label=labels[0 if d.lang == "zh" else 1])]
+        if not clicks:
+            _confirm(d, page, detail)
+        click = clicks.pop(0)
+        offered = next((item for item in page if item.id == click.id), None)
+        if offered is None or offered.plan != click.plan:
+            # A revision may have changed since the buttons were rendered. Never
+            # transfer that click to the new revision, even with the same plan ID.
+            # 中文：按钮显示后版本可能更新，同一方案编号也不能沿用过期内容。
+            if click.plan and click.id == _version_id(click.plan) and any(
+                item.plan and item.plan.plan_id == click.plan.plan_id
+                and item.plan.scope_key() == click.plan.scope_key()
+                and item.plan.plan_content_sha256 != click.plan.plan_content_sha256 for item in page
+            ):
+                _confirm(d, page)
+            _invalid()
+        if offered.id != more:
+            return offered
+        candidates = candidates[2:]
+
+
+def plan_selection(plan: ProgramPlan) -> PlanSelection:
+    return PlanSelection(
+        program_id=plan.program_id, plan_id=plan.plan_id, campus=plan.campus,
+        catalog_year=plan.catalog_year, pathway=plan.pathway, concentration=plan.concentration,
+        plan_content_sha256=content_hash(plan),
+    )
+
+
+def _version_id(selection: PlanSelection) -> str:
+    return f"version:{selection.plan_id}:{selection.plan_content_sha256}"
+
+
+def _versions(plans: list[ProgramPlan], zh: bool) -> list[ScopeCandidate]:
+    # Use just enough scope to distinguish repeated direction names.
+    # 中文：优先显示方向名，只在重名时逐步补上年度、校区、路径。
+    names = {"standard": "普通方向" if zh else "Standard", "align": "Align", "bridge": "Bridge"}
+    labels = [p.concentration or names[p.pathway] for p in plans]
+    for parts in ([p.catalog_year for p in plans], [p.campus for p in plans], [names[p.pathway] for p in plans]):
+        variants: dict[str, set[str]] = defaultdict(set)
+        for label, part in zip(labels, parts, strict=True):
+            variants[label].add(part)
+        labels = [f"{label} · {part}" if len(variants[label]) > 1 else label
+                  for label, part in zip(labels, parts, strict=True)]
+    return [
+        ScopeCandidate(id=_version_id(selection), type="plan", label=label, plan=selection)
+        for selection, label in zip(map(plan_selection, plans), labels, strict=True)
+    ]
+
+
+_CATALOG_HOURS = re.compile(r"算\s*(?:多少|几)\s*个?\s*学分")
+# In a yes/no question about a requirement the course must be the subject.
+# 中文：问单课是否必修，只取判断句的主语，不把前一句已修的课带进来。
+_REQUIRED_SUBJECT = re.compile(
+    r"(?P<zh>[^,，。.!?！？;；]{1,40}?)(?:是不是|是否|算不算|是|属于)[^,，。.!?！？;；]{0,18}(?:必修|核心课)|"
+    r"\b(?:is|are)\s+(?P<en>[^,.!?;]{1,40}?)\s+(?:required|mandatory|a core course)\b", re.I,
+)
+
+
+def _primary_codes(conn: sqlite3.Connection, ids: list[str]) -> tuple[str, ...]:
+    """Only project identifiers before version confirmation. 中文：版本判断前只读编号映射，不取证据。"""
+    codes = {}
+    for start in range(0, len(ids), 400):
+        batch = ids[start:start + 400]
+        placeholders = ",".join("?" for _ in batch)
+        codes.update(conn.execute(
+            f"SELECT course_id, primary_code FROM courses WHERE course_id IN ({placeholders})", batch,
+        ))
+    return tuple(dict.fromkeys(codes[cid] for cid in ids if cid in codes))
+
+
+def _requested_codes(
+    query: str, decision: ScopeDecision, aliases: AliasRepository, conn: sqlite3.Connection,
+) -> tuple[str, ...] | None:
+    # A cited example or completed course does not narrow a request for the curriculum.
+    # 中文：只有学分归属或单课是否必修才按课比较。举例、已修课不缩小整份方案的范围。
+    if decision.intent not in ("credit", "requirements"):
+        return None
+    text = unicodedata.normalize("NFKC", query)
+    if decision.intent == "requirements":
+        subject = _REQUIRED_SUBJECT.search(text)
+        if not subject:
+            return None
+        text = subject["zh"] or subject["en"]
+    # Keep the language recognizer's hyphenated codes, then use the usual alias
+    # path for lowercase codes, approved old names and unqualified numbers.
+    # 中文：保留带连字符的课号，再复用常规解析处理小写、已核准旧号和裸数字。
+    text = _ANSWER_CODE_RE.sub(
+        lambda m: canonical_course_code("".join(ch for ch in m[0] if ch.isalnum())), text,
+    )
+    refs = course_code_candidates(text)
+    if not refs:
+        return None
+    codes = []
+    for ref in refs:
+        ids = normalize_query_to_course_ids(ref, alias_repo=aliases)
+        resolved = _primary_codes(conn, ids)
+        if resolved:
+            codes.extend(resolved)
+        elif not ref.isdigit():
+            # An unindexed full code may still have a placement in a checked plan.
+            # 中文：未收录的完整课号仍可能在方案里有位置，不能换成其他课。
+            codes.append(ref)
+    # Unresolved bare numbers (a year, "5000 level") name no course: use the whole plan, never an empty set.
+    # 中文：只有查不到的裸数字（年份、「5000 级」）时不算问了某门课，按整份方案答，不按空集合取证。
+    return tuple(dict.fromkeys(codes)) or None
+
+
+def _answer_key(plan: ProgramPlan, codes: tuple[str, ...]):
+    # For a single code only its placement matters. A truncated placement list
+    # cannot establish equivalence, so compare the full tree in that case.
+    # 中文：单课按课程位置判差异，位置有截断时回到整棵规则树，不能据片段判相同。
+    if len(codes) == 1:
+        places, omitted = course_placements(plan.requirements, codes[0])
+        if not omitted:
+            return plan.coverage, places
+    return plan.coverage, plan.requirements
+
+
+def _checked_plan(
+    scope: RequestScope, plans: ProgramPlanRepository, clicks: list[ScopeChoice], comparison_codes: tuple[str, ...],
+) -> ProgramPlan | None:
+    d = scope.decision
+    program_id = scope.program.program_id
+    checked = []
+    for row in plans.list_for_program(program_id, pathway=d.pathway):
+        result = plans.resolve_by_id(program_id, row.plan_id, content_hash(row))
+        if result.outcome == "selected":
+            checked.append(result.plan)
+    if not checked:
+        return None
+    if len(checked) == 1:
+        scope.plan_origin = "unique"
+        return checked[0]
+    # Schedules are never derived from these rules. Do not invent an edition
+    # when all that can be said is that there is no verified schedule.
+    # 中文：规则不含已核验的学期安排。仅问学期时不为相同的缺口追问版本。
+    if d.intent == "schedule":
+        return None
+    first = _answer_key(checked[0], comparison_codes)
+    if all(_answer_key(plan, comparison_codes) == first for plan in checked[1:]):
+        scope.plan_origin = "equivalent"
+        return checked[0]
+    picked = _page(d, _versions(checked, d.lang == "zh"), clicks)
+    resolution = plans.resolve_selection(picked.plan)
+    if resolution.outcome != "selected":
+        _invalid()
+    return resolution.plan
+
+
+def _identify(req: RequestBody, prefix: str | None, page_plan: ProgramPlan | None,
+              clicks: list[ScopeChoice]) -> ScopeDecision:
+    chosen = []
+    while True:
+        try:
+            decision = resolve_scope(req.query, selected_program=prefix, choices=chosen)
+        except ValueError:
+            _invalid()
+        if decision.action != "clarify":
+            return decision
+        # A verified selection already answers a same-family path question.
+        # 中文：页面精确方案可以直接解决同一项目的路径问题。
+        if (page_plan and prefix == "CS"
+                and all(key.startswith("plan:CS-") or key == "other_program" for key in decision.candidates)
+                and f"plan:CS-{page_plan.pathway}".lower() in {key.lower() for key in decision.candidates}):
+            return replace(decision, action="plan", program=prefix, pathway=page_plan.pathway,
+                           reason=None, candidates=())
+        if not clicks:
+            _confirm(decision, [_name_candidate(key, decision.lang == "zh") for key in decision.candidates])
+        click = clicks.pop(0)
+        if click.id not in decision.candidates or click.plan is not None:
+            _invalid()
+        chosen.append(click.id)
+
+
+def resolve_ambiguous_program(
+    decision: ScopeDecision, programs: list[Program], clicks: list[ScopeChoice],
+) -> Program:
+    """Use structured rows only, never the exception text. 中文：只用项目记录，不回显异常文本。"""
+    ids = ", ".join(p.program_id for p in programs)
+    detail = f"这个专业前缀对应多个项目，请先在「项目」里选择：{ids}。"
+    # A legacy exception can carry fewer than two options. Do not invent a button.
+    # 中文：旧入口可能只附一个项目，保留安全的旧提示，不虚构第二个候选。
+    if len(programs) < 2:
+        raise ChatConflict("program_ambiguous", detail)
+    options = [ScopeCandidate(id=f"program_id:{p.program_id}", type="program", label=p.full_name[:300])
+               for p in programs]
+    selected = _page(decision, options, clicks, detail=detail)
+    return next(p for p in programs if selected.id == f"program_id:{p.program_id}")
+
+
+def _program_for_question(
+    decision: ScopeDecision, programs: ProgramRepository, clicks: list[ScopeChoice],
+) -> Program | None:
+    try:
+        return programs.find_by_prefix(decision.program)
+    except ProgramAmbiguous as exc:
+        return resolve_ambiguous_program(decision, exc.programs, clicks)
+
+
+def prepare_scope(
+    req: RequestBody, programs: ProgramRepository, conn: sqlite3.Connection, aliases: AliasRepository,
+) -> RequestScope:
+    """Validate the page and clicks before retrieval. Only resolve references needed for plan comparison.
+    中文：检索前复核页面和点选，比较版本时仅解析所问课程的标识，不取课程正文、不调用模型。
+    """
+    try:
+        page = programs.get_program(req.program_id) if req.program_id is not None else None
+    except ProgramNotFound as exc:
+        raise HTTPException(status_code=404, detail="Selected program_id not found") from exc
+    plans = ProgramPlanRepository(conn)
+    page_plan = None
+    if req.plan is not None:
+        result = plans.resolve_selection(req.plan)
+        if result.outcome != "selected":
+            if isinstance(req, ChatRequest):
+                log.warning("chat.plan_selection", plan_outcome=result.outcome, plan_id=req.plan.plan_id)
+            else:
+                log.warning("search.plan_selection", plan_outcome=result.outcome)
+            raise ChatConflict("plan_" + result.outcome, PLAN_SELECTION_MESSAGES[result.outcome])
+        page_plan = result.plan
+
+    prefix = page.prefix.upper() if page else None
+    clicks = list(req.scope_choices)
+    d = _identify(req, prefix if prefix in PLAN_PROGRAMS else None, page_plan, clicks)
+    # Course hours do not depend on where the course fits into a degree.
+    # 中文：问课程本身几个学分，沿用普通查课入口，不据方案位置追问版本。
+    if (d.action == "plan" and d.intent == "credit" and _CATALOG_HOURS.search(req.query)
+            and course_code_candidates(unicodedata.normalize("NFKC", req.query))):
+        d = ScopeDecision("filter" if d.course_focus or d.exclude else "search",
+                          include=d.course_focus, exclude=d.exclude, lang=d.lang, retrieval_query=req.query)
+    scope = RequestScope(d, page, page_plan)
+    if d.missing_plan_for:
+        scope = RequestScope(d)
+    elif d.action == "plan":
+        program = page if prefix == d.program else _program_for_question(d, programs, clicks)
+        scope = RequestScope(d, program)
+        if program:
+            scope.codes = _requested_codes(req.query, d, aliases, conn)
+        if program is None:
+            scope.decision = replace(d, action="no_plan", program=None, missing_plan_for=d.program,
+                                     notices=("program_unavailable",))
+        elif page_plan and page_plan.program_id == program.program_id and (
+            not d.pathway or d.pathway == page_plan.pathway
+        ):
+            scope.plan = page_plan
+            scope.versioned = True
+        else:
+            scope.versioned = plans.has_records_for_program(program.program_id)
+            if scope.versioned:
+                comparison_codes = scope.codes or ()
+                # A single antecedent narrows comparison, not the retrieval route.
+                # 中文：唯一指代只缩小版本比较范围，后面仍走上下文检索。
+                if (d.intent == "credit" and scope.codes is None and isinstance(req, ChatRequest)
+                        and len(req.context_course_ids) == 1 and is_followup_query(req.query)):
+                    comparison_codes = _primary_codes(conn, req.context_course_ids)
+                scope.plan = _checked_plan(scope, plans, clicks, comparison_codes)
+            if scope.plan is None and (scope.versioned or d.pathway) and d.intent != "schedule":
+                scope.decision = replace(d, action="no_plan", program=None, missing_plan_for=d.program,
+                                         notices=("program_unavailable",))
+    if clicks:
+        _invalid()
+    if scope.decision.action == "plan" and not scope.versioned and scope.codes is None:
+        edges = programs.list_required_courses(
+            scope.program.program_id, semester=1 if d.intent == "schedule" else None,
+        )
+        scope.legacy_ids = tuple(dict.fromkeys(edge.course_id for edge in edges))
+        # No document and no seed cannot prove a requirement.
+        # 中文：既无方案也无旧课表，不能把空结果解释成没有必修要求。
+        if not scope.legacy_ids and d.intent != "schedule":
+            scope.decision = replace(d, action="no_plan", program=None, missing_plan_for=d.program,
+                                     notices=("program_unavailable",))
+    log.info("scope.resolved", action=scope.decision.action, include_count=len(d.include),
+             exclude_count=len(d.exclude), choice_count=len(req.scope_choices))
+    return scope
+
+
+def _finite_codes(node: RequirementNode) -> Iterator[str]:
+    # An exclusion belongs to its own group. Open pools are never enumerated.
+    # 中文：排除项只作用于本组，开放前缀和区间不展开成必修课。
+    if node.course_code:
+        yield node.course_code
+    for code in node.course_codes:
+        if code not in node.excluded_course_codes:
+            yield code
+    for child in node.children:
+        yield from _finite_codes(child)
+
+
+def program_shortcut(
+    req: RequestBody, scope: RequestScope, filters: dict[str, object],
+    courses: CourseRepository, conn: sqlite3.Connection,
+) -> tuple[list[SearchHit], str] | None:
+    """None continues retrieval, an empty list stops it. 中文：None 继续检索，空列表明确停止。"""
+    d = scope.decision
+    if d.action == "no_plan":
+        return [], "empty"
+    if d.missing_plan_for:
+        # This is a department listing, not a semantic recommendation. No embedder,
+        # reranker, expansion or generation. Refuse to substitute when filters leave no rows.
+        # 中文：参考课按院系列出，不用向量、重排、扩写或生成模型。筛空不另找替代课程。
+        ids = sorted(filter_course_ids(conn, filters))
+        via = "department"
+    elif d.action != "plan":
+        return None
+    elif scope.codes is not None:
+        # A missing code must not become a different course or the entire curriculum.
+        # 中文：单课计学分只取原课，未收录仍可按方案核对原问，不用相似课程替代。
+        ids = filter_course_ids(conn, filters, primary_codes=scope.codes)
+        via = "alias"
+    elif scope.versioned and d.intent == "schedule":
+        return None
+    elif scope.plan:
+        codes = list(dict.fromkeys(_finite_codes(scope.plan.requirements)))
+        ids = filter_course_ids(conn, filters, primary_codes=codes)
+        via = "program"
+    else:
+        if not scope.legacy_ids:
+            return None
+        ids = list(scope.legacy_ids)
+        allowed = set(filter_course_ids(conn, filters, candidate_course_ids=ids))
+        ids = [cid for cid in ids if cid in allowed]
+        scope.legacy_seed = True
+        via = "program"
+    scope.omitted = max(0, len(ids) - req.k)
+    batch = courses.get_batch(ids[:req.k]) if ids else {}
+    hits = [SearchHit(course=batch[cid], score=1.0) for cid in ids[:req.k] if cid in batch]
+    return hits, via if hits else "empty"
+
+
+def fixed_answer(scope: RequestScope, hits: list[SearchHit]) -> list[str] | None:
+    """Server-owned tokens, including the first sentence. 中文：服务端固定首句和课号，不经过生成。"""
+    d = scope.decision
+    code = d.missing_plan_for
+    if not code:
+        return None
+    zh = d.lang == "zh"
+    if "program_unavailable" in d.notices:
+        return [f"本站暂时无法核对 {code} 的培养方案。" if zh else f"No verified {code} plan is available here."]
+    lead = f"本站没有 {code} 培养方案。" if zh else f"No {code} plan is available here."
+    if d.action == "no_plan":
+        suggestion = (
+            f"无法确认必修课。可以说「{code} 必修课，给点参考」，再看 {code} 开的课。" if zh else
+            f" I cannot confirm requirements. Ask “{code} required courses, suggestions are fine” "
+            f"to see courses offered by {code}."
+        )
+        return [lead, suggestion]
+    if not hits:
+        return [lead, "没有符合条件的参考课。" if zh else " No matching courses were found."]
+    intro = f"以下仅列 {code} 开的课供参考。" if zh else f" These {code} courses are suggestions only."
+    return [lead, intro, *[f"\n- {hit.course.primary_code}" for hit in hits]]
