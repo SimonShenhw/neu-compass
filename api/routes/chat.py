@@ -63,6 +63,7 @@ from api.models import SCOPE_CONFLICT_RESPONSE, ChatRequest
 from api.program_scope import (
     RequestScope,
     fixed_answer,
+    notice_paragraph,
     plan_selection,
     prepare_scope,
     program_shortcut,
@@ -95,6 +96,7 @@ from rag.reranker import CrossEncoderReranker
 from rag.retriever import SearchHit
 from schemas.course import DeliveryMode
 from schemas.program_scope import _FOUNDATIONAL_INTENT_RE as _FOUNDATIONAL_INTENT_RE
+from schemas.unlisted_program import NOTICE
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -305,6 +307,7 @@ def chat(
         )
 
         tokens = fixed_answer(scope, hits)
+        prefix = notice_paragraph(scope) if tokens is None else ""
         answer_evidence = {} if tokens is not None and not hits else build_answer_evidence(
             conn, [hit.course for hit in hits], program_seed=scope.legacy_seed,
             **({"selected_year": plan.catalog_year} if plan is not None else {}),
@@ -315,7 +318,8 @@ def chat(
         prompt = None if tokens is not None else build_prompt(
             req.query, hits,
             history=[t.model_dump() for t in req.history],
-            evidence=answer_evidence, retrieval_mode=matched_via, notices=notices,
+            evidence=answer_evidence, retrieval_mode=matched_via,
+            notices=[code for code in notices if code != NOTICE],
             plan=plan, plan_context=plan_context, plan_origin=scope.plan_origin,
             program_name=program.full_name if program else None,
             program_prefix=scope.decision.program if scope.decision.action == "plan" else None,
@@ -366,6 +370,15 @@ def chat(
         _log_chat_timing(started, retrieval_ms, None, "retrieval", "internal_error")
         raise
 
+    def answer_chunks() -> Iterator[str]:
+        if tokens is not None:
+            yield from tokens
+            return
+        if prefix:
+            yield prefix
+        assert prompt is not None
+        yield from stream_fn(prompt)
+
     def event_stream() -> Iterator[bytes]:
         yield meta_line
 
@@ -390,8 +403,7 @@ def chat(
         failed_stage: str | None = None
         failure_type: str | None = None
         try:
-            chunks = tokens if tokens is not None else stream_fn(prompt)
-            for chunk in chunks:
+            for index, chunk in enumerate(answer_chunks()):
                 if not isinstance(chunk, str):
                     raise TypeError('Chat tokens must be text')
                 if capture_answer and chunk:
@@ -402,10 +414,14 @@ def chat(
                         capture_answer = False
                         answer_parts.clear()
                 payload = {"type": "token", "text": chunk}
-                if first_token_at is None:
+                # Capture and stream the paragraph without starting the model clock.
+                # 中文：首段计入保存正文，不计入模型首字耗时和片段数。
+                is_notice = bool(prefix) and index == 0
+                if not is_notice and first_token_at is None:
                     first_token_at = time.perf_counter()
                 yield (json.dumps(payload) + "\n").encode("utf-8")
-                tokens_sent += 1
+                if not is_notice:
+                    tokens_sent += 1
         except GeminiError as e:
             fields = error_log_fields(e)  # Never raises; error_kind is always a str here.
             log.warning("chat.stream_failed", tokens_sent=tokens_sent, **fields)
@@ -423,14 +439,15 @@ def chat(
             yield _stream_error_event("internal_error")
 
         else:
-            if capture_answer and ''.join(answer_parts).strip():
+            answer = "".join(answer_parts)
+            if capture_answer and answer[len(prefix):].strip():
                 # Only the effective selection belongs to this answer. Never overwrite the page request.
                 # 中文：反馈只关联本问有效的项目和方案，页面请求保持原样。
                 effective = req.model_copy(update={
                     "program_id": program.program_id if program else None,
                     "plan": plan_selection(plan) if plan else None,
                 })
-                feedback_receipt = _store_completed_answer(conn, query_log_id, ''.join(answer_parts), effective)
+                feedback_receipt = _store_completed_answer(conn, query_log_id, answer, effective)
         _log_chat_timing(started, retrieval_ms, first_token_at, failed_stage, failure_type)
         done: dict[str, Any] = {"type": "done"}
         if feedback_receipt is not None:
