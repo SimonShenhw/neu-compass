@@ -1,11 +1,25 @@
 import type { ApiFailure } from '../api/load';
-import type { PolicyScope } from '../api/programs';
+import type { PolicyScope, ProgramSummary } from '../api/programs';
 import { ApiError, apiErrorMessage as errorMessage } from '../api/client';
+import { oneLine } from './courseDetailFormat';
 
 export const PLAN_PLACEHOLDER = '请明确选择；不默认最新版本';
 export const PLAN_LABEL = '选择目录版本与路径（不自动判定你的适用年度）';
 export const PROGRAM_INTRO =
   '版本化规则与旧课程表分开浏览；规则展示不是个人选课资格审核';
+
+// Shown while no program is chosen. Either a course table or a versioned plan counts as a curriculum.
+export function curriculumCoverage(rows: readonly ProgramSummary[]) {
+  const prefixes = new Set(
+    rows
+      .filter((row) => row.course_count > 0 || row.plan_count > 0)
+      .map((row) => oneLine(row.prefix)),
+  );
+  return prefixes.size > 0
+    ? `目前只有 ${[...prefixes].join('、')} 有培养方案。`
+    : null;
+}
+
 export const collapseSpace = (text: string) =>
   text
     // Python split includes these control separators; JS \s has a different set.

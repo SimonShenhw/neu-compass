@@ -22,6 +22,7 @@ import { oneLine } from '../models/courseDetailFormat';
 import { coursePath } from '../models/coursePath';
 import { FEATURED_PROGRAM_IDS, showLanding } from '../models/landing';
 import {
+  curriculumCoverage,
   PLAN_PLACEHOLDER,
   programPath,
   scopeLabel,
@@ -88,6 +89,8 @@ function ProgramChoice() {
       <p className={styles.hint}>{PROGRAMS_UNAVAILABLE}</p>
     ) : null;
   if (rows.length === 0) return null;
+  const chosenNote = search.plan === null ? PROGRAM_NOTE : PLAN_NOTE;
+  const note = programId === null ? curriculumCoverage(rows) : chosenNote;
   return (
     <div role="group" className={styles.choices} aria-label="项目和方案">
       <div className={styles.context}>
@@ -120,10 +123,10 @@ function ProgramChoice() {
           />
         )}
       </div>
-      {programId !== null && (
+      {note !== null && (
         <p className={styles.hint}>
           <Info aria-hidden="true" />
-          {search.plan === null ? PROGRAM_NOTE : PLAN_NOTE}
+          {note}
         </p>
       )}
       {search.plansUnavailable && (
