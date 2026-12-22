@@ -150,27 +150,25 @@ def _can_split(members: list[tuple[RequirementNode, list[DraftCourse]]], budget:
     return search(0)
 
 
-def _reach(start: tuple, edges: dict, within=None) -> frozenset:
-    """Groups connected to `start` through shared candidates, optionally only through `within`.
-    中文：经共用候选连到 `start` 的组；给了 `within` 就只走其中的组。"""
+def _reach(start: tuple, edges: dict) -> frozenset:
+    """Groups connected to `start` through shared candidates. 中文：经共用候选连到 `start` 的组。"""
     found, frontier = {start}, [start]
     while frontier:
         for other in edges.get(frontier.pop(), set()) - found:
-            if within is None or other in within:
-                found.add(other)
-                frontier.append(other)
+            found.add(other)
+            frontier.append(other)
     return frozenset(found)
 
 
 def _required_codes(node: RequirementNode) -> set[str]:
-    """Course leaves an OR exit requires: the ones reached through AND groups only.
-    中文：一个出口的必修课：只经过 AND 能走到的课号叶子。"""
+    """Course leaves that mark an OR exit as started: the ones reached through AND and nested OR groups.
+    中文：标志「走了这个出口」的必修课：经过 AND 和里层「任选其一」能走到的课号叶子。"""
     found, stack = set(), [node]
     while stack:
         current = stack.pop()
         if current.kind == "course":
             found.add(current.course_code)
-        elif current.kind == "all_of":
+        elif current.kind in {"all_of", "any_of"}:
             stack.extend(current.children)
     return found
 
@@ -205,29 +203,32 @@ def _live_sets(node: RequirementNode, at: tuple, closure: frozenset, above: set,
     return out
 
 
-def _split_verdict(path: tuple, root: RequirementNode, edges: dict, groups: dict, drafted: set[str],
-                   cache: dict, budget: list[int]):
-    """Returns "split" (or "escape", met only by taking an exit with no competing group) when the groups sharing
-    candidates with this one can all be met with each course used once; False otherwise, also when a bound is hit.
-    Escape-free ways come first, so a real split is preferred. `cache` holds both the ways per (closure, asked group)
-    and the answer per group set.
-    中文：共用候选的几组放在一起看，每门课只算一组也都够就返回 "split"（靠走没有竞争组的出口才够时返回 "escape"）；
-    分不开或超上限返回 False。
+def _split_verdict(path: tuple, root: RequirementNode, edges: dict, groups: dict, loose: set[tuple],
+                   drafted: set[str], cache: dict, budget: list[int]):
+    """Returns "split" (or "escape", met only by taking an exit with no competing group) when, in one way of taking
+    the OR exits, every live group sharing candidates with this one (directly or through others) can be met with each
+    course used once; False otherwise, also when a bound is hit. Escape-free ways come first, so a real split is
+    preferred. `cache` keeps the answer per live group set, which other groups of the same set ask again.
+    中文：共用候选连成一片的组放在同一种走法下一起分，每门课只算一组也都够就返回 "split"（靠走没有竞争组的出口才够时
+    返回 "escape"）；分不开或超上限返回 False。
     """
     closure = _reach(path, edges)
-    if (closure, path) not in cache:  # the escape rule depends on the asked group, so it is part of the key
-        above = {member[:depth] for member in closure for depth in range(len(member) + 1)}
-        worlds = _live_sets(root, (), closure, above, path, drafted)
-        cache[closure, path] = None if len(worlds) > MAX_SPLIT_WORLDS else sorted(worlds, key=lambda w: w[1])
-    for live, escaped in cache[closure, path] or []:
+    if closure & loose:
+        return False
+    above = {member[:depth] for member in closure for depth in range(len(member) + 1)}
+    worlds = _live_sets(root, (), closure, above, path, drafted)
+    if len(worlds) > MAX_SPLIT_WORLDS:
+        return False
+    for live, escaped in sorted(worlds, key=lambda w: w[1]):
         if path not in live:
             continue
-        block = _reach(path, edges, live)
-        if block not in cache:
-            cache[block] = _can_split([groups[member] for member in sorted(block)], budget)
-        if cache[block] is None:
+        # Every live group of this way is split together, so every "met" comes from one workable way.
+        # 中文：同一种走法下活着的组全部一起分，所有「满足」都来自同一种走得通的走法。
+        if live not in cache:
+            cache[live] = _can_split([groups[member] for member in sorted(live)], budget)
+        if cache[live] is None:
             return False
-        if cache[block]:
+        if cache[live]:
             return "escape" if escaped else "split"
     return False
 
@@ -305,6 +306,11 @@ def evaluate_draft(plan: ProgramPlan, courses: list[DraftCourse]) -> DraftResult
     collect(plan.requirements)
     optional_courses = _optional_courses(plan.requirements, courses)
     drafted = set(by_code)
+    # A single course that is an OR exit's requirement reads "met" without this search, so it cannot be weighed against
+    # a group that needs the same course: such groups stay "unknown".
+    # 中文：「任选其一」里的单门课不经过分课就写「满足」，别的组也要用这门课时判不准，所以照旧「不确定」。
+    loose = {path for path, (node, _) in groups.items() if node.kind == "course"
+             and any(node_kinds[path[:i]] == "any_of" for i in range(len(path)))}
     split_cache, split_budget = {}, [MAX_SPLIT_STEPS]  # one budget for the whole draft bounds the total time
 
     def group_missing(child):
@@ -371,7 +377,8 @@ def evaluate_draft(plan: ProgramPlan, courses: list[DraftCourse]) -> DraftResult
                     labels_of = {c.code: list(dict.fromkeys(label for other, label, _ in owners[c.code]
                                                             if other != path and coactive(path, other)))
                                  for c in shared}
-                    split = _split_verdict(path, plan.requirements, edges, groups, drafted, split_cache, split_budget)
+                    split = _split_verdict(path, plan.requirements, edges, groups, loose, drafted, split_cache,
+                                           split_budget)
                     others = "、".join(dict.fromkeys(label for c in shared for label in labels_of[c.code]))
                     if split:
                         reasons.append(f"{'、'.join(c.code for c in shared)} 也是『{others}』的候选；" + (

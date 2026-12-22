@@ -302,6 +302,64 @@ def test_not_taking_an_exit_needs_a_group_free_exit_and_a_real_split_comes_first
     assert result.status == "met" and "分得开" in result.reasons[0]
 
 
+def both_courses(first, second):
+    return node("all_of", label="two courses", children=[node("course", course_code=code) for code in (first, second)])
+
+
+def both_in_a_group(first, second):
+    return node("select", label="one group", course_codes=[first, second], min_courses=2)
+
+
+@pytest.mark.parametrize("first,second,enough", [
+    (both_in_a_group, both_in_a_group, "met"),
+    # A single course below an OR reads "met" without being split, so what needs it elsewhere stays "unknown".
+    # 中文：「任选其一」里的单门课不经过分课就写「满足」，别的组也要用它时照旧「不确定」。
+    (both_in_a_group, both_courses, "unknown"), (both_courses, both_courses, "unknown"),
+])
+def test_every_group_is_met_in_one_and_the_same_route(first, second, enough):
+    """One route is A+B, the other C+D; X takes 4 credits from A/C, Y from B/D."""
+    a, b, c, d = "CS 5001", "CS 5002", "CS 5003", "CS 5004"
+    rule = node("all_of", children=[node("any_of", label="G", children=[first(a, b), second(c, d)]),
+                                    node("select", label="X", course_codes=[a, c], min_credits=4),
+                                    node("select", label="Y", course_codes=[b, d], min_credits=4)])
+
+    def statuses(*credits):
+        drafted = [course(code, n) for code, n in zip([a, b, c, d], credits, strict=True)]
+        return [child.status for child in evaluate(rule, drafted).root.children[1:]]
+
+    # X needs A and Y needs D: neither route is left with both of its courses. 中文：两条走法都凑不齐。
+    assert statuses(4, 3, 3, 4) == ["unknown", "unknown"]
+    assert statuses(4, 4, 4, 4) == [enough, enough]
+
+
+def test_groups_linked_through_a_third_are_split_together():
+    # Each neighbouring pair splits, all three do not: 2 courses, 3 groups. 中文：两两都分得开，三组一起不够分。
+    first, second = "CS 5001", "CS 5002"
+    rule = node("all_of", children=[node("select", label=label, course_codes=codes, min_courses=1) for label, codes in (
+        ("one", [first]), ("middle", [first, second]), ("other", [second]))])
+    assert [child.status for child in evaluate(rule, [course(first), course(second)]).root.children] == ["unknown"] * 3
+
+
+def test_a_required_course_outside_any_choice_joins_the_split():
+    first, second = "CS 5001", "CS 5002"
+    rule = node("all_of", children=[node("course", course_code=first),
+                                    node("select", label="group", course_codes=[first, second], min_courses=1)])
+    assert evaluate(rule, [course(first)]).root.children[1].status == "unknown"
+    assert evaluate(rule, [course(first), course(second)]).root.children[1].status == "met"
+
+
+def test_a_required_course_inside_a_nested_or_counts_as_touching_that_exit():
+    shared = ["CS 5001"]
+    inner = [node("all_of", children=[node("course", course_code=code),
+                                      node("select", label="track", course_codes=shared, min_courses=1)])
+             for code in ("CS 5002", "CS 5003")]
+    rest = node("any_of", children=[node("any_of", children=inner), node("course", course_code="CS 5004")])
+    rule = node("all_of", children=[node("select", label="group", course_codes=shared, min_courses=1), rest])
+    assert evaluate(rule, [course()]).root.children[0].status == "met"  # nothing below the OR is drafted yet
+    started = evaluate(rule, [course(), course("CS 5002")]).root.children[0]
+    assert started.status == "unknown" and all("重复计入" in reason for reason in started.reasons)
+
+
 def test_split_bounds_keep_the_old_unknown(monkeypatch):
     module = importlib.import_module("schemas.plan_draft")
     first = node("select", label="first", course_codes=["CS 5001", "CS 5002"], min_courses=1)
