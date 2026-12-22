@@ -11,7 +11,7 @@ from structlog.testing import capture_logs
 
 from api import program_scope as api_scope
 from api.dependencies import get_chat_stream_fn, get_model_budget
-from api.program_scope import plan_selection
+from api.program_scope import _NO_PLAN_USED, plan_selection
 from api.routes import chat
 from config import settings
 from llm.gemini_client import GeminiError
@@ -234,7 +234,10 @@ def test_same_model_input_with_or_without_notice(world, monkeypatch, payload):
     monkeypatch.setattr(program_scope, "find_unlisted", lambda *_: ())
     after = n4._post(world, "/chat", payload)
     assert CODE not in after.get("notices", [])
-    assert world.frames[1]["text"] == "fixed "
+    # Without this notice a plain search may get the no-plan note instead, and nothing else.
+    # 中文：没有这句时，普通搜课可能换成「没有用到培养方案」那句，别的不许多。
+    texts = [frame["text"] for frame in world.frames[1:-1]]
+    assert texts[-2:] == ["fixed ", "answer"] and texts[:-2] in ([], [_NO_PLAN_USED["zh"]], [_NO_PLAN_USED["en"]])
     assert len(world.prompts) == 2 and world.prompts[0] == world.prompts[1]
     for key in ("matched_via", "results", "scope", "plan_context"):
         assert before.get(key) == after.get(key)

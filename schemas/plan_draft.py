@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import itertools
 import re
 import unicodedata
 from collections import defaultdict
@@ -14,6 +15,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from schemas.program_plan import ProgramPlan, RequirementNode, normalize_code
 
 MAX_DRAFT_COURSES = 20
+# Bounds for the split search over shared candidates; past either one the group stays "unknown", as before.
+# 中文：共用候选分配搜索的上限；超了就照旧「不确定」，不会卡住。
+MAX_SPLIT_STEPS = 30_000  # per draft, shared by every group
 Status = Literal["met", "missing", "unknown", "not_evaluated"]
 # The API's draft answer always carries every field, so its OpenAPI schema marks the defaulted ones required too
 # (R4b); validation is unchanged. 中文：API 的草案回答总带着每个字段，OpenAPI 里有默认值的也标成必有（R4b）；校验不变。
@@ -93,6 +97,146 @@ def _selection(node: RequirementNode, certain: list[DraftCourse], opened: list[D
     return status, gaps, reasons
 
 
+def _meets(node: RequirementNode, chosen: list[DraftCourse]) -> bool:
+    """The same lower bound as `_selection`'s "met": certain courses only, unknown credits count as 0.
+    中文：和 `_selection` 判「满足」同一个下界：只算确定候选，未知学分按 0。"""
+    if node.kind == "course":
+        return any(c.code == node.course_code for c in chosen)
+    if node.min_courses is not None and len(chosen) < node.min_courses:
+        return False
+    if node.min_credits is not None and sum(c.credits or 0 for c in chosen) < node.min_credits:
+        return False
+    return node.min_areas is None or sum(any(c.code in codes for c in chosen)
+                                         for codes in node.areas.values()) >= node.min_areas
+
+
+def _can_split(members: list[tuple[RequirementNode, list[DraftCourse]]], budget: list[int]) -> bool | None:
+    """Can each course go to at most one member so that every member is met? None when the step budget ran out.
+    Giving a course away never hurts the one that gets it, so every shared course goes to one of its owners.
+    中文：能不能把每门课只给一组、让每组都够？预算用完返回 None，调用方照旧「不确定」。
+    """
+    holders = defaultdict(list)
+    for index, (_, candidates) in enumerate(members):
+        for course in candidates:
+            holders[course.code].append(index)
+    by_code = {c.code: c for _, candidates in members for c in candidates}
+    shared = sorted((code for code, owners in holders.items() if len(owners) > 1), key=lambda code: len(holders[code]))
+    given = [[c for c in candidates if len(holders[c.code]) == 1] for _, candidates in members]
+
+    def search(position):
+        budget[0] -= 1
+        if budget[0] < 0:
+            return None
+        rest = shared[position:]
+        # Prune when a member cannot be met even with every remaining course it could still get.
+        # 中文：某组把剩下能拿的课全拿到也不够，就剪掉。
+        for index, (node, _) in enumerate(members):
+            if not _meets(node, given[index] + [by_code[code] for code in rest if index in holders[code]]):
+                return False
+        if all(_meets(node, given[index]) for index, (node, _) in enumerate(members)):
+            return True
+        if position == len(shared):
+            return False
+        course = by_code[shared[position]]
+        for index in holders[course.code]:
+            given[index].append(course)
+            found = search(position + 1)
+            given[index].pop()
+            if found is not False:
+                return found
+        return False
+
+    return search(0)
+
+
+def _reach(start: tuple, edges: dict) -> frozenset:
+    """Groups connected to `start` through shared candidates. 中文：经共用候选连到 `start` 的组。"""
+    found, frontier = {start}, [start]
+    while frontier:
+        for other in edges.get(frontier.pop(), set()) - found:
+            found.add(other)
+            frontier.append(other)
+    return frozenset(found)
+
+
+def _required_codes(node: RequirementNode) -> set[str]:
+    """Course leaves that mark an OR exit as started: the ones reached through AND and nested OR groups.
+    中文：标志「走了这个出口」的必修课：经过 AND 和里层「任选其一」能走到的课号叶子。"""
+    found, stack = set(), [node]
+    while stack:
+        current = stack.pop()
+        if current.kind == "course":
+            found.add(current.course_code)
+        elif current.kind in {"all_of", "any_of"}:
+            stack.extend(current.children)
+    return found
+
+
+def _split_verdict(path: tuple, root: RequirementNode, edges: dict, groups: dict, choices: dict, drafted: set[str],
+                   cache: dict, budget: list[int]):
+    """Can this group and all groups sharing candidates with it (directly or through others) be met with each course
+    used once? "split"; "escape" when only by leaving the OR through an exit none of them is in; False otherwise, also
+    when the step budget runs out. At most one OR may stand above these groups, and no single course below it may be
+    shared: then all of them are met in one way through the plan, so every "met" shown can be true at the same time.
+    中文：共用候选连成一片的组一起分，每门课只算一组也都够就返回 "split"；只有走没有这些组的出口才够时返回 "escape"；分不开
+    或超上限返回 False。这些组上面最多一个「任选其一」，它下面的单门课也不能被共用：这样写出来的「满足」一定能同时成立。
+    """
+    closure = _reach(path, edges)
+    above = {at for member in closure for at in choices[member]}
+    if len(above) > 1 or any(choices[member] and groups[member][0].kind == "course" for member in closure):
+        return False
+    ways = [(closure, "split")]
+    for at in above:
+        node = root
+        for i in at:
+            node = node.children[i]
+        inside = [frozenset(member for member in closure if member[:len(at) + 1] == (*at, i))
+                  for i in range(len(node.children))]
+        outside = closure.difference(*inside)
+        required = [_required_codes(child) for child in node.children]
+        # An exit is open once one of its required courses is drafted, or when it has none.
+        # 中文：填过某个出口的必修课，或者它没有必修课，才算走得到。
+        ways = [(outside | members, "split") for members, codes in zip(inside, required, strict=True)
+                if members and (not codes or codes & drafted)]
+        # No exit started: a group outside the OR may also count on an exit without competing groups (e.g. "electives
+        # instead of a concentration"). 中文：一个出口都没开始时，外面的组也可以按走没有竞争组的出口算。
+        if not all(inside) and not any(codes & drafted for codes in required):
+            ways.append((outside, "escape"))
+    for live, verdict in ways:
+        if path not in live:
+            continue
+        if live not in cache:
+            cache[live] = _can_split([groups[member] for member in sorted(live)], budget)
+        if cache[live] is None:
+            return False
+        if cache[live]:
+            return verdict
+    return False
+
+
+def _codes_below(node: RequirementNode, courses: list[DraftCourse]) -> list[str]:
+    drafted = {c.code for c in courses}
+    found = [node.course_code] if node.kind == "course" and node.course_code in drafted else []
+    if node.kind == "select":
+        found += [c.code for c in courses if c.code in node.course_codes and c.code not in node.excluded_course_codes]
+    for child in node.children:
+        found += _codes_below(child, courses)
+    return found
+
+
+def _optional_courses(node: RequirementNode, courses: list[DraftCourse]) -> list[tuple[RequirementNode, list[str]]]:
+    """(optional branch, draft codes below it), so a group named in its activation text can point back at it.
+    中文：每个可选分支下学生填了的课；分支启用条件里写了某组的名字时，那一组要提一句。"""
+    found = []
+    if node.kind == "optional":
+        codes = list(dict.fromkeys(_codes_below(node, courses)))
+        if codes:
+            found.append((node, codes))
+    for child in node.children:
+        found += _optional_courses(child, courses)
+    return found
+
+
 def _blocked_codes(node: RequirementNode) -> set[str]:
     """Codes no open pool may take: `course` leaves and exclusions anywhere in the plan.
     Another group's finite candidates are not blocked: a spare one may still count here (H3, 2026-10-20).
@@ -116,6 +260,7 @@ def evaluate_draft(plan: ProgramPlan, courses: list[DraftCourse]) -> DraftResult
     owners = defaultdict(list)
     node_kinds = {}
     placed = set()
+    groups = {}  # path -> (node, its certain draft courses) for every active course leaf / select holding one
 
     def candidates(node):
         certain = [c for c in courses if c.code in node.course_codes and c.code not in node.excluded_course_codes]
@@ -134,10 +279,16 @@ def evaluate_draft(plan: ProgramPlan, courses: list[DraftCourse]) -> DraftResult
         if active and node.kind in {"course", "select"}:
             for code in codes:
                 owners[code].append((path, node.label, node.kind))
+            if codes:
+                groups[path] = (node, [by_code[code] for code in codes] if node.kind == "course" else certain)
         for i, child in enumerate(node.children):
             collect(child, (*path, i), active)
 
     collect(plan.requirements)
+    optional_courses = _optional_courses(plan.requirements, courses)
+    drafted = set(by_code)
+    choices = {path: [path[:i] for i in range(len(path)) if node_kinds[path[:i]] == "any_of"] for path in groups}
+    split_cache, split_budget = {}, [MAX_SPLIT_STEPS]  # one budget for the whole draft bounds the total time
 
     def group_missing(child):
         if child.kind == "any_of":
@@ -161,6 +312,13 @@ def evaluate_draft(plan: ProgramPlan, courses: list[DraftCourse]) -> DraftResult
                 return node_kinds[common] != "any_of"
             common = (*common, left)
         return True
+
+    edges = {}
+    for holders in owners.values():
+        for (left, _, _), (right, _, _) in itertools.combinations(holders, 2):
+            if left != right and coactive(left, right):
+                edges.setdefault(left, set()).add(right)
+                edges.setdefault(right, set()).add(left)
 
     def visit(node, path=(), active=True):
         children = [visit(child, (*path, i), active and node.kind != "optional") for i, child in enumerate(node.children)]
@@ -193,10 +351,32 @@ def evaluate_draft(plan: ProgramPlan, courses: list[DraftCourse]) -> DraftResult
             if active and status == "met" and shared:
                 alone = [c for c in certain if c not in shared]
                 if _selection(node, alone, opened)[0] != "met":
-                    status = "unknown"
-                    for c in shared:
-                        labels = list(dict.fromkeys(label for other, label, _ in owners[c.code] if other != path and coactive(path, other)))
-                        reasons.append(f"{c.code} 重复计入『{'、'.join(labels)}』；能否两边都算，方案没有记录。")
+                    labels_of = {c.code: list(dict.fromkeys(label for other, label, _ in owners[c.code]
+                                                            if other != path and coactive(path, other)))
+                                 for c in shared}
+                    split = _split_verdict(path, plan.requirements, edges, groups, choices, drafted, split_cache,
+                                           split_budget)
+                    others = "、".join(dict.fromkeys(label for c in shared for label in labels_of[c.code]))
+                    if split:
+                        reasons.append(f"{'、'.join(c.code for c in shared)} 也是『{others}』的候选；" + (
+                            f"你还没填那边的必修课，按不走那边算，这一组够；以后要走，『{others}』得另外修够。以项目为准。"
+                            if split == "escape" else
+                            "按每门课只算一组，你填的课分得开，这几组都够。具体算进哪一组、学校是否认可，以项目为准。"))
+                    else:
+                        status = "unknown"
+                        for c in shared:
+                            reasons.append(f"{c.code} 重复计入『{'、'.join(labels_of[c.code])}』；能否两边都算，方案没有记录。")
+            if active and status != "met":
+                # An optional branch whose activation text names this group (e.g. INT 6943 replacing Restricted
+                # Electives) is mentioned, and "missing" softens to "unknown".
+                # 中文：可选分支的启用条件写了这一组时提一句，「还缺」改「不确定」。
+                short = node.label.split("（")[0].strip()
+                for option, codes in optional_courses:
+                    if short and short in option.activate_when:
+                        reasons.append(f"你填了 {'、'.join(codes)}：可选分支『{option.label}』写着「{option.activate_when}」；"
+                                       "草案不自动把它算进这一组，要项目确认。")
+                        if status == "missing":
+                            status = "unknown"
             for c in courses:
                 if c.code in node.excluded_course_codes:
                     reasons.append(f"{c.code} 在这一组被明确排除，不算。")

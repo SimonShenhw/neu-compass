@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import type { Schemas } from '../api/types';
 import confirmations from '../fixtures/n4/confirmations.json';
 import refusals from '../fixtures/n4/refusals.json';
+import searchInstead from '../fixtures/n4/searchInstead.json';
 import {
   chatFailureMessage,
   confirmationFor,
@@ -123,6 +124,40 @@ it('requires a matching, complete plan only for an exact version', () => {
         candidates: [{ ...exact, ...broken }, ...planEn.candidates.slice(1)],
       }),
     ).toBeNull();
+});
+
+// Bodies the server sends (tests/test_plan_facts.py keeps them equal). 中文：服务端真返回的内容，后端测试保证逐字一样。
+it('reads the search button that closes a program or plan page', () => {
+  const request: Schemas['ChatRequest'] = {
+    query: '毕业一共要多少学分',
+    k: 10,
+    allow_feedback_capture: false,
+    scope_choices: [{ id: 'other_program' }],
+  };
+  for (const body of Object.values(searchInstead)) {
+    const confirmation = scopeConfirmation(body)!;
+    expect(confirmation.candidates).toEqual(body.candidates);
+    expect(
+      retryScope(request, confirmation, 'other_search')!.scope_choices,
+    ).toEqual([{ id: 'other_program' }, { id: 'other_search' }]);
+  }
+});
+
+it('rejects the whole group when the search button is misplaced or misnamed', () => {
+  const { programsZh, plansZh } = searchInstead;
+  const [ds, info, search] = programsZh.candidates;
+  const [connect, , planSearch] = plansZh.candidates;
+  for (const candidates of [
+    [search, ds, info],
+    [ds, search, info],
+    [connect, planSearch, plansZh.candidates[1]],
+    [ds, search, other],
+    [ds, info, { ...search, id: 'other_searches' }],
+    [ds, info, { ...search, id: 'other_search ' }],
+    [ds, info, { ...search, id: 'Other_search' }],
+    [ds, info, { ...search, type: 'program' }],
+  ])
+    expect(scopeConfirmation({ ...programsZh, candidates })).toBeNull();
 });
 
 it('appends only offered clicks, preserving pages and replacing a stale version', () => {

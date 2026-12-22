@@ -57,7 +57,7 @@ function candidate(v: unknown): v is ScopeCandidate {
     case 'plan':
       return match(/plan:(AAI|CS|DS|INFO)-[A-Za-z]{1,20}/, v.id);
     case 'other':
-      return match(/other_(program|department|plan)/, v.id);
+      return match(/other_(program|department|plan|search)/, v.id);
     default:
       return false;
   }
@@ -92,7 +92,12 @@ export function scopeConfirmation(v: unknown): ScopeConfirmation | null {
       : `other_${first.type}`;
   for (const item of items) {
     if (item.type === 'other') {
-      if (item !== items.at(-1) || item.id !== more) return null;
+      // 「Not a plan question」 can close any page. 中文：「搜课」可以放在任何一页的最后。
+      if (
+        item !== items.at(-1) ||
+        (item.id !== more && item.id !== 'other_search')
+      )
+        return null;
     } else if (item.type !== first.type || !!item.plan !== !!first.plan)
       return null;
   }
