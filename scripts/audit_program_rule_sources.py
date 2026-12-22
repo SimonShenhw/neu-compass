@@ -7,9 +7,11 @@ Checks candidate sets and group amounts, NOT complete policies or eligibility.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 from bs4 import BeautifulSoup
@@ -136,46 +138,29 @@ def _credits(row: str) -> int | None:
     return int(found[1]) if found and row_codes(row) and not row.startswith("or ") else None
 
 
-# Every line without a course code that the two AAI pages may carry, colons dropped. Anything else stops the audit.
-# 中文：两页课表里不带课号的行（去掉冒号）只能是这些，多一个字都停下，让人去看网页；限选那两行两页写法不同，都收。
-_ALL = "Complete the following"
-AAI_TEXT = {
-    "Connect Courses": [[]],
-    "Core Courses": [[_ALL, "Restricted Electives", "Complete six semester hours from the following 6", "Capstone"],
-                     [_ALL, "Restricted Electives 6", "Capstone"]],
-    "AI for 3D Imaging Concentration": [[_ALL, "Complete one of the following 3"]],
-    "Conversational AI and Chatbots Concentration": [[_ALL, "Complete two of the following 6"]],
-    "Machine Learning for Cybersecurity Concentration": [[_ALL, "Complete two of the following 6"]],
-    "Electives Option": [["Complete any College of Professional Studies graduate-level courses, unused courses in this "
-                          "program, or a combination of both in lieu of a concentration to meet total program required "
-                          "semester hours."]],
-    "Optional Experiential Learning Opportunities": [[
-        "Co-op", "This option requires 1 additional semester hour of credit and tuition in addition to this program's "
-        "required credit hours.", "Integrative Experiential Learning",
-        "This option substitutes for 3 semester hours of restricted elective credits in programs that require at least "
-        "3 semester hours of restricted elective credits. "
-        "If the student has already completed the program's restricted electives or the program does not have an "
-        "elective requirement, this option requires 3 additional hours of credit and tuition in addition to this "
-        "program's required credit hours."]],
-}
-_AMOUNT = r"(\d+(?:\.\d+)?) 学分"  # The whole number: 1.3 is not 3. 中文：按整个数比，1.3 不能当成 3。
+# The course tables a person last read, as a SHA-256 of their text. Any change stops the audit.
+# 中文：人最后看过的课表文字的指纹。有一个字不同就停，请人重看网页、改方案，再更新这里。
+AAI_TABLES_SHA256 = {"standard": "fdb6030e856d51436067d603d67571eea89781af1d3681d3fd2d4913a327b135",
+                     "connect": "3fc168270d52812c65e27d50fe2df94d7551d863febe92d1042b0540a8e8c604"}
+_AMOUNT = r"(\d+(?:\.\d+)?)\s*学分"  # The whole number: 1.3 is not 3. 中文：按整个数比，1.3 不能当成 3。
+
+
+class TablesChangedError(ValueError):
+    """Its message carries only the new fingerprint. 中文：报错里只带新指纹，命令行照样打出来。"""
+
+
+def tables_fingerprint(tables: dict) -> str:
+    return hashlib.sha256(json.dumps(tables, ensure_ascii=False).encode()).hexdigest()
 
 
 def audit_aai(plan: ProgramPlan, tables: dict, content: bytes) -> list[str]:
-    """Rebuild the whole tree the page implies and compare it at once, then the credits and GPA in the labels.
-    中文：从页面推出整棵树应有的样子一次比完，再核标签里写的学分和 GPA；文字条件只核条数和位置，不核措辞。
+    """Stop if the tables changed, then rebuild the whole tree the page implies and compare it, and the labels.
+    中文：课表文字变了就停；再从页面推出整棵树一次比完，核标签里写的学分和 GPA，防的是方案写错。
     """
+    if (found := tables_fingerprint(tables)) != AAI_TABLES_SHA256[plan.pathway]:
+        raise TablesChangedError(f"AAI course tables changed ({plan.pathway}: {found}). "
+                         "中文：课表文字变了，请人重看网页、改方案，再更新指纹。")
     concentrations = [name for name in tables if name.endswith(" Concentration")]
-    expected_tables = {"Core Courses", "Electives Option", "Optional Experiential Learning Opportunities",
-                       *concentrations, *(["Connect Courses"] if plan.pathway == "connect" else [])}
-    assert_equal(set(tables), expected_tables, "AAI page tables")
-    for name, rows_t in tables.items():
-        text_rows = [row.replace(":", "") for row in rows_t if not row_codes(row) and row != "Code Title Hours"]
-        if text_rows not in AAI_TEXT.get(name, []):
-            raise ValueError(f"Unrecognised wording in AAI table {name}; check the page")
-    assert_equal([row_codes(row) for rows_t in tables.values() for row in rows_t if row.startswith("or ")],
-                 [["COP 6946"], ["COP 6954"]], "AAI alternatives")
-    assert_equal(codes_in(tables["Electives Option"]), [], "AAI electives option")
     course = lambda code: _node("course", code=code)  # noqa: E731
     rows = tables["Core Courses"]
     restricted_at = next(i for i, row in enumerate(rows) if row.startswith("Restricted Electives"))
@@ -206,6 +191,17 @@ def audit_aai(plan: ProgramPlan, tables: dict, content: bytes) -> list[str]:
         _node("optional", _node("all_of", course(prep), _node("any_of", *map(course, work)))),
         _node("optional", *map(course, codes_in(extra[iel_at:]))),
         _node("unmodeled"))
+    # The tree must read the page whole: every course once, choose-from rows only in directions, "or" only in Co-op.
+    # 中文：树要把页面读全：每个课号进树一次，「选几门」只在方向里，以 or 开头的只有工作经历的备选。
+    page_rows = [row for rows_t in tables.values() for row in rows_t]
+
+    def used(node) -> Counter:
+        return Counter([node[1]] if node[1] else []) + Counter(node[5]) + sum(map(used, node[10]), Counter())
+
+    assert_equal(used(expected), Counter(codes_in(page_rows)), "AAI courses on the page")
+    assert_equal(sum("of the following" in row for row in page_rows), len(concentrations), "AAI choose-from rows")
+    assert_equal([row for row in page_rows if row.startswith("or ")],
+                 [row for row in extra[extra.index("Co-op"):iel_at] if row_codes(row)][2:], "AAI Co-op alternatives")
     assert_equal(shape(plan.requirements), expected, "AAI rule tree")
     options = next(node for node in plan.requirements.children if node.kind == "any_of")
     assert_equal([b.label for b in options.children[:-1]],
@@ -224,24 +220,29 @@ def audit_aai(plan: ProgramPlan, tables: dict, content: bytes) -> list[str]:
             raise ValueError("AAI alternatives differ in credits")
         return values.pop() if node.kind == "any_of" else sum(worth(c) for c in node.children if c.kind != "optional")
 
+    text = " ".join(BeautifulSoup(content, "html.parser", from_encoding="utf-8").get_text(" ").split())
+    totals = re.findall(r"(\d+) total semester hours required", text)
+    gpas = re.findall(r"Minimum (\d\.\d+) GPA required", text)
     stack = [plan.requirements]
     while stack:
         node = stack.pop()
         stack.extend(node.children)
+        if re.search(r"(?:\d+|[一二两三四五六七八九十]+)\s*门", node.label):
+            raise ValueError(f"Course counts in labels are not checked: {node.label}")
         stated = re.findall(_AMOUNT, node.label)
         if node.kind == "course":
             page_hours = hours.get(node.course_code)
             assert_equal(stated, [str(page_hours)] if page_hours else [], node.course_code)
-        elif stated and node.kind in ("all_of", "any_of", "select"):
-            assert_equal(set(stated), {str(worth(node))}, f"credits of {node.label}")
+        elif node.kind in ("all_of", "any_of", "select"):
+            assert_equal(set(stated), {str(worth(node))} if stated else set(), f"credits of {node.label}")
+        else:
+            # Only the total line may state credits elsewhere. 中文：别的标签里只有总学分那行能写学分。
+            assert_equal(stated, totals[:1] if node.label.startswith("总共") else [], f"credits of {node.label}")
     for node, section in zip([n for n in plan.requirements.children if n.kind == "optional"],
                              [extra[:iel_at], extra[iel_at:]], strict=True):
         page = {n for row in section if not row_codes(row)
                 for n in re.findall(r"(\d+) (?:\w+ )?(?:semester )?hours?\b", row)}
         assert_equal(set(re.findall(_AMOUNT, node.activate_when)), page, node.label)
-    text = " ".join(BeautifulSoup(content, "html.parser", from_encoding="utf-8").get_text(" ").split())
-    totals = re.findall(r"(\d+) total semester hours required", text)
-    gpas = re.findall(r"Minimum (\d\.\d+) GPA required", text)
     if len(totals) != 1 or len(gpas) != 1 or not any(
             n.kind == "condition" and re.search(rf"总共 {totals[0]} 学分.*GPA 至少 {re.escape(gpas[0])}(?![\d.])", n.label)
             for n in plan.requirements.children):
@@ -365,7 +366,8 @@ def cli() -> int:
         results = [audit_plan(ProgramPlan.model_validate(item), args.source_dir) for item in data]
         print(json.dumps(results, ensure_ascii=False, indent=2))
     except (OSError, ValueError, KeyError, StopIteration) as exc:
-        print(f"Offline source-table audit failed ({type(exc).__name__}); no files or database changed.")
+        detail = f": {exc}" if isinstance(exc, TablesChangedError) else ""
+        print(f"Offline source-table audit failed ({type(exc).__name__}){detail}; no files or database changed.")
         return 1
     return 0
 

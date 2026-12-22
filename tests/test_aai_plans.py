@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -61,14 +62,27 @@ def fake_page(connect: bool, total: int) -> str:
     for name, fixed, count, hours, pool in CONCENTRATIONS:
         page += table(f"{name} Concentration", ["Complete the following:", *(f"{c} Title 3" for c in fixed),
                                                 f"Complete {count} of the following: {hours}", *pool], "h3")
-    from scripts.audit_program_rule_sources import AAI_TEXT
-
-    page += table("Electives Option", AAI_TEXT["Electives Option"][0], "h3")
-    coop, coop_note, iel, iel_note = AAI_TEXT["Optional Experiential Learning Opportunities"][0]
+    page += table("Electives Option", ["Complete any graduate-level courses in lieu of a concentration."], "h3")
     page += table("Optional Experiential Learning Opportunities", [
-        coop, coop_note, "INT 6200 Preparation 1", "COP 6945 Full Time 0", "or COP 6946 Global",
-        "or COP 6954 Half-Time", iel, iel_note, "INT 6943 IEL 3"])
+        "Co-op", "This option requires 1 additional semester hour of credit.", "INT 6200 Preparation 1",
+        "COP 6945 Full Time 0", "or COP 6946 Global", "or COP 6954 Half-Time", "Integrative Experiential Learning",
+        "This option substitutes for 3 semester hours of restricted elective credits, or requires 3 additional hours.",
+        "INT 6943 IEL 3"])
     return page
+
+
+@pytest.fixture
+def fingerprints(monkeypatch):
+    """Pin the fingerprints to the fake pages; call it to pin a changed page. 中文：把指纹换成自拼页面的；也可以换成改过的页面。"""
+    from scripts import audit_program_rule_sources as audit
+
+    def pin(index, page):
+        tables = audit.tables_by_heading(page.encode())
+        monkeypatch.setitem(audit.AAI_TABLES_SHA256, ("standard", "connect")[index], audit.tables_fingerprint(tables))
+
+    for index in (0, 1):
+        pin(index, fake_page(index == 1, 43 if index else 34))
+    return pin
 
 
 def fake_source(tmp_path, index, *, page=None):
@@ -153,7 +167,7 @@ def test_concentrations_keep_each_page_pool_and_electives_stays_unverified(index
 
 
 @pytest.mark.parametrize("index", [0, 1])
-def test_source_audit_accepts_matching_tables(tmp_path, index):
+def test_source_audit_accepts_matching_tables(tmp_path, fingerprints, index):
     from scripts.audit_program_rule_sources import audit_plan
 
     result = audit_plan(fake_source(tmp_path, index), tmp_path)
@@ -203,7 +217,14 @@ TAMPERS = {
     "prep-group-credit": lambda r, c, o: _relabel(c[5]["children"][0], "1 学分", "2 学分"),
     "decimal-credit": lambda r, c, o: _relabel(c[3], "共 12 学分", "共 1.12 学分"),
     "gpa-tail": lambda r, c, o: _relabel(c[4], "3.000", "3.0001"),
+    # 「N学分」 without a space, credits in a note, and course counts. 中文：学分不带空格、说明里写学分、标签里写门数。
+    "credit-no-space": lambda r, c, o: _relabel(c[0], "共 12 学分", "共 15学分"),
+    "credit-in-note": lambda r, c, o: _relabel(r["children"][-1], "都没有核验", "都没有核验，另加 3 学分"),
+    "count-in-label": lambda r, c, o: _relabel(c[0], "核心课", "核心课四门"),
+    "count-in-digits": lambda r, c, o: _relabel(c[0], "核心课", "核心课 4 门"),
+    "total-gone": lambda r, c, o: c[4].update(label=re.sub(r"总共 \d+ 学分", "学分见目录", c[4]["label"])),
 }
+# Each changes courses, counts, credits or what is required. 中文：每项都改了课、门数、学分或必修选修。
 PAGE_TAMPERS = {
     "page-total": ("total semester", "1 total semester"),
     "page-gpa": ("Minimum 3.000", "Minimum 2.000"),
@@ -213,26 +234,70 @@ PAGE_TAMPERS = {
     "page-iel": ("substitutes for 3", "substitutes for 6"),
     "page-extra-table": ("<h3>Electives Option", "<h2>Additional Required Courses</h2><table class=\"sc_courselist\">"
                          "<tr><td>AAI 6600 Title 3</td></tr></table><h3>Electives Option"),
-    # Wording the audit does not know stops it. 中文：不认识的文字就停。
     "page-core-pick": ("Complete the following:", "Complete three of the following:"),
     "page-extra-pick": ("Complete one of the following: 3", "Complete one of the following: 3</td></tr><tr><td>AAI 6983"
                         "</td></tr><tr><td>Complete one of the following: 3"),
     "page-or-dropped": ("or COP 6946", "COP 6946"),
     "page-electives-course": ("<tr><td>Complete any", "<tr><td>AAI 6600 Title 3</td></tr><tr><td>Complete any"),
+    "page-two-amounts": ("Restricted Electives", "Restricted Electives 6</td></tr><tr><td>Restricted Electives"),
 }
 
 
-@pytest.mark.parametrize("index,tamper", [(i, t) for i in (0, 1) for t in [*TAMPERS, *PAGE_TAMPERS]]
-                         + [(1, "connect-course"), (1, "connect-credit")])
-def test_source_audit_rejects_one_changed_group(tmp_path, index, tamper):
+@pytest.mark.parametrize("pinned", [False, True])
+@pytest.mark.parametrize("index,tamper", [(i, t) for i in (0, 1) for t in PAGE_TAMPERS])
+def test_changed_page_stops_the_audit(tmp_path, fingerprints, index, tamper, pinned):
+    """The old fingerprint stops it. With the fingerprint updated but the plan left alone, the rule tree must.
+    中文：指纹没更新，指纹那层就停；指纹换成新页面的、方案却没改（像是忘了改方案），规则树那层要拦住。
+    """
+    from scripts.audit_program_rule_sources import TablesChangedError, audit_plan
+
+    old, new = PAGE_TAMPERS[tamper]
+    page = fake_page(index == 1, 43 if index else 34)
+    assert old in page
+    page = page.replace(old, new, 1)
+    if pinned:
+        fingerprints(index, page)
+    with pytest.raises((ValueError, StopIteration, KeyError)) as caught:
+        audit_plan(fake_source(tmp_path, index, page=page), tmp_path)
+    # Total and GPA sit outside the tables; the label check catches them. 中文：总学分和 GPA 不在课表里，由标签那层拦。
+    assert isinstance(caught.value, TablesChangedError) is (not pinned and tamper not in ("page-total", "page-gpa"))
+
+
+def test_wording_alone_passes_once_the_fingerprint_is_updated(tmp_path, fingerprints):
     from scripts.audit_program_rule_sources import audit_plan
 
-    page = fake_page(index == 1, 43 if index else 34)
-    if tamper in PAGE_TAMPERS:
-        old, new = PAGE_TAMPERS[tamper]
-        assert old in page
-        page = page.replace(old, new, 1)
-    plan = fake_source(tmp_path, index, page=page)
+    page = fake_page(False, 34).replace("in lieu of a concentration", "instead of a concentration")
+    fingerprints(0, page)
+    audit_plan(fake_source(tmp_path, 0, page=page), tmp_path)
+
+
+def test_each_page_has_its_own_fingerprint_and_the_order_counts():
+    from scripts.audit_program_rule_sources import AAI_TABLES_SHA256, tables_fingerprint
+
+    assert len(set(AAI_TABLES_SHA256.values())) == 2
+    assert tables_fingerprint({"A": ["1"], "B": ["2"]}) != tables_fingerprint({"B": ["2"], "A": ["1"]})
+
+
+@pytest.mark.parametrize("changed", [True, False])
+def test_command_line_shows_a_new_fingerprint_and_no_other_detail(tmp_path, monkeypatch, capsys, changed):
+    """中文：课表变了，命令行打出新指纹；别的错只报类型，不带细节。"""
+    from scripts import audit_program_rule_sources as audit
+
+    def stop(*_args):
+        raise (audit.TablesChangedError if changed else ValueError)("detail abc123")
+
+    monkeypatch.setattr(audit, "audit_plan", stop)
+    monkeypatch.setattr("sys.argv", ["audit", "--plan-file", str(SEED), "--source-dir", str(tmp_path)])
+    assert audit.cli() == 1
+    assert ("abc123" in capsys.readouterr().out) is changed
+
+
+@pytest.mark.parametrize("index,tamper", [(i, t) for i in (0, 1) for t in TAMPERS]
+                         + [(1, "connect-course"), (1, "connect-credit")])
+def test_source_audit_rejects_one_changed_group(tmp_path, fingerprints, index, tamper):
+    from scripts.audit_program_rule_sources import TablesChangedError, audit_plan
+
+    plan = fake_source(tmp_path, index)
     data = plan.model_dump(mode="json")
     root = data["requirements"]
     children = root["children"]
@@ -242,17 +307,19 @@ def test_source_audit_rejects_one_changed_group(tmp_path, index, tamper):
         _relabel(children[0]["children"][0], "3 学分", "4 学分")
     elif tamper in TAMPERS:
         TAMPERS[tamper](root, children[index:], children[index + 3]["children"])
-    with pytest.raises((ValueError, StopIteration)):
+    with pytest.raises((ValueError, StopIteration)) as caught:
         audit_plan(ProgramPlan.model_validate(data), tmp_path)
+    assert not isinstance(caught.value, TablesChangedError)
 
 
 @pytest.mark.parametrize("page", [
     fake_page(True, 34),  # Caught by the page title. 中文：页面标题先拦下。
     fake_page(True, 34).replace("Applied AI—Connect, MPS (Boston)", "Applied AI, MPS (Boston)"),
 ])
-def test_audit_rejects_standard_plan_against_connect_page(tmp_path, page):
+def test_audit_rejects_standard_plan_against_connect_page(tmp_path, fingerprints, page):
     from scripts.audit_program_rule_sources import audit_plan
 
+    fingerprints(0, page)  # Even with the fingerprint pinned to it. 中文：指纹也换成这一页，照样要拦下。
     with pytest.raises(ValueError):
         audit_plan(fake_source(tmp_path, 0, page=page), tmp_path)
 
@@ -338,105 +405,103 @@ def test_connect_from_another_program_asks_instead_of_answering_with_it():
 ASK, TWO = ("plan:AAI-Connect", "other_program"), ("plan:AAI-standard", "plan:AAI-Connect")
 
 
+CON = ("plan", "AAI", "connect", ())
+
+
+# One or two sentences per rule. 中文：每条规则留一两句。
 @pytest.mark.parametrize("page,query,expected", [
-    # The pathway name. 中文：路径名。
-    (None, "What are the required courses for AAI Connect in Boston?", ("plan", "AAI", "connect", ())),
-    (None, "AAI Connect方向的必修课有哪些？", ("plan", "AAI", "connect", ())),
-    (None, "AAI Connect 的课程里，哪些是必修？", ("plan", "AAI", "connect", ())),
-    ("AAI", "i'm in connect, what are the required courses", ("plan", "AAI", "connect", ())),
-    ("AAI", "Is AAI 5015 required for Connect?", ("plan", "AAI", "connect", ())),
-    ("AAI", "我读的是 connect，必修课有哪些", ("plan", "AAI", "connect", ())),
-    (None, "Is AAI 5015 required for aai connect?", ("plan", "AAI", "connect", ())),
-    (None, "do i need aai 5015 as a required course for aai connect?", ("plan", "AAI", "connect", ())),
-    (None, "are the core courses different for aai connect?", ("plan", "AAI", "connect", ())),
-    ("AAI", "Connect 有哪些必修课", ("plan", "AAI", "connect", ())),
-    ("AAI", "Connect 比较基础的必修课有哪些", ("plan", "AAI", "connect", ())),
-    ("AAI", "connect 核心课有哪些", ("plan", "AAI", "connect", ())),
-    ("AAI", "想 connect 几个学长聊聊必修课", ("plan", "AAI", None, ())),
-    # One rule each: these are read only by the rule named. 中文：下面几句各只靠一条规则判出来。
-    ("AAI", "How do the core courses in AAI connect with each other?", ("plan", "AAI", None, ())),  # verb tail
-    ("AAI", "核心课怎么在 AAI connect 起来", ("plan", "AAI", None, ())),  # 中文动词尾巴
-    ("AAI", "how do i finish the core courses in aai connect in boston?", ("plan", "AAI", "connect", ())),  # after AAI
-    ("AAI", "想看看 connect 路径的必修课", ("plan", "AAI", "connect", ())),  # program word after
-    ("AAI", "show me connect pathway required courses", ("plan", "AAI", "connect", ())),
-    ("AAI", "What required courses does Connect have?", ("plan", "AAI", "connect", ())),  # capital mid-sentence
-    # A verb is not seen: same as before Connect existed. 中文：动词当没看见，跟以前一样。
-    ("CS", "How do the core courses connect?", ("plan", "CS", None, ())),
-    (None, "How do the core courses in AAI connect?", ("plan", "AAI", None, ())),
-    ("DS", "How do AAI core courses connect?", ("clarify", None, None, ("program:DS", "program:AAI"))),
-    ("CS", "我想 CONNECT 一下学长，CS 必修课怎么选？", ("plan", "CS", None, ())),
-    ("INFO", "核心课之间怎么 connect", ("plan", "INFO", None, ())),
-    # Two plan buttons when unsure or comparing. 中文：拿不准、比较两条路径时给两个方案按钮。
-    ("AAI", "我不确定是普通 AAI 还是 Connect，必修课有哪些？", ("clarify", None, None, TWO)),
-    (None, "What's the difference in required courses between standard AAI and AAI Connect?",
-     ("clarify", None, None, TWO)),
-    # From no page or another program's page. 中文：没选项目、或在别的项目页上问。
-    (None, "Connect 路径的必修课有哪些", ("clarify", None, None, ASK)),
-    ("CS", "AAI Connect 的课程里，哪些是必修？", ("clarify", None, None, ASK)),
-    (None, "我是 AAI Connect 学生，CS 的必修课有哪些？", ("plan", "CS", None, ())),
-    (None, "AAI Connect 的课有哪些", ("filter", None, None, ())),
-    # Program first, then pathway. 中文：先定项目再套路径。
-    ("CS", "想问一下connect有哪些必修呀", ("clarify", None, None, ASK)),
-    ("AAI", "想问一下connect有哪些必修呀", ("plan", "AAI", "connect", ())),
-    (None, "我是 AAI Connect 的，DS 专业要修哪些必修课", ("plan", "DS", None, ())),
-    ("AAI", "Connect 的必修课跟 AAI 的有什么区别", ("clarify", None, None, TWO)),
-    ("AAI", "必修课怎么选，我不确定自己是不是 Connect", ("clarify", None, None, TWO)),
-    ("AAI", "我是 AAI Connect 的，不确定 AAI 5015 是不是必修课", ("plan", "AAI", "connect", ())),
-    ("AAI", "AAI 5015 是不是 Connect 的必修课", ("plan", "AAI", "connect", ())),
-    ("AAI", "Is AAI 5025 required or optional for AAI Connect?", ("plan", "AAI", "connect", ())),
-    ("AAI", "i'm switching to connect, what are the required courses", ("plan", "AAI", "connect", ())),
-    ("AAI", "what core courses does connect have", ("plan", "AAI", "connect", ())),
+    # Right after an AAI name. 中文：紧跟 AAI。
+    ("AAI", "How do the core courses in AAI Connect work?", CON),  # capitalised
+    ("AAI", "list the required classes in aai-connect by term", CON),  # hyphen
+    ("AAI", "核心课怎么在 AAI connect 起来", ("plan", "AAI", None, ())),  # verb tail
+    ("AAI", "How do the core courses in AAI connect in practice?", ("clarify", None, None, TWO)),  # question
+    ("AAI", "does AAI connect with employers in its required courses", ("clarify", None, None, TWO)),  # "with"
+    ("AAI", "how do i finish the core courses in aai connect in boston?", CON),  # "i" is the subject
+    (None, "which courses are required for aai connect", CON),
+    # Not after AAI, rules 1–7 in order. 中文：不跟在 AAI 后面，按第 1–7 条。
+    ("AAI", "i'm switching to connect, what are the required courses", CON),
+    ("AAI", "我刚被connect录了，想看看培养方案", CON),
     ("AAI", "can the core courses connect me with employers", ("plan", "AAI", None, ())),
-    ("AAI", "核心课和选修课怎么互相 connect", ("plan", "AAI", None, ())),
-    ("INFO", "what are the required courses in the connect program", ("clarify", None, None, ASK)),
-    # Added wordings. 中文：补充的说法。
-    ("AAI", "AAI (connect) 的培养方案", ("plan", "AAI", "connect", ())),
-    ("AAI", "How do the core courses in AAI connect in practice?", ("plan", "AAI", None, ())),
-    ("AAI", "connect，第一学期选什么", ("plan", "AAI", "connect", ())),
-    ("AAI", "Connect: what are my core courses?", ("plan", "AAI", "connect", ())),
-    ("AAI", "Connect's core courses are which ones?", ("plan", "AAI", "connect", ())),
-    ("AAI", "does connect have any required classes", ("plan", "AAI", "connect", ())),
-    ("AAI", "connect上什么必修课", ("plan", "AAI", "connect", ())),
-    ("AAI", "connect 学长了解一下第一学期选什么课", ("plan", "AAI", None, ())),
-    ("CS", "AAI Connect 比普通版多哪些必修课", ("clarify", None, None, TWO)),
-    ("AAI", "regular AAI 和 Connect 的必修课一样吗", ("clarify", None, None, TWO)),
-    ("AAI", "不知道自己是不是 Connect，必修课有哪些", ("clarify", None, None, TWO)),
-    ("AAI", "不知道 Connect 的必修课有哪些", ("plan", "AAI", "connect", ())),
-    # Words that only look like a verb tail. 中文：看着像动词尾巴、其实不是的。
-    ("AAI", "connect到底有哪些必修课", ("plan", "AAI", "connect", ())),
-    ("AAI", "connect下学期有哪些必修课", ("plan", "AAI", "connect", ())),
-    ("AAI", "connect上学期的必修课是哪些", ("plan", "AAI", "connect", ())),
-    ("AAI", "What core courses do I need in AAI Connect to graduate?", ("plan", "AAI", "connect", ())),
-    ("AAI", "把必修课和选修课 connect 一下", ("plan", "AAI", None, ())),
     ("AAI", "必修课太多了，想找人 connect 下", ("plan", "AAI", None, ())),
-    ("AAI", "how do core courses connect to my career", ("plan", "AAI", None, ())),
-    # Admitted, moving or applying to it. 中文：录了、转到、申请 Connect。
-    ("AAI", "我刚录了connect，第一学期需要修啥？", ("plan", "AAI", "connect", ())),
-    ("AAI", "准备转到connect，第一学期选什么", ("plan", "AAI", "connect", ())),
-    ("AAI", "想申请connect，必修课有哪些", ("plan", "AAI", "connect", ())),
-    # Set off by a dash, or capitalised after a plain noun. 中文：后面隔着短横；句中首字母大写、前面是普通名词。
-    (None, "CONNECT - required classes for first semester?", ("clarify", None, None, ASK)),
-    ("AAI", "AAI core courses Connect", ("plan", "AAI", "connect", ())),
-    # A Connect student on the AAI page asking about another program: as before Connect existed.
-    # 中文：AAI 页上的 Connect 学生问别的项目，跟以前一样让他选项目。
-    ("AAI", "我是 AAI Connect 的，MSCS 有哪些核心课", ("clarify", None, None, ("program:AAI", "program:CS"))),
-    # Each of these is read by one rule alone. 中文：下面每句也只靠一条规则。
-    ("AAI", "does AAI connect with employers in its required courses", ("plan", "AAI", None, ())),  # verb tail
-    ("AAI", "How do the core courses in AAI Connect work?", ("plan", "AAI", "connect", ())),  # capital after AAI
-    ("AAI", "I want to connect core courses with my research", ("plan", "AAI", None, ())),  # subject before
-    ("AAI", "怎么 connect 必修课和选修课", ("plan", "AAI", None, ())),
-    ("AAI", "core courses connect pathway", ("plan", "AAI", "connect", ())),  # "pathway" after a subject
-    ("AAI", "我算 AAI 还是 Connect，必修课有哪些", ("clarify", None, None, TWO)),
-    # What counts as another program. 中文：什么算「别的项目」。
-    ("CS", "AAI 和 AAI Connect 的必修课有什么区别", ("clarify", None, None, TWO)),
-    (None, "我是 CS 的学生，Connect 的必修课有哪些", ("clarify", None, None, ASK)),
-    ("CS", "AAI Connect 的机器学习方向必修课有哪些", ("clarify", None, None, ASK)),
+    ("AAI", "必修课上 connect 一下同学", ("plan", "AAI", None, ())),  # only the tail says verb
+    ("AAI", "Do students need Connect to graduate and what are the core courses?", CON),  # "to graduate" is no tail
+    ("AAI", "核心课和选修课怎么互相 connect", ("plan", "AAI", None, ())),
+    ("AAI", "core courses connect pathway", CON),
+    ("AAI", "请问 connect 路径的必修课有哪些", CON),
+    ("AAI", "AAI core courses Connect", ("clarify", None, None, TWO)),  # capitalised after a subject
+    ("AAI", "what core courses does connect have", CON),
+    ("AAI", "想问一下connect有哪些必修呀", CON),
+    ("AAI", "connect下学期有哪些必修课", CON),
+    ("AAI", "请问connect下学期有哪些必修课", CON),
+    ("AAI", "Connect: what are my core courses?", CON),
+    ("AAI", "connect，第一学期选什么", CON),
+    ("AAI", "connect 学长了解一下第一学期选什么课", ("plan", "AAI", None, ())),
+    ("AAI", "核心课里 Connect 多几门", CON),
+    ("AAI", "核心课里 connect 多几门", ("clarify", None, None, TWO)),
+    ("AAI", "Connect 路径有哪些核心课，核心课里 connect 多几门", CON),  # one clear name is enough
+    # Whether it is a plan question and which program. 中文：是不是问方案、问的是哪个项目。
+    ("AAI", "Is AAI 5015 required for Connect?", CON),
+    (None, "Connect 路径的必修课有哪些", ("clarify", None, None, ASK)),
+    ("CS", "想问一下connect有哪些必修呀", ("clarify", None, None, ASK)),
+    ("CS", "AAI Connect 的课程里，哪些是必修？", ("clarify", None, None, ASK)),
+    (None, "在connect读书的话，CS 的课可以算进毕业学分吗", ("clarify", None, None, ASK)),
+    (None, "AAI Connect 的课有哪些", ("filter", None, None, ())),
+    (None, "我是 AAI Connect 学生，CS 的必修课有哪些？", ("plan", "CS", None, ())),
     (None, "AAI Connect 和 DS 的必修课有什么区别", ("clarify", None, None, ("program:AAI", "program:DS"))),
     (None, "Align 和 Connect 的必修课有什么不同", ("clarify", None, None, ("plan:CS-Align", "other_program"))),
+    (None, "我是 CS 的学生，Connect 的必修课有哪些", ("clarify", None, None, ASK)),  # identity is not a target
+    ("CS", "AAI Connect 的机器学习方向必修课有哪些", ("clarify", None, None, ASK)),  # nor is a topic
+    # Both paths, or unsure which. 中文：两条都说到、或拿不准是哪条。
+    ("AAI", "我不确定是普通 AAI 还是 Connect，必修课有哪些？", ("clarify", None, None, TWO)),
+    ("CS", "AAI 和 AAI Connect 的必修课有什么区别", ("clarify", None, None, TWO)),
+    ("AAI", "Connect 的必修课跟 AAI 的有什么区别", ("clarify", None, None, TWO)),
+    ("AAI", "必修课怎么选，我不确定自己是不是 Connect", ("clarify", None, None, TWO)),
+    ("CS", "AAI Connect 比普通版多哪些必修课", ("clarify", None, None, TWO)),
+    ("AAI", "我是 AAI 的学生，Connect 的必修课有哪些", CON),
+    ("AAI", "我是 AAI Connect 的，不确定 AAI 5015 是不是必修课", CON),
+    ("AAI", "AAI Connect 核心课和限选课有啥区别", CON),
+    ("AAI", "不知道 Connect 的必修课有哪些", CON),
+    # Another AAI is not a comparison unless linked. 中文：另提一次 AAI 不等于比较，中间要有连接、比较的词。
+    ("AAI", "i'm in the connect cohort for AAI, what are the required courses", CON),
+    ("AAI", "AAI 选了 Connect，第一学期选什么", CON),
+    # A negation asks. 中文：否定要问，不能照 Connect 答。
+    ("AAI", "我不是 Connect 的，必修课有哪些", ("clarify", None, None, TWO)),
+    ("AAI", "I'm not in connect, what are the core courses", ("clarify", None, None, TWO)),
+    ("AAI", "i did not take any prereqs before starting connect, what are the core courses", CON),  # too far away
+    ("AAI", "AAI 5015 是不是 Connect 的必修课", CON),  # 「是不是」 is not 「不是」
+    # Unsure which path. 中文：拿不准自己是哪条。
+    ("AAI", "第一学期没让我修基础课，是不是说明我没进 Connect 啊", ("clarify", None, None, TWO)),
+    ("AAI", "the core courses depend on whether connect applies to me", ("clarify", None, None, TWO)),
+    ("AAI", "how do i tell whether i'm in connect from the program requirements", ("clarify", None, None, TWO)),
+    ("AAI", "Unsure if I'm in connect, what are the core courses?", ("clarify", None, None, TWO)),
+    ("AAI", "我是否属于 Connect，必修课有哪些", ("clarify", None, None, TWO)),
+    ("AAI", "怎么知道录取的是 Connect，必修课有哪些", ("clarify", None, None, TWO)),
+    ("AAI", "我可能是 Connect，必修课有哪些", ("clarify", None, None, TWO)),
+    ("AAI", "what are the core courses if i'm in connect", CON),  # a plain "if" is a condition
+    # Other names for the standard path, and both paths. 中文：普通路径的别的说法、两条都问。
+    ("AAI", "connect 和直录的培养方案能发我各一份吗", ("clarify", None, None, TWO)),
+    ("AAI", "core courses for both tracks, connect included", ("clarify", None, None, TWO)),
+    ("AAI", "What are the core courses for both paths? I'm in Connect.", ("clarify", None, None, TWO)),
+    ("AAI", "Connect 和另一套方案的必修课差在哪", ("clarify", None, None, TWO)),
+    ("AAI", "What are the core courses for regular and Connect tracks?", ("clarify", None, None, TWO)),
+    ("AAI", "What are the core courses for non-Connect students?", ("clarify", None, None, TWO)),
+    # Lowercase after AAI. 中文：紧跟 AAI 的小写 connect。
+    ("AAI", "how do the core courses in AAI connect to what you actually do", ("clarify", None, None, TWO)),
+    ("AAI", "list any of the AAI connect program requirements", CON),
+    # A lone connect. 中文：单独的 connect。
+    ("AAI", "how early can connect students start taking core courses?", ("clarify", None, None, TWO)),
+    ("AAI", "我走的是 connect，必修课有哪些", CON),
+    ("AAI", "核心课咋 connect 实际项目", ("plan", "AAI", None, ())),
 ])
 def test_connect_reading_table(page, query, expected):
     d = resolve_scope(query, selected_program=page)
     assert (d.action, d.program, d.pathway, d.candidates) == expected
+
+
+@pytest.mark.parametrize("query", ["What are the core courses for the MS in Connect?", "MPS in Connect 的必修课"])
+def test_connect_is_not_reported_as_an_unlisted_program(query):
+    """A name or unsure connect holds its place. 中文：判成路径名或拿不准的 connect 占住位置，不报成没收录的项目。"""
+    assert resolve_scope(query, selected_program="AAI").unlisted_names == ()
 
 
 # Without connect nothing changes; values copied from main. 中文：没有 connect 的句子跟 main 一样，期望值照 main 跑出来的写死。
