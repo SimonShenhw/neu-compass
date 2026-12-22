@@ -327,6 +327,31 @@ it('notice codes the page does not know show nothing', () => {
   t.meta.notices = ['future_notice', 'program_schedule_unverified'];
   const { container } = render(<SearchConversation {...props()} turns={[t]} />);
   expect(container.querySelectorAll('[data-kind="notice"]')).toHaveLength(1);
+  expect(
+    screen.getByText(
+      '该项目已有版本化培养方案规则，但没有经过核验的学期安排；以上只是检索到的相关课程，不是官方的第一学期/基础课方案。具体规则请到「培养方案」页查看。',
+    ),
+  ).toBeVisible();
+});
+it.each(['rejected', 'empty-filtered'])(
+  'the schedule notice says no courses were found for %s',
+  (name) => {
+    const t = fixtureTurn(name).turn;
+    if (t.meta?.kind !== 'ok') throw Error('fixture');
+    t.meta.notices = ['program_schedule_unverified'];
+    render(<SearchConversation {...props()} turns={[t]} />);
+    expect(
+      screen.getByText(
+        '该项目已有版本化培养方案规则，但没有经过核验的学期安排；这次也没有检索到相关课程。具体规则请到「培养方案」页查看。',
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/以上只是检索到的相关课程/)).toBeNull();
+  },
+);
+it('empty results without a notice code show no schedule notice', () => {
+  const t = fixtureTurn('empty-filtered').turn;
+  render(<SearchConversation {...props()} turns={[t]} />);
+  expect(screen.queryByText(/该项目已有版本化培养方案规则/)).toBeNull();
 });
 it('followups wait until the last turn has ended, and the status line says how it ended', () => {
   const t = fixtureTurn('alias-cs-6140').turn,

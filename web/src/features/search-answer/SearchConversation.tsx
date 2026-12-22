@@ -47,6 +47,8 @@ function multiFollowUps(firstCode: string) {
 }
 export const SCHEDULE_NOTICE =
   '该项目已有版本化培养方案规则，但没有经过核验的学期安排；以上只是检索到的相关课程，不是官方的第一学期/基础课方案。具体规则请到「培养方案」页查看。';
+const SCHEDULE_NOTICE_NO_RESULTS =
+  '该项目已有版本化培养方案规则，但没有经过核验的学期安排；这次也没有检索到相关课程。具体规则请到「培养方案」页查看。';
 export function SearchConversation({
   turns,
   busy,
@@ -141,7 +143,10 @@ export function SearchConversation({
                     turn.meta.notices.map((code, n) =>
                       code === 'program_schedule_unverified' ? (
                         <SearchText kind="notice" key={n}>
-                          {SCHEDULE_NOTICE}
+                          {turn.meta?.kind === 'ok' &&
+                          turn.meta.results.length > 0
+                            ? SCHEDULE_NOTICE
+                            : SCHEDULE_NOTICE_NO_RESULTS}
                         </SearchText>
                       ) : null,
                     )}
