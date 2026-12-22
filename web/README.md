@@ -51,6 +51,7 @@ npm.cmd run test:mutations
 | `node scripts/draft-mutations.mjs`                      | D01–D152 | 选课草案（R4b）                                |
 
 - 后面写编号就只跑那几个，比如 `node scripts/search-mutations.mjs S22 S32`。几条命令可以同时跑，大的两套可以按编号拆开。
+- 改了产品代码或测试的名字以后，用 `node scripts/mutation-check.mjs` 查五套还对不对得上：每个锚点在文件里正好出现一次，每条点到的测试都还在。不跑测试也不跑变异，本机十几秒。CI 不跑它，也不跑变异。
 - 五个脚本里只有变异清单，怎么拷、怎么跑、怎么判都在 `scripts/mutation-runner.mjs`：
   - **副本**：整个 `web/` 拷到系统临时目录，变异都改在副本里。`node_modules` 用联接，构建和运行留下的东西、`.env*` 不拷。配置或测试以后多读一个 `web/` 里的文件，不用改脚本；原来每个脚本各列一份要拷的文件，`vite.config.ts` 和 `contracts.test.ts` 多读了两个文件夹，五套就都停在基线。
   - **先查后跑**：锚点对不上、测试改了名、基线没过，都在第一个变异以前停下，把原因列全。
