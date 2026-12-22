@@ -308,7 +308,8 @@ def chat(
         )
 
         tokens = fixed_answer(scope, hits)
-        prefix = notice_paragraph(scope) or search_note(scope, hits, req.scope_choices, matched_via)
+        notice = notice_paragraph(scope)
+        prefix = notice or search_note(scope, hits, req.scope_choices, matched_via)
         prefix = prefix if tokens is None else ""
         answer_evidence = {} if tokens is not None and not hits else build_answer_evidence(
             conn, [hit.course for hit in hits], program_seed=scope.legacy_seed,
@@ -325,6 +326,9 @@ def chat(
             plan=plan, plan_context=plan_context, plan_origin=scope.plan_origin,
             program_name=program.full_name if program else None,
             program_prefix=scope.decision.program if scope.decision.action == "plan" else None,
+            # 4.10: the model is told only when that no-plan sentence is what goes above the answer.
+            # 中文：只有回答前面加的就是「没用到培养方案」那句时，才告诉模型。
+            search_note_shown=bool(prefix) and not notice,
         )
 
         # Meta first so the client can render evidence bubbles before LLM tokens land. It is built
