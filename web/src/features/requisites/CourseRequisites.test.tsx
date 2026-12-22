@@ -111,6 +111,21 @@ it('changing years clears plan selection including returning to the original yea
     screen.queryByText('partial · 来源片段已对照'),
   ).not.toBeInTheDocument();
 });
+it('the plan selector and the chosen plan’s line name its direction', async () => {
+  const data = listing();
+  edit(
+    data,
+    'program_contexts.0.plans.0.concentration',
+    'data-design-visualization',
+  );
+  render(<CourseRequisites {...props()} requisites={data} />);
+  await choose(YEAR_LABEL, year('2026-2027'));
+  await programDisclosure();
+  const label =
+    'ms-cs-synthetic · boston · Catalog 2026-2027 · 普通 MS · 数据设计与可视化方向';
+  await choose(PLAN_LABEL, label);
+  expect(screen.getByText(label, { selector: 'p' })).toBeVisible();
+});
 it('removed year and plan choices do not resurrect when data returns', async () => {
   const input = props();
   const { rerender } = render(<CourseRequisites {...input} />);

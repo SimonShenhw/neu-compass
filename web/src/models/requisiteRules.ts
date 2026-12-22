@@ -3,6 +3,7 @@ import type {
   ProgramPlan,
   RequisiteNode,
 } from '../api/requisites';
+import { scopeLabel } from './programFormat';
 
 export function leafSuffix(node: Extract<RequisiteNode, { kind: 'course' }>) {
   const details: string[] = [];
@@ -96,8 +97,5 @@ export function programRuleLines(node: ProgramNode, depth = 0): string[] {
   ];
 }
 export function planLabel(plan: ProgramPlan) {
-  const path = { standard: '普通 MS', align: 'Align', bridge: 'Bridge' }[
-    plan.pathway
-  ];
-  return `${plan.program_id} · ${plan.campus} · Catalog ${plan.catalog_year} · ${path} · ${plan.concentration ?? '共同部分／未限定 concentration'}`;
+  return `${plan.program_id} · ${scopeLabel(plan)}`;
 }

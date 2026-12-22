@@ -564,6 +564,32 @@ it('a question goes with the program and the exact plan chosen; the selector off
   expect(api.count('GET', '/programs/cs-ms')).toBe(1);
 });
 
+it('the selector names a plan’s direction, and the question carries its stored code', async () => {
+  const concentration = 'data-design-visualization';
+  const body = csBody();
+  const plans = body.plans.map((plan) =>
+    plan.plan_id === STANDARD ? { ...plan, concentration } : plan,
+  );
+  const api = world((call) =>
+    call.path === '/programs/cs-ms' ? json({ ...body, plans }) : undefined,
+  );
+  page('/');
+  await landed();
+  await choose('项目', CS_PROGRAM);
+  const label = 'boston · Catalog 2026-2027 · 普通 MS · 数据设计与可视化方向';
+  await choose('方案', label);
+  expect(combobox('方案')).toHaveTextContent(label);
+  await ask('第一学期选什么？');
+  await waitFor(() => expect(chats(api.calls)).toHaveLength(1));
+  expect(chats(api.calls)[0]).toMatchObject({
+    plan: {
+      plan_id: STANDARD,
+      concentration,
+      plan_content_sha256: revisions[STANDARD],
+    },
+  });
+});
+
 it('while the program list cannot be read, a question carries no program or plan, as the page shows none (review A32)', async () => {
   let listGone = false;
   const api = world((call) =>

@@ -98,6 +98,28 @@ it('select is controlled, can clear, and never silently chooses the sole plan', 
   expect(document.querySelector('pre')).toBeNull();
   expect(props.onSelectPlan).toHaveBeenCalledTimes(2);
 });
+it('the plan selector and the plan’s heading name its direction; its ID, evidence and share link keep the stored code', async () => {
+  const props = curriculumProps();
+  if (props.curriculum.status !== 'ready' || props.policies?.status !== 'ready')
+    throw new Error('fixtures');
+  const code = 'data-design-visualization';
+  edit(props.curriculum.data, 'plans.2.concentration', code);
+  edit(props.policies.data, 'scope.concentration', code);
+  edit(props.policies.data, 'link.concentration', code);
+  const label = 'boston · Catalog 2026-2027 · 普通 MS · 数据设计与可视化方向';
+  const { container, rerender } = render(<ProgramCurriculum {...props} />);
+  expect(screen.getByRole('heading', { name: label })).toBeVisible();
+  expect(screen.getAllByText('官方政策来源')).toHaveLength(2);
+  expect(
+    container.querySelector('[data-kind="share_url"]')!.textContent,
+  ).toContain(`&concentration=%22${code}%22&`);
+  rerender(<ProgramCurriculum {...props} selectedPlanId={null} />);
+  await userEvent.click(screen.getByRole('combobox'));
+  await userEvent.click(await screen.findByRole('option', { name: label }));
+  expect(props.onSelectPlan).toHaveBeenCalledExactlyOnceWith(
+    'cs-ms-boston-2026-2027-standard',
+  );
+});
 it('all buttons call only their intended callback with the literal ID', () => {
   const props = curriculumProps();
   render(<ProgramCurriculum {...props} />);

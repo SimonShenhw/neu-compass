@@ -16,6 +16,7 @@ import {
 } from '../../models/courseDetailFormat';
 import { noticeLine } from '../../models/compare';
 import { parsePlanContext, placementText } from '../../models/planContext';
+import { scopeLabel } from '../../models/programFormat';
 import styles from './SearchConversation.module.css';
 
 export function SearchText({
@@ -163,12 +164,9 @@ export function PlanPosition({ meta }: { meta: ValidMeta }) {
   );
   if (!plan) return null;
   const byId = new Map(meta.results.map((r) => [r.course_id, r.primary_code]));
-  const path = { standard: '普通 MS', align: 'Align', bridge: 'Bridge' }[
-    plan.pathway
-  ];
   return (
     <SearchDisclosure label="所选方案与课程位置">
-      <SearchText>{`本回答按方案：${plan.program_id} · ${plan.campus} · Catalog ${plan.catalog_year} · ${path} · ${plan.concentration ?? '共同部分／未限定 concentration'}`}</SearchText>
+      <SearchText>{`本回答按方案：${plan.program_id} · ${scopeLabel(plan)}`}</SearchText>
       <SearchText>
         这是本次回答使用的方案（<span lang="en">Plan used for this answer</span>
         ）。它不代表你的适用年度、注册或毕业资格。未列出课程不代表禁止，开放池仍需核实。

@@ -87,3 +87,23 @@ it('small formatting helpers preserve exact source semantics', () => {
   );
   expect(capturedText('unchanged')).toBe('unchanged');
 });
+it.each([
+  ['data-design-visualization', '数据设计与可视化方向'],
+  ['quantum-computing', 'quantum-computing'],
+  ['Data-Design-Visualization', 'Data-Design-Visualization'],
+  ['constructor', 'constructor'],
+  ['__proto__', '__proto__'],
+  [null, '共同部分／未限定 concentration'],
+])(
+  'a plan’s scope shows the direction %s as %s: by its name, or by the stored code when it has none',
+  (concentration, shown) =>
+    expect(
+      scopeLabel({
+        program_id: 'ds-ms',
+        campus: 'boston',
+        catalog_year: '2026-2027',
+        pathway: 'standard',
+        concentration,
+      }),
+    ).toBe(`boston · Catalog 2026-2027 · 普通 MS · ${shown}`),
+);
