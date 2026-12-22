@@ -49,6 +49,9 @@ class ScopeDecision:
     unlisted_names: tuple[str, ...] = ()
     program_from_page: bool = False
     plan_question: bool = False
+    # Not sure a plan was asked for: offer the course search beside the plans, never answer from one unasked.
+    # 中文：看不准是不是在问方案。选方案的按钮旁边多给一个「搜课」，不直接照方案答。
+    tentative: bool = False
 
     @property
     def notice_line(self) -> Literal["P", "S"] | None:
@@ -117,6 +120,47 @@ def _intent(text: str, *, has_provider: bool) -> Intent | None:
     return None
 
 
+# A plan also records total credits, directions, electives, the exit project and the GPA. Each row: the fact, words
+# showing that the program is asked about, and what is enough when nothing else is left ("#" is a named program).
+# 中文：方案里还写着总学分、方向、选修、毕业项目、GPA。每行依次是：说的哪一样；说明在问整个项目的词；整句不剩别的时，有什么就够
+# （# 代表点名的项目）。
+_PLAN_FACTS = tuple(tuple(re.compile(part, re.I | re.ASCII) for part in row) for row in (
+    (r"学分|\b(?:(?:credit|semester) hours?|credits?)\b",
+     r"毕业|总学分|一共|总共|整个|全部|读完|读下来|[修读]满|修完|要修|项目|专业|学位|硕士|"
+     r"\b(?:degree|graduat\w*|master['’]?s?|ms|mps|programs?|earn|whole|total)\b", r"#"),
+    # A counted or chosen direction, not a topic: 「数据库方向的课」 stays a search. 中文：数得出、选得了的方向才算，主题词后面的不算。
+    (r"(?:^|(?<=[个些么啥分选定的有种条,，]))方向(?!的?(?:课|选修))|\b(?:concentrations?|speciali[sz]ations?|tracks?)\b",
+     r"几个|哪些|哪几|什么|啥|[分选定]|有|必须|一定|"
+     r"\b(?:list|names?|what|which|have|has|is there|are there|declar\w+|without|options?)\b", r"(?!)"),
+    (r"(?:选修|限选|任选)(?:课程?)?|\belectives?\b",
+     r"[修选上]几门|几个?学分|多少|几选几|最少|至少|最多|上限|名单|清单|必须|一定|能不能|各|认|算|抵|"
+     r"\b(?:count|list|how many|each|approved|free|open|have to)\b", r"#|哪|什么|啥|几|有|\b(?:what|which|any)\b"),
+    (r"论文", r"毕业|硕士|学位|专业|项目", r"(?!)"),
+    (_RULES.pattern, r"(?!)", r""),
+    (r"capstone|毕业(?:项目|设计|论文)|毕设|硕士论文|\bthesis\b",
+     r"必|要|得|需|选|不写|还是|代替|顶|抵|几个?学分|多少|哪门|课号|是什么|有|"
+     r"\b(?:mandatory|required?|options?|track|need|have to|instead|which|what|credits?|or|is there)\b", r"(?!)"),
+    (r"gpa|绩点", r"毕业|学位|拿证|读完|最低|要求|\b(?:degree|graduat\w*|programs?|minimum|requirements?)\b", r"(?!)"),
+))
+# Function words. With the facts and names removed, a question made only of these asks about the plan and nothing else.
+# 中文：虚词。去掉上面几样和项目名以后，整句只剩这些词，才算看得准。漏了哪个词，最多是多给一个「搜课」按钮。
+_PLAN_REST = re.compile(
+    r"(?:这|本|该)个?(?=\s*(?:项目|专业|学位|硕士))|\bthis(?= (?:program|degree|major|master))|"
+    r"你好|您好|请问|想问|问一下|想知道|知道|告诉我|帮我|麻烦|谢谢|查一下|看一下|一下|我们|我|你们|你|"
+    r"有没有|是不是|能不能|可不可以|要不要|需不需要|哪几个|哪几门|哪些|哪个|哪门|哪几|哪|什么|啥|多少|几个|几门|几|是否|"
+    r"一共|总共|共|总|全部|整个|至少|最低|最少|一般|都|才能|才|就|还|再|和|以及|及|跟|对|在|里面|里|从|"
+    r"需要|要求|必须|应该|可以|要|得|能|会|有|是|算|分|"
+    r"修满|修完|读完|达到|拿到|选择|修|选|上|读|学|拿|满|完|写|做|到|"
+    r"毕业|项目|专业|学位|硕士|研究生|培养方案|方案|课程|课|学生|的话|的|了|吗|呢|啊|呀|么|嘛|吧|个|门|种|"
+    r"\b(?:hi|hello|hey|please|pls|thanks|thank you|tell|know|i['’]?m|i|we|you|my|our|me|a|an|the|and|or|if|so|"
+    r"is|are|was|be|do|does|did|can|could|should|would|will|must|have to|have|has|get|there|any|all|"
+    r"how|many|much|what|what['’]?s|which|where|to|for|of|in|from|at|with|by|"
+    r"needs?|needed|required?|requires|requirements?|take|taking|choose|pick|offered|offers?|available|options?|list|"
+    r"graduat\w+|finish|complete|completing|earn|total|overall|minimum|min|at least|"
+    r"programs?|degree|master['’]?s|masters?|ms|mps|major|students?|courses?|class(?:es)?|plan)\b|"
+    r"[\s#?？!！,，。.、~…:：;；()（）/&+'’\"“”-]+", re.I | re.ASCII)
+
+
 # A topic needs a role before its possible meanings matter.
 # 中文：方向词只有承担项目、路径或开课方角色时才需要消歧。
 _TOPICS = {
@@ -124,6 +168,9 @@ _TOPICS = {
     "机器学习": "ml", "machine learning": "ml", "align": "align",
     "计算机": "computing", "computing": "computing",
 }
+# Widening this to any 「Align方向的」 misreads 「Align方向的课能算进 DS 的毕业学分吗」.
+# 中文：只认后面跟规则词的；全放开会把「Align方向的课能算进 DS 的毕业学分吗」带错。
+_ALIGN_RULES = re.compile(r"方向的\s*(?:必修|核心|必选|选修|限选|毕业|培养|学分)")
 _NAMES = {
     name.lower(): code
     for code, row in PROGRAM_NAMES.items()
@@ -281,9 +328,12 @@ def _groups(text: str) -> list[_Group]:
                 if ("\u3400" <= before <= "\u9fff" and before not in _SHORT_BOUNDARIES
                         and not clause[0][:match.start()].endswith(("计入", "算入", "算不算"))):
                     continue
-            # Keep an attributive topic inside the modifier, not a separate provider.
-            # 中文：「机器学习方向的」修饰后面的课，不单独切出一个开课方。
-            if match[0].lower() in _TOPICS and clause[0][match.end():].lstrip().startswith("方向的"):
+            # Keep an attributive topic inside the modifier, not a separate provider. Align before rules is the
+            # pathway asked about; only before 「课」 is it still a modifier.
+            # 中文：「机器学习方向的」修饰后面的课，不单独切出一个开课方。Align 后面跟必修、核心、毕业这类时说的是走哪条路。
+            after = clause[0][match.end():].lstrip()
+            if (match[0].lower() in _TOPICS and after.startswith("方向的")
+                    and not (match[0].lower() == "align" and _ALIGN_RULES.match(after))):
                 continue
             # Keep a named pathway attached to its target in both languages.
             # 中文：CS Align 共用同一组左右谓词，不能只留下 CS。
@@ -675,15 +725,19 @@ def _choose(decision: ScopeDecision, choice: str, seen: set[str]) -> ScopeDecisi
     """Replay exactly one offered choice. 中文：只接受本轮实际给出的候选编号。"""
     if decision.action != "clarify" or choice not in decision.candidates:
         raise ValueError("choice was not offered")
+    if choice == "other_search":
+        return ScopeDecision("search")
     if choice in ("other_program", "other_department"):
         # An earlier page must not reappear after a second "other" click.
         # 中文：逐步重放已展示的编号，继续翻页时不重复前面的选项。
         seen.update(item.split(":")[1].split("-")[0] for item in decision.candidates if ":" in item)
         if choice == "other_program":
-            options = (f"program:{p}" for p in PLAN_PROGRAMS if p not in seen)
+            options = (*(f"program:{p}" for p in PLAN_PROGRAMS if p not in seen),
+                       *(("other_search",) if decision.tentative else ()))
         else:
             options = (f"department:{p}" for p in PROGRAM_NAMES if p not in seen)
-        return replace(_clarify(options, decision.intent), course_focus=decision.course_focus, exclude=decision.exclude)
+        return replace(_clarify(options, decision.intent), course_focus=decision.course_focus, exclude=decision.exclude,
+                       tentative=decision.tentative)
     kind, value = choice.split(":", 1)
     if kind == "department":
         return ScopeDecision("filter", include=(value,))
@@ -699,6 +753,25 @@ _NOTICE_PUNCTUATION = str.maketrans({"，": "。", "（": "【", "…": "。。�
 
 def _normalized_query(query: str) -> str:
     return re.sub(r"[^\S\r\n]+", " ", unicodedata.normalize("NFKC", query)).strip()
+
+
+def _plan_fact(text: str, roles: list[tuple[_Group, _Role]]) -> Literal["sure", "maybe"] | None:
+    """Is this about something the plan records? 中文：问的是不是方案里写着的东西：看得准、看不准、不是。"""
+    if _ANSWER_CODE_RE.search(text) or any(
+            role not in ("target", "identity") or set(g.names) - {*PLAN_PROGRAMS, "align"}
+            and not (set(g.names) <= set(_TOPICS.values()) and _PROGRAM.match(g.right)) for g, role in roles):
+        return None
+    spans = [(g.start, g.end) for g, _ in roles]
+    spans += [(start, end) for kind, _, _, start, end in _connect_words(text) if kind == "name"]
+    bare = text
+    for start, end in spans:
+        bare = bare[:start] + "#" * (end - start) + bare[end:]
+    parts = re.split(r"[。!?！？\n]|\.(?!\d)", bare)
+    cued = [fact for fact, cue, _ in _PLAN_FACTS if any(fact.search(part) and cue.search(part) for part in parts)]
+    asked = cued + [fact for fact, _, enough in _PLAN_FACTS if fact.search(bare) and enough.search(bare)]
+    for fact in asked:
+        bare = fact.sub(" ", bare)
+    return "sure" if asked and not _PLAN_REST.sub("", bare) else "maybe" if cued else None
 
 
 def resolve_scope(
@@ -718,6 +791,25 @@ def resolve_scope(
     background = _unique(code for g, role in roles if role in ("background", "identity") for code in g.codes)
     intent = _intent(text, has_provider=any(role in ("provider", "exclude") for _, role in roles))
     decision = _with_connect(_decide(text, roles, selected_program, intent), text, roles, selected_program, intent)
+    # Only a question that is a plain search today can change. 中文：只看现在判成普通搜课的，已经认得出的一律不动。
+    asked = _plan_fact(text, roles) if decision.action == "search" else None
+    # An unsure one may be about a program without a plan here. 中文：看不准的也可能在说本站没有方案的项目，照旧。
+    if asked == "maybe" and (intent or find_unlisted(
+            text, [span for g, _ in roles for span in g.known_spans], selected_program)):
+        asked = None
+    if asked:
+        found = _with_connect(_decide(text, roles, selected_program, "requirements"), text, roles, selected_program,
+                              "requirements")
+        if asked == "sure" or found.action in ("plan", "clarify"):
+            decision = found
+        if asked == "sure" and decision.action == "search":
+            # No program named: ask which, and keep a way back for students of other programs.
+            # 中文：没说是哪个项目就先问；别的项目的学生还能退回搜课。
+            programs = (*(f"program:{code}" for code in PLAN_PROGRAMS), "other_search")
+            decision = replace(_clarify(programs, "requirements"), tentative=True)
+        elif asked == "maybe" and decision.action == "clarify":
+            decision = replace(decision, candidates=(
+                *(c for c in decision.candidates if not c.startswith("other_")), "other_search"))
     seen: set[str] = set()
     for choice in choices:
         decision = _choose(decision, choice, seen)
@@ -737,4 +829,5 @@ def resolve_scope(
         decision, background=background, retrieval_query=decision.retrieval_query or query,
         unlisted_names=names, plan_question=bool(intent or decision.intent or asks_about_plan(text)),
         lang=lang or ("zh" if re.search(r"[\u3400-\u9fff]", text) else "en"),
+        tentative=decision.tentative or asked == "maybe" and decision.action in ("plan", "clarify"),
     )

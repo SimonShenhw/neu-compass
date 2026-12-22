@@ -504,11 +504,14 @@ def test_connect_is_not_reported_as_an_unlisted_program(query):
     assert resolve_scope(query, selected_program="AAI").unlisted_names == ()
 
 
-# Without connect nothing changes; values copied from main. 中文：没有 connect 的句子跟 main 一样，期望值照 main 跑出来的写死。
+# Without connect nothing changes; values copied from main. The two 「Align方向的必修课」 rows were wrong on main: they
+# answered from the page's or the standard CS plan, so they now ask about CS Align.
+# 中文：没有 connect 的句子跟 main 一样，期望值照 main 跑出来的写死。「Align方向的必修课」两条在 main 上是错的（照页面的或普通 CS
+# 方案答），现在改成问是不是 CS Align。
 @pytest.mark.parametrize("page,query,expected", [
     (None, "CS Align 的课里哪些是必修", ("filter", None, None, (), ("CS",))),
-    ("AAI", "Align方向的必修课有哪些", ("plan", "AAI", None, (), ())),
-    (None, "CS Align方向的必修课有哪些？", ("plan", "CS", None, (), ())),
+    ("AAI", "Align方向的必修课有哪些", ("clarify", None, None, ("plan:CS-Align", "other_program"), ())),
+    (None, "CS Align方向的必修课有哪些？", ("clarify", None, None, ("plan:CS-Align", "other_program"), ())),
     (None, "我不确定是普通 CS 还是 Align，必修课有哪些", ("clarify", None, None, ("plan:CS-standard", "plan:CS-Align"), ())),
     ("AAI", "how do cs courses align with industry", ("filter", None, None, (), ("CS",))),
     ("DS", "AAI 的课能算进 DS 的毕业学分吗", ("plan", "DS", None, (), ())),

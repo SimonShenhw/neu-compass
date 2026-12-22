@@ -68,6 +68,7 @@ from api.program_scope import (
     prepare_scope,
     program_shortcut,
     resolve_ambiguous_program,
+    search_note,
 )
 from api.query_fields import query_fields
 from api.routes.common import (
@@ -307,7 +308,7 @@ def chat(
         )
 
         tokens = fixed_answer(scope, hits)
-        prefix = notice_paragraph(scope) if tokens is None else ""
+        prefix = (notice_paragraph(scope) or search_note(scope, hits, req.scope_choices)) if tokens is None else ""
         answer_evidence = {} if tokens is not None and not hits else build_answer_evidence(
             conn, [hit.course for hit in hits], program_seed=scope.legacy_seed,
             **({"selected_year": plan.catalog_year} if plan is not None else {}),

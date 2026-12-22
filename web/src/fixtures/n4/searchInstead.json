@@ -1,0 +1,113 @@
+{
+  "programsZh": {
+    "status_code": 409,
+    "error_type": "conflict",
+    "reason": "program_ambiguous",
+    "detail": "请确认本问的范围。",
+    "result": "needs_confirmation",
+    "lang": "zh",
+    "candidates": [
+      {
+        "id": "program:DS",
+        "type": "program",
+        "label": "数据科学（DS）"
+      },
+      {
+        "id": "program:INFO",
+        "type": "program",
+        "label": "信息系统（INFO）"
+      },
+      {
+        "id": "other_search",
+        "type": "other",
+        "label": "不是问方案，搜课"
+      }
+    ]
+  },
+  "plansZh": {
+    "status_code": 409,
+    "error_type": "conflict",
+    "reason": "program_ambiguous",
+    "detail": "请确认本问的范围。",
+    "result": "needs_confirmation",
+    "lang": "zh",
+    "candidates": [
+      {
+        "id": "version:aai-ms-boston-2026-2027-connect:2a1257b029748306fc4934c49bc0012ae48c12e8f9e1de4025e5749d80100dc9",
+        "plan": {
+          "program_id": "aai-ms",
+          "plan_id": "aai-ms-boston-2026-2027-connect",
+          "campus": "boston",
+          "catalog_year": "2026-2027",
+          "pathway": "connect",
+          "concentration": null,
+          "plan_content_sha256": "2a1257b029748306fc4934c49bc0012ae48c12e8f9e1de4025e5749d80100dc9"
+        },
+        "type": "plan",
+        "label": "Connect"
+      },
+      {
+        "id": "version:aai-ms-boston-2026-2027-standard:b72e089efabe0ac61de9d33ef71485b4bbb9cacaf13ac36913b3b7b0f652288a",
+        "plan": {
+          "program_id": "aai-ms",
+          "plan_id": "aai-ms-boston-2026-2027-standard",
+          "campus": "boston",
+          "catalog_year": "2026-2027",
+          "pathway": "standard",
+          "concentration": null,
+          "plan_content_sha256": "b72e089efabe0ac61de9d33ef71485b4bbb9cacaf13ac36913b3b7b0f652288a"
+        },
+        "type": "plan",
+        "label": "普通方向"
+      },
+      {
+        "id": "other_search",
+        "type": "other",
+        "label": "不是问方案，搜课"
+      }
+    ]
+  },
+  "plansEn": {
+    "status_code": 409,
+    "error_type": "conflict",
+    "reason": "program_ambiguous",
+    "detail": "Please confirm the scope of this question.",
+    "result": "needs_confirmation",
+    "lang": "en",
+    "candidates": [
+      {
+        "id": "version:ds-ms-boston-2026-2027-standard-data-design-visualization:795cdeafb758af310a8f8dbfd0fbe664bced54c55406ec274d40d77c83264754",
+        "plan": {
+          "program_id": "ds-ms",
+          "plan_id": "ds-ms-boston-2026-2027-standard-data-design-visualization",
+          "campus": "boston",
+          "catalog_year": "2026-2027",
+          "pathway": "standard",
+          "concentration": "data-design-visualization",
+          "plan_content_sha256": "795cdeafb758af310a8f8dbfd0fbe664bced54c55406ec274d40d77c83264754"
+        },
+        "type": "plan",
+        "label": "Data Design and Visualization"
+      },
+      {
+        "id": "version:ds-ms-boston-2026-2027-standard-engineering-theory-modeling:0fffacb22ca081003d386d2268a2e3b19733862a3e76a8ac914a6fe8166ceebf",
+        "plan": {
+          "program_id": "ds-ms",
+          "plan_id": "ds-ms-boston-2026-2027-standard-engineering-theory-modeling",
+          "campus": "boston",
+          "catalog_year": "2026-2027",
+          "pathway": "standard",
+          "concentration": "engineering-theory-modeling",
+          "plan_content_sha256": "0fffacb22ca081003d386d2268a2e3b19733862a3e76a8ac914a6fe8166ceebf"
+        },
+        "type": "plan",
+        "label": "Engineering Theory and Modeling"
+      },
+      {
+        "id": "other_search",
+        "type": "other",
+        "label": "Not a plan question, search courses"
+      }
+    ]
+  }
+}

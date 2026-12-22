@@ -234,7 +234,8 @@ def test_same_model_input_with_or_without_notice(world, monkeypatch, payload):
     monkeypatch.setattr(program_scope, "find_unlisted", lambda *_: ())
     after = n4._post(world, "/chat", payload)
     assert CODE not in after.get("notices", [])
-    assert world.frames[1]["text"] == "fixed "
+    # Without this notice a plain search may get the no-plan note instead. 中文：没有这句时，普通搜课可能换成「没有用到培养方案」那句。
+    assert [frame["text"] for frame in world.frames[-3:-1]] == ["fixed ", "answer"]
     assert len(world.prompts) == 2 and world.prompts[0] == world.prompts[1]
     for key in ("matched_via", "results", "scope", "plan_context"):
         assert before.get(key) == after.get(key)

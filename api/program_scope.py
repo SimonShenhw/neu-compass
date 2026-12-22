@@ -117,7 +117,14 @@ def _confirm(d: ScopeDecision, candidates: list[ScopeCandidate], detail: str = "
     raise ChatConflict(reason, detail, confirmation=body)
 
 
+def _search_instead(zh: bool) -> ScopeCandidate:
+    label = "不是问方案，搜课" if zh else "Not a plan question, search courses"
+    return ScopeCandidate(id="other_search", type="other", label=label)
+
+
 def _name_candidate(key: str, zh: bool) -> ScopeCandidate:
+    if key == "other_search":
+        return _search_instead(zh)
     if key in ("other_department", "other_program"):
         labels = ("其他项目", "Other program") if key == "other_program" else ("其他院系", "Other department")
         return ScopeCandidate(id=key, type="other", label=labels[0 if zh else 1])
@@ -277,8 +284,16 @@ def _answer_key(plan: ProgramPlan, codes: tuple[str, ...]):
     return plan.coverage, plan.requirements
 
 
+def _as_search(d: ScopeDecision, query: str) -> ScopeDecision:
+    """The same question without its plan. 中文：同一句话，不按方案、照普通搜课。"""
+    return ScopeDecision("filter" if d.course_focus or d.exclude else "search",
+                         include=d.course_focus, exclude=d.exclude, lang=d.lang, retrieval_query=query,
+                         unlisted_names=d.unlisted_names, plan_question=d.plan_question)
+
+
 def _checked_plan(
     scope: RequestScope, plans: ProgramPlanRepository, clicks: list[ScopeChoice], comparison_codes: tuple[str, ...],
+    query: str,
 ) -> ProgramPlan | None:
     d = scope.decision
     program_id = scope.program.program_id
@@ -289,7 +304,7 @@ def _checked_plan(
             checked.append(result.plan)
     if not checked:
         return None
-    if len(checked) == 1:
+    if len(checked) == 1 and not d.tentative:
         scope.plan_origin = "unique"
         return checked[0]
     # Schedules are never derived from these rules. Do not invent an edition
@@ -298,10 +313,14 @@ def _checked_plan(
     if d.intent == "schedule":
         return None
     first = _answer_key(checked[0], comparison_codes)
-    if all(_answer_key(plan, comparison_codes) == first for plan in checked[1:]):
+    if not d.tentative and all(_answer_key(plan, comparison_codes) == first for plan in checked[1:]):
         scope.plan_origin = "equivalent"
         return checked[0]
-    picked = _page(d, _versions(checked, d.lang == "zh"), clicks)
+    zh = d.lang == "zh"
+    picked = _page(d, [*_versions(checked, zh), *([_search_instead(zh)] if d.tentative else [])], clicks)
+    if picked.plan is None:
+        scope.decision = _as_search(d, query)
+        return None
     resolution = plans.resolve_selection(picked.plan)
     if resolution.outcome != "selected":
         _invalid()
@@ -388,9 +407,12 @@ def prepare_scope(
     # 中文：问课程本身几个学分，沿用普通查课入口，不据方案位置追问版本。
     if (d.action == "plan" and d.intent == "credit" and _CATALOG_HOURS.search(req.query)
             and course_code_candidates(unicodedata.normalize("NFKC", req.query))):
-        d = ScopeDecision("filter" if d.course_focus or d.exclude else "search",
-                          include=d.course_focus, exclude=d.exclude, lang=d.lang, retrieval_query=req.query,
-                          unlisted_names=d.unlisted_names, plan_question=d.plan_question)
+        d = _as_search(d, req.query)
+    # Unsure questions stay searches when the page plan already rides along or they follow up on the last courses.
+    # 中文：看不准的句子，页面选好的方案本来就随搜课带上；接着问上一轮的课也不改。
+    if d.tentative and d.action == "plan" and (
+            page_plan and prefix == d.program or isinstance(req, ChatRequest) and is_followup_query(req.query)):
+        d = _as_search(d, req.query)
     scope = RequestScope(d, page, page_plan)
     if d.missing_plan_for:
         scope = RequestScope(d)
@@ -416,8 +438,10 @@ def prepare_scope(
                 if (d.intent == "credit" and scope.codes is None and isinstance(req, ChatRequest)
                         and len(req.context_course_ids) == 1 and is_followup_query(req.query)):
                     comparison_codes = _primary_codes(conn, req.context_course_ids)
-                scope.plan = _checked_plan(scope, plans, clicks, comparison_codes)
-            if scope.plan is None and (scope.versioned or d.pathway) and d.intent != "schedule":
+                scope.plan = _checked_plan(scope, plans, clicks, comparison_codes, req.query)
+            # A click on 「搜课」 left the plan route on purpose. 中文：点了「搜课」是有意不走方案。
+            if (scope.decision.action == "plan" and scope.plan is None and (scope.versioned or d.pathway)
+                    and d.intent != "schedule"):
                 scope.decision = replace(d, action="no_plan", program=None, missing_plan_for=d.program,
                                          notices=("program_unavailable",))
     if clicks:
@@ -521,6 +545,25 @@ def notice_paragraph(scope: RequestScope) -> str:
         return f"{lead}。本问按{source}{row.zh}（{d.program}）项目回答，不代表{name}的要求。\n\n"
     source = "the program selected on this page, " if d.program_from_page else ""
     return f"{lead}. This answer follows {source}{row.en} ({d.program}), not {name}.\n\n"
+
+
+_NO_PLAN_USED = {
+    "zh": "这次没有用到培养方案，下面是搜到的课，不是官方的必修课清单。\n\n",
+    "en": "No program plan was used for this answer. The courses below come from a search, "
+          "not from an official list of required courses.\n\n",
+}
+
+
+def search_note(scope: RequestScope, hits: list[SearchHit], clicks: list[ScopeChoice]) -> str:
+    """A plan question answered by a plain search: the model may still call what it found required courses.
+    A plan sent with the search, or a click on 「搜课」, already settles it.
+    中文：问的是方案、实际只搜了课，模型会把搜到的课说成核心课，所以先说一句。附了方案、或学生自己点了「搜课」的不说。
+    """
+    d = scope.decision
+    if (d.action != "search" or not d.plan_question or scope.plan is not None or not hits
+            or any(click.id == "other_search" for click in clicks)):
+        return ""
+    return _NO_PLAN_USED[d.lang]
 
 
 def fixed_answer(scope: RequestScope, hits: list[SearchHit]) -> list[str] | None:
