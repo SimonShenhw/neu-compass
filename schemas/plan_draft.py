@@ -18,7 +18,6 @@ MAX_DRAFT_COURSES = 20
 # Bounds for the split search over shared candidates; past either one the group stays "unknown", as before.
 # 中文：共用候选分配搜索的上限；超了就照旧「不确定」，不会卡住。
 MAX_SPLIT_STEPS = 30_000  # per draft, shared by every group
-MAX_SPLIT_WORLDS = 64
 Status = Literal["met", "missing", "unknown", "not_evaluated"]
 # The API's draft answer always carries every field, so its OpenAPI schema marks the defaulted ones required too
 # (R4b); validation is unchanged. 中文：API 的草案回答总带着每个字段，OpenAPI 里有默认值的也标成必有（R4b）；校验不变。
@@ -173,63 +172,45 @@ def _required_codes(node: RequirementNode) -> set[str]:
     return found
 
 
-def _live_sets(node: RequirementNode, at: tuple, closure: frozenset, above: set, asked: tuple, drafted: set[str]):
-    """Every (set of closure groups live together below `at`, took an escape exit?). At an OR, only exits that hold
-    such a group and whose required courses the draft touches (or that have none) are taken. When the asked group is
-    outside that OR and the draft touches no exit's required courses, an exit holding no competing group may also be
-    taken (e.g. "electives instead of a concentration").
-    中文：OR 只在「含竞争组、且你填过它的必修课」的出口里挑；看的这组在这个 OR 外面、且学生没填过任何出口的必修课时，
-    也可以走没有竞争组的出口。
-    """
-    if at in closure:
-        return [(frozenset({at}), False)]
-    if at not in above:
-        return [(frozenset(), False)]
-    if node.kind == "any_of":
-        out = []
-        for i, child in enumerate(node.children):
-            required = _required_codes(child)
-            if (*at, i) in above and (not required or required & drafted):
-                out += _live_sets(child, (*at, i), closure, above, asked, drafted)
-        untouched = not any(_required_codes(child) & drafted for child in node.children)
-        if asked[:len(at)] != at and untouched and any((*at, i) not in above for i in range(len(node.children))):
-            out.append((frozenset(), True))
-        return out[:MAX_SPLIT_WORLDS + 1]
-    out = [(frozenset(), False)]
-    for i, child in enumerate(node.children):
-        out = [(left | right, a or b) for left, a in out
-               for right, b in _live_sets(child, (*at, i), closure, above, asked, drafted)]
-        out = out[:MAX_SPLIT_WORLDS + 1]
-    return out
-
-
-def _split_verdict(path: tuple, root: RequirementNode, edges: dict, groups: dict, loose: set[tuple],
-                   drafted: set[str], cache: dict, budget: list[int]):
-    """Returns "split" (or "escape", met only by taking an exit with no competing group) when, in one way of taking
-    the OR exits, every live group sharing candidates with this one (directly or through others) can be met with each
-    course used once; False otherwise, also when a bound is hit. Escape-free ways come first, so a real split is
-    preferred. `cache` keeps the answer per live group set, which other groups of the same set ask again.
-    中文：共用候选连成一片的组放在同一种走法下一起分，每门课只算一组也都够就返回 "split"（靠走没有竞争组的出口才够时
-    返回 "escape"）；分不开或超上限返回 False。
+def _split_verdict(path: tuple, root: RequirementNode, edges: dict, groups: dict, choices: dict, drafted: set[str],
+                   cache: dict, budget: list[int]):
+    """Can this group and all groups sharing candidates with it (directly or through others) be met with each course
+    used once? "split"; "escape" when only by leaving the OR through an exit none of them is in; False otherwise, also
+    when the step budget runs out. At most one OR may stand above these groups, and no single course below it may be
+    shared: then all of them are met in one way through the plan, so every "met" shown can be true at the same time.
+    中文：共用候选连成一片的组一起分，每门课只算一组也都够就返回 "split"；只有走没有这些组的出口才够时返回 "escape"；分不开
+    或超上限返回 False。这些组上面最多一个「任选其一」，它下面的单门课也不能被共用：这样写出来的「满足」一定能同时成立。
     """
     closure = _reach(path, edges)
-    if closure & loose:
+    above = {at for member in closure for at in choices[member]}
+    if len(above) > 1 or any(choices[member] and groups[member][0].kind == "course" for member in closure):
         return False
-    above = {member[:depth] for member in closure for depth in range(len(member) + 1)}
-    worlds = _live_sets(root, (), closure, above, path, drafted)
-    if len(worlds) > MAX_SPLIT_WORLDS:
-        return False
-    for live, escaped in sorted(worlds, key=lambda w: w[1]):
+    ways = [(closure, "split")]
+    for at in above:
+        node = root
+        for i in at:
+            node = node.children[i]
+        inside = [frozenset(member for member in closure if member[:len(at) + 1] == (*at, i))
+                  for i in range(len(node.children))]
+        outside = closure.difference(*inside)
+        required = [_required_codes(child) for child in node.children]
+        # An exit is open once one of its required courses is drafted, or when it has none.
+        # 中文：填过某个出口的必修课，或者它没有必修课，才算走得到。
+        ways = [(outside | members, "split") for members, codes in zip(inside, required, strict=True)
+                if members and (not codes or codes & drafted)]
+        # No exit started: a group outside the OR may also count on an exit without competing groups (e.g. "electives
+        # instead of a concentration"). 中文：一个出口都没开始时，外面的组也可以按走没有竞争组的出口算。
+        if not all(inside) and not any(codes & drafted for codes in required):
+            ways.append((outside, "escape"))
+    for live, verdict in ways:
         if path not in live:
             continue
-        # Every live group of this way is split together, so every "met" comes from one workable way.
-        # 中文：同一种走法下活着的组全部一起分，所有「满足」都来自同一种走得通的走法。
         if live not in cache:
             cache[live] = _can_split([groups[member] for member in sorted(live)], budget)
         if cache[live] is None:
             return False
         if cache[live]:
-            return "escape" if escaped else "split"
+            return verdict
     return False
 
 
@@ -306,11 +287,7 @@ def evaluate_draft(plan: ProgramPlan, courses: list[DraftCourse]) -> DraftResult
     collect(plan.requirements)
     optional_courses = _optional_courses(plan.requirements, courses)
     drafted = set(by_code)
-    # A single course that is an OR exit's requirement reads "met" without this search, so it cannot be weighed against
-    # a group that needs the same course: such groups stay "unknown".
-    # 中文：「任选其一」里的单门课不经过分课就写「满足」，别的组也要用这门课时判不准，所以照旧「不确定」。
-    loose = {path for path, (node, _) in groups.items() if node.kind == "course"
-             and any(node_kinds[path[:i]] == "any_of" for i in range(len(path)))}
+    choices = {path: [path[:i] for i in range(len(path)) if node_kinds[path[:i]] == "any_of"] for path in groups}
     split_cache, split_budget = {}, [MAX_SPLIT_STEPS]  # one budget for the whole draft bounds the total time
 
     def group_missing(child):
@@ -377,7 +354,7 @@ def evaluate_draft(plan: ProgramPlan, courses: list[DraftCourse]) -> DraftResult
                     labels_of = {c.code: list(dict.fromkeys(label for other, label, _ in owners[c.code]
                                                             if other != path and coactive(path, other)))
                                  for c in shared}
-                    split = _split_verdict(path, plan.requirements, edges, groups, loose, drafted, split_cache,
+                    split = _split_verdict(path, plan.requirements, edges, groups, choices, drafted, split_cache,
                                            split_budget)
                     others = "、".join(dict.fromkeys(label for c in shared for label in labels_of[c.code]))
                     if split:

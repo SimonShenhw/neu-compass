@@ -1,6 +1,8 @@
 """Deterministic draft rules; no transcript, grades, eligibility or network inference."""
 
 import importlib
+import itertools
+import random
 
 import pytest
 
@@ -341,36 +343,92 @@ def test_groups_linked_through_a_third_are_split_together():
 
 
 def test_a_required_course_outside_any_choice_joins_the_split():
-    first, second = "CS 5001", "CS 5002"
-    rule = node("all_of", children=[node("course", course_code=first),
-                                    node("select", label="group", course_codes=[first, second], min_courses=1)])
-    assert evaluate(rule, [course(first)]).root.children[1].status == "unknown"
-    assert evaluate(rule, [course(first), course(second)]).root.children[1].status == "met"
+    codes = ["CS 5001", "CS 5002", "CS 5003"]
+    rule = node("all_of", children=[node("course", course_code=codes[0]),
+                                    node("select", label="one", course_codes=codes[:2], min_courses=1),
+                                    node("select", label="other", course_codes=codes[1:], min_courses=1)])
+    assert [n.status for n in evaluate(rule, [course(c) for c in codes]).root.children] == ["met"] * 3
+    two = evaluate(rule, [course(c) for c in codes[:2]]).root.children
+    assert [n.status for n in two] == ["met", "unknown", "unknown"]
 
 
 def test_a_required_course_inside_a_nested_or_counts_as_touching_that_exit():
     shared = ["CS 5001"]
-    inner = [node("all_of", children=[node("course", course_code=code),
-                                      node("select", label="track", course_codes=shared, min_courses=1)])
-             for code in ("CS 5002", "CS 5003")]
-    rest = node("any_of", children=[node("any_of", children=inner), node("course", course_code="CS 5004")])
-    rule = node("all_of", children=[node("select", label="group", course_codes=shared, min_courses=1), rest])
+    track = node("all_of", children=[
+        node("any_of", children=[node("course", course_code="CS 5002"), node("course", course_code="CS 5003")]),
+        node("select", label="track", course_codes=shared, min_courses=1)])
+    rule = node("all_of", children=[node("select", label="group", course_codes=shared, min_courses=1),
+                                    node("any_of", children=[track, node("course", course_code="CS 5004")])])
     assert evaluate(rule, [course()]).root.children[0].status == "met"  # nothing below the OR is drafted yet
     started = evaluate(rule, [course(), course("CS 5002")]).root.children[0]
     assert started.status == "unknown" and all("重复计入" in reason for reason in started.reasons)
 
 
-def test_split_bounds_keep_the_old_unknown(monkeypatch):
+def test_groups_below_two_choices_are_not_split():
+    # Each choice alone has a workable exit; both together need CS 5001 twice. 中文：分开看都走得通，合起来同一门课要用两次。
+    a, b, c, d = "CS 5001", "CS 5002", "CS 5003", "CS 5004"
+    rule = node("all_of", children=[
+        node("any_of", label=label, children=[node("select", label=label, course_codes=codes, min_courses=1) for codes in exits])
+        for label, exits in (("first", ([a, b], [c, d])), ("second", ([a, c], [b, d])))])
+    assert [n.status for n in evaluate(rule, [course(a)]).root.children] == ["unknown", "unknown"]
+
+
+CODES = [f"CS 500{i}" for i in range(1, 6)]
+
+
+def random_rule(rng, depth):
+    kind = rng.choice(["select"] * 5 + ["course"] + (["all_of"] * 2 + ["any_of"] * 4 if depth else []))
+    if kind == "course":
+        return node("course", course_code=rng.choice(CODES))
+    if kind == "select":
+        need = rng.choice([{"min_courses": 1}, {"min_courses": 2}, {"min_credits": 4}, {"min_credits": 7}])
+        return node("select", course_codes=rng.sample(CODES, rng.randint(2, 3)), **need)
+    return node(kind, children=[random_rule(rng, depth - 1) for _ in range(2)])
+
+
+def met_on_each_route(rule, result):
+    """For every way through the ORs: the groups and single courses shown as met. 中文：每种走法下写了「满足」的组和单门课。"""
+    if rule.kind in ("course", "select"):
+        return [[rule] if result.status == "met" else []]
+    parts = [met_on_each_route(*pair) for pair in zip(rule.children, result.children, strict=True)]
+    if rule.kind == "any_of":
+        return [route for part in parts for route in part]
+    return [[rule for route in routes for rule in route] for routes in itertools.product(*parts)]
+
+
+def all_met_at_once(rules, credits):
+    """Brute force: give each drafted course to one rule. 中文：穷举每门课给谁。"""
+    wants = [[i for i, r in enumerate(rules) if code in (r.course_codes or [r.course_code])] or [None] for code in credits]
+    for owners in itertools.product(*wants):
+        given = [[n or 0 for n, owner in zip(credits.values(), owners, strict=True) if owner == i] for i in range(len(rules))]
+        if all(got if rule.kind == "course" else len(got) >= (rule.min_courses or 0) and sum(got) >= (rule.min_credits or 0)
+               for rule, got in zip(rules, given, strict=True)):
+            return True
+    return False
+
+
+def test_everything_shown_as_met_can_be_met_at_once():
+    """Random rule shapes: on every route, one course per group is enough for all of them. 中文：随机造方案形状，逐一穷举核对。"""
+    from schemas.plan_draft import DraftCourse, evaluate_draft
+
+    rng, plan, split = random.Random(20261222), plans()[0], 0
+    for _ in range(3000):
+        rule = node("all_of", children=[random_rule(rng, 2) for _ in range(2)])
+        credits = {code: rng.choice([None, 3, 4, 4]) for code in rng.sample(CODES, rng.randint(1, 5))}
+        result = evaluate_draft(plan.model_copy(update={"requirements": rule}), [
+            DraftCourse(**course(code, n)) for code, n in credits.items()]).root
+        split += "分得开" in str(result)
+        for route in met_on_each_route(rule, result):
+            assert all_met_at_once(route, credits), (rule.model_dump(exclude_defaults=True), credits)
+    assert split > 20
+
+
+def test_split_step_bound_keeps_the_old_unknown(monkeypatch):
     module = importlib.import_module("schemas.plan_draft")
-    first = node("select", label="first", course_codes=["CS 5001", "CS 5002"], min_courses=1)
-    exits = node("any_of", children=[node("select", label="x", course_codes=["CS 5001", "CS 5002"], min_courses=1),
-                                     node("select", label="y", course_codes=["CS 5001", "CS 5002"], min_courses=1)])
-    rule = node("all_of", children=[first, exits])
+    rule = node("all_of", children=[node("select", label=label, course_codes=["CS 5001", "CS 5002"], min_courses=1)
+                                    for label in ("first", "second")])
     drafted = [course(), course("CS 5002")]
     assert evaluate(rule, drafted).root.children[0].status == "met"
-    monkeypatch.setattr(module, "MAX_SPLIT_WORLDS", 1)
-    assert evaluate(rule, drafted).root.children[0].status == "unknown"
-    monkeypatch.setattr(module, "MAX_SPLIT_WORLDS", 64)
     monkeypatch.setattr(module, "MAX_SPLIT_STEPS", 1)
     assert evaluate(rule, drafted).root.children[0].status == "unknown"
 
