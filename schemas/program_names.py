@@ -57,6 +57,17 @@ DIRECTION_NAMES = {
     "general": ProgramName("通用方向", "General"),
 }
 
+# Other programs whose names contain one of ours. List only names that were actually misread.
+# 中文：包着本站名称的别的项目名，只列真会认错的，免得被截成本站的项目或院系。
+OTHER_PROGRAM_NAMES = (
+    "地理信息系统", "Geographic Information Systems", "Business Analytics", "Data Analytics",
+    "Marketing Analytics", "Urban Analytics", "Cybersecurity Align",
+)
+
+# Words after a name that make it a program rather than a subject. Both scope and notice use this.
+# 中文：名字后面跟这些字才算在说项目，范围判断和未收录提醒共用。
+PROGRAM_MARKER = r"专业|项目(?!实践)|硕士|学位|(?:program|majors?|degree|students?)\b"
+
 KNOWN_PROGRAM_PREFIXES: frozenset[str] = frozenset(PROGRAM_NAMES)
 PLAN_PROGRAMS = tuple(code for code, row in PROGRAM_NAMES.items() if row.degrees)
 

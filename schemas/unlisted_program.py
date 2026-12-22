@@ -6,7 +6,12 @@ import re
 from collections.abc import Iterable, Iterator
 from typing import Literal
 
-from schemas.program_names import _ANSWER_CODE_RE, PROGRAM_NAMES
+from schemas.program_names import (
+    _ANSWER_CODE_RE,
+    OTHER_PROGRAM_NAMES,
+    PROGRAM_MARKER,
+    PROGRAM_NAMES,
+)
 
 NOTICE = "program_not_recorded"
 EN_FALLBACK = "the program in your question"
@@ -111,6 +116,11 @@ _IN_SUBJECT = re.compile(r"(?:^| )in(?:[- ]|$)", re.I | re.ASCII)
 _MPS = re.compile(r"(?:mps|master of professional studies) ", re.I)
 _AI = {"ai", "artificial intelligence", "applied ai", "applied artificial intelligence"}
 
+# A bare subject is not a program. Only a following marker makes it one; the span stops before the marker.
+# ASCII edges also hold where Chinese touches the name without a space.
+# 中文：光说学科不算项目，后面紧跟项目标记才算；回显只取名字，不带标记。英文名前后紧挨汉字、不空格也认。
+_OTHER = re.compile(rf"(?:{'|'.join(OTHER_PROGRAM_NAMES)})(?=\s*(?:{PROGRAM_MARKER}))", re.I | re.ASCII)
+
 _CLAUSE = re.compile(r"[,;。.!?；！？\r\n]")
 _COMPLETED = r"(?:have|hold|earned|completed|finished|got)"
 _PAST = re.compile(
@@ -119,8 +129,9 @@ _PAST = re.compile(
     re.I | re.ASCII,
 )
 _UNCERTAIN = re.compile(r"是不是|能不能|可不可以|有没有|不确定|不清楚|不知道|说不定|不同|非常|\bnot sure\b", re.I)
+# "做某某项目" is a class project, not a degree. 中文：「做某某项目」是做课题，不是读学位。
 _NO = re.compile(
-    r"(?:不|没|非|别|除了|排除).{0,6}$|"
+    r"(?:不|没|非|别|除了|排除).{0,6}$|(?<![叫称])做[过了完的]?(?:一?[个些])? ?$|"
     r"(?:\b(?:not|no|without|except|other than|excluding)\b|n['’]t)(?: +\S+){0,3} *$", re.I | re.ASCII,
 )
 _PLAN_WORDS = re.compile(
@@ -198,6 +209,10 @@ def _subject_boundary(text: str, end: int) -> Literal["clean", "skip", "reject"]
 
 def _degree_end(text: str, start: int) -> int | None:
     """Keep connectors only between accepted words. 中文：连接词两边都认出学科词才保留。"""
+    # A listed name is whole in any case, and may end in a word that stops the scan, as Align does.
+    # 中文：名单里的名字整段取，不受大小写影响，也不在 Align 这类收尾词前截断。
+    if other := _OTHER.match(text, start):
+        return other.end()
     pos = start
     end = None
     for _ in range(4):
@@ -233,6 +248,10 @@ def _candidates(text: str) -> Iterator[tuple[int, int, str, bool]]:
                 name = text[match.end():end]
                 yield match.start(), end, name, boundary == "clean" and not _IN_SUBJECT.search(name)
     for match in _ACRONYM.finditer(text):
+        yield match.start(), match.end(), match[0], True
+    # After degree phrases, so "MS in Business Analytics" keeps its full span.
+    # 中文：排在学位短语之后，重叠时保留 "MS in Business Analytics" 整段。
+    for match in _OTHER.finditer(text):
         yield match.start(), match.end(), match[0], True
 
 

@@ -3,6 +3,7 @@ import { it, expect, vi } from 'vitest';
 import {
   shareUrl,
   collapseSpace,
+  curriculumCoverage,
   scopeLabel,
   requirementLabel,
   semesterHeading,
@@ -16,6 +17,31 @@ import failures from '../fixtures/programs/expected/failure-vectors.json';
 import { ProgramList } from '../features/programs/ProgramList';
 import { ProgramCurriculum } from '../features/programs/ProgramCurriculum';
 import { curriculumProps } from '../features/programs/programTestUtils';
+
+const program = (prefix: string, course_count: number, plan_count: number) => ({
+  program_id: `${prefix}-${course_count}-${plan_count}`,
+  full_name: prefix,
+  prefix,
+  course_count,
+  plan_count,
+});
+it('lists course and plan prefixes once in list order, skipping programs with neither', () => {
+  expect(
+    curriculumCoverage([
+      program('DS', 0, 1),
+      program('CS', 0, 0),
+      program('A\nAI', 1, 0),
+      program('DS', 1, 1),
+      program('A AI', 1, 0),
+    ]),
+  ).toBe('目前只有 DS、A AI 有培养方案。');
+});
+
+it('has no curriculum note without any courses or plans', () => {
+  expect(curriculumCoverage([])).toBeNull();
+  expect(curriculumCoverage([program('CS', 0, 0)])).toBeNull();
+});
+
 it.each(shares.map((v, i) => ({ ...v, i })))(
   'share URL vector $i matches: a program at its own address, a plan as Python urlencode writes it',
   (v) =>

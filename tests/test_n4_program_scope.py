@@ -150,6 +150,35 @@ def test_topics_and_unmarked_words_are_not_providers(text):
     assert resolve_scope(text).action == "search"
 
 
+# Another program's name is not ours, even when one of our names sits inside it.
+# 中文：别的项目名里包着本站名称，也不当成本站的项目或院系。
+@pytest.mark.parametrize("text, page, expected", [
+    ("地理信息系统专业第一学期选什么课", None, ("search", None, ())),
+    ("地理信息系统专业第一学期选什么课", "DS", ("plan", "DS", ())),
+    ("地理信息系统的课有哪些", None, ("search", None, ())),
+    ("Geographic Information Systems courses", None, ("search", None, ())),
+    ("What are the core courses of the Geographic Information Systems program?", None, ("search", None, ())),
+    ("我本科是地理信息系统专业，DS 的核心课有哪些", None, ("plan", "DS", ())),
+    # A refusal still covers what follows the name. 中文：前面的「不要」照样管到后面的 CS。
+    ("不要地理信息系统和CS的课，想学数据库", None, ("search", None, ())),
+    ("What are the core courses of the Business Analytics program?", None, ("search", None, ())),
+    ("What does the Business Analytics department offer?", None, ("search", None, ())),
+    ("What are the core courses of the Urban Analytics program?", None, ("search", None, ())),
+    ("What are the core courses of the Cybersecurity Align program?", None, ("search", None, ())),
+    # Unchanged: our own names, and longer names that really are ours.
+    # 中文：对照，本站自己的名称和本来就归本站的长名照旧。
+    ("管理信息系统专业第一学期选什么课", None, ("plan", "INFO", ())),
+    ("信息系统的课有哪些", None, ("filter", None, ("INFO",))),
+    ("What are the core courses of the Analytics program?", None, ("no_plan", None, ())),
+    ("Applied Mathematics program core courses", None, ("no_plan", None, ())),
+    ("What are the core courses of the CS Align program?", None, ("clarify", None, ())),
+])
+def test_longer_program_names_are_not_ours(text, page, expected):
+    result = resolve_scope(text, selected_program=page)
+    assert (result.action, result.program, result.include) == expected
+    assert not result.background
+
+
 @pytest.mark.parametrize("text, expected", [
     ("不要 CS 的课", ("CS",)),
     ("CS 的课我不要", ("CS",)),

@@ -60,6 +60,7 @@ const LANDING = [
   'GET /programs/ds-ms',
 ];
 const CS_PROGRAM = 'MS in Computer Science (synthetic) · cs-ms';
+const COVERAGE_NOTE = '目前只有 AAI、CS、DS、PJM 有培养方案。';
 const ALIGN_PLAN =
   'boston · Catalog 2026-2027 · Align · 共同部分／未限定 concentration';
 const GUEST_NOTE = /^游客也能搜课、看培养方案。/;
@@ -464,6 +465,36 @@ it('says what a guest can do, and nothing of it to a member', async () => {
   expect(screen.queryByText(GUEST_NOTE)).not.toBeInTheDocument();
 });
 
+it('lists the programs with curricula only while no program is chosen', async () => {
+  world();
+  page('/');
+  await landed();
+  expect(screen.getByText(COVERAGE_NOTE)).toBeVisible();
+  await choose('项目', CS_PROGRAM);
+  expect(screen.queryByText(/目前只有/)).toBeNull();
+  expect(screen.getByText(PROGRAM_NOTE)).toBeVisible();
+  await choose('项目', '不指定');
+  expect(screen.getByText(COVERAGE_NOTE)).toBeVisible();
+  expect(screen.queryByText(PROGRAM_NOTE)).toBeNull();
+});
+
+it('shows no line under the choice when no listed program has a curriculum', async () => {
+  world((call) =>
+    call.path === '/programs'
+      ? json(
+          programRows.map((row) => ({
+            ...row,
+            course_count: 0,
+            plan_count: 0,
+          })),
+        )
+      : undefined,
+  );
+  page('/');
+  const choice = await screen.findByRole('group', { name: '项目和方案' });
+  expect(within(choice).queryByRole('paragraph')).toBeNull();
+});
+
 it('a program list that cannot be read says so, and the landing’s retry asks it again', async () => {
   let down = true;
   const api = world((call) =>
@@ -475,6 +506,7 @@ it('a program list that cannot be read says so, and the landing’s retry asks i
   expect(await screen.findByText(PROGRAMS_UNAVAILABLE)).toBeInTheDocument();
   expect(screen.getByText('部分内容暂时没加载出来。')).toBeInTheDocument();
   expect(combobox('项目')).toBeNull();
+  expect(screen.queryByText(/目前只有/)).toBeNull();
   // Featured only once the list says they are there.
   expect(
     api.calls
@@ -722,6 +754,7 @@ it('an empty program list shows no selectors, and says nothing failed (R0 3 ①,
   ).toBeInTheDocument();
   expect(combobox('项目')).toBeNull();
   expect(screen.queryByText(PROGRAMS_UNAVAILABLE)).toBeNull();
+  expect(screen.queryByText(/目前只有/)).toBeNull();
 });
 
 it('a program no longer listed goes from the choice', async () => {
