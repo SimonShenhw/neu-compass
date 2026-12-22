@@ -1,6 +1,6 @@
 # 版本化培养方案规则：05A、05B-1 与 05B-2 本地实现
 
-本功能保存、选择和显示规则文档，**不是注册、毕业或学期规划资格判定器**。05A 建立版本化容器和三个核心片段；2026-10-01 的 05B-1 补五份普通 MS 广度/选修/出口规则及来源输入固定，05B-2 再补独立的 CS Align 与 INFO Bridge。第五批完整政策、DS Align 的适用来源和真实先修核验仍在进行。
+本功能保存、选择和显示规则文档，**不是注册、毕业或学期规划资格判定器**。05A 建立版本化容器和三个核心片段；2026-10-01 的 05B-1 补五份普通 MS 广度/选修/出口规则及来源输入固定（2026-12-22 加第六份：DS 普通方向的总学分），05B-2 再补独立的 CS Align 与 INFO Bridge。第五批完整政策、DS Align 的适用来源和真实先修核验仍在进行。
 
 ## 身份与适用范围
 
@@ -45,14 +45,14 @@
 | 范围 | 已表达部分 | 未完成部分 |
 |---|---|---|
 | CS 普通 MS | CS 5010 与 5011、CS 5800 的 AND 核心关系 | 广度完整领域/候选、选修、总学分、成绩与其他毕业条件；Align |
-| DS 普通 MS | DS 5110、算法二选一、机器学习二选一、DS 5500；核心 GPA 条件文本 | concentration、完整选修/总学分、Co-op 等；Align |
+| DS 普通 MS | DS 5110、算法二选一、机器学习二选一、DS 5500；核心 GPA 条件文本（已由扩展规则里同 ID 的一份更新，补上总学分和最低 GPA） | concentration、完整选修、Co-op 等；Align |
 | INFO 普通 MS、general | INFO 5100 与 0 学分 INFO 5101 配套；核心成绩条件文本 | 其他 concentration（含 medical 替代）、完整选修、coursework/project/thesis 出口 |
 
 对照来源：[普通 MSCS](https://catalog.northeastern.edu/graduate/computer-information-science/computer-science/computer-science-mscs/)、[MSDS Boston](https://catalog.northeastern.edu/graduate/university-interdisciplinary-programs/science-data-ms-bos/)、[MSIS Boston](https://catalog.northeastern.edu/graduate/engineering/multidisciplinary/information-systems-msis/)。短摘录随 JSON 保留；动态链接将来可能更新，不能替代完整归档。
 
 这些文件没有导入任何真实运行库，不创建课程或猜测学期顺序。旧 seed 尚未修正为完整官方方案。
 
-## 05B-1 的五份扩展规则与固定来源
+## 05B-1 的六份扩展规则与固定来源
 
 新增 `data/program_plan_seed/boston_2026_2027_extended_rules.json`，全部仍为 `partial`、`standard`，不是完整个人 Plan of Study：
 
@@ -62,17 +62,18 @@
 | DS Computer Science | 独立 concentration；16 学分选修候选，选修 project/thesis 不变共同必修；可选 Khoury Co-op |
 | DS Data Design and Visualization | 独立 CAMD concentration；两个 8 学分组选保持独立；可选 CAMD Co-op |
 | DS Engineering Theory and Modeling | 独立 Engineering concentration；4 + 12 学分组选保持独立；可选 Co-op 准备与经历组合 |
+| DS 普通 MS（不选 concentration） | 2026-12-22 补：共享 core 与 05A 相同；条件加上总要求 32 学分、最低 GPA 3.000（Co-op 可能要更多学分），带来源指纹 |
 | INFO general | Coursework/Project/Thesis 三选一，分别保存固定课程和两类选修学分；科目前缀及明确排除项；thesis 提交流程和可选 Co-op 条件 |
 
 总学分、GPA、DS 不足 4 学分选修的配套项目脚注等仍是文本条件，未计算跨组重用、附加学分、批准或个人资格。INFO `general` 是本地未选 medical concentration 的范围标签，不是官方 concentration 名。Medical 替代、Bridge、GIEL 联读的完整路径不在该 scope。
 
-CS/INFO 沿用 05A 的 ID/scope 更新内容；三个 DS concentration 有各自新 ID/scope。导入不会删除原 DS 共享核心片段，也不把它自动归到某个 concentration；若副本先导入 05A 再导入扩展文件，将有六份文档而不是五份。
+CS/INFO 和 DS 普通那份沿用 05A 的 ID/scope 更新内容；三个 DS concentration 有各自新 ID/scope。DS 普通那份放在扩展文件而不改 05A 文件：05A 文件里还有 CS、INFO 的旧片段，整份重新导入会被 `sync_program_plans.py` 当成降级拒绝。已导入过旧扩展文件的库，再导入新扩展文件时只有 DS 普通这一份会变（其余五份内容不变，不重写）。先导入 05A 再导入扩展文件，共六份文档。
 
 本次实际 GET 三页官方目录后，保存了完整输入 HTML 和逐文件元数据至 **Git 忽略的 `data/raw/program_catalog/`**；文件按 SHA-256 命名，不提交原始抓取数据。随代码的 `boston_2026_2027_source_manifest.json` 仅保存 URL、版次、UTC 时间、长度、标题和摘要，不含网页全文。HTML 摘要针对 HTTP 解码后的正文 bytes，不是传输压缩包或策展 JSON 摘要。
 
 `scripts/capture_program_sources.py` 仅读取通过模型校验的官方 URL，不跟随重定向，要求 HTML、标题/版次符合声明，最大 2 MB。已有同名文件不覆盖，重复内容保留原捕获时间；目录中若先保存了部分合法输入后失败，不自动删除它们。它**不解析生成 verified 规则、不写数据库**。网络/网页变化导致新的摘要时，必须人工检查并更新规则来源、日期及 manifest；重新下载不保证重现本次 bytes，也不能拿新内容覆盖旧摘要文件。
 
-`scripts/audit_program_rule_sources.py` 在固定输入上只读核对本批候选表：CS 广度领域/门数/学分与选修区间；DS 分组选修金额/列表及可选 Co-op 代码；INFO 三出口固定课程、学分、前缀与排除项。未知或歧义结构失败，不猜测。它没有完整核验学院政策、所有脚注、个人资格、课程先修或学期安排，不能把命令成功当成整份方案 complete。
+`scripts/audit_program_rule_sources.py` 在固定输入上只读核对本批候选表：CS 广度领域/门数/学分与选修区间；DS 分组选修金额/列表及可选 Co-op 代码，普通那份的四组 core（以 or 开头的行并进上一组），四份 DS 条件里写的总学分和最低 GPA；INFO 三出口固定课程、学分、前缀与排除项。未知或歧义结构失败，不猜测。它没有完整核验学院政策、所有脚注、个人资格、课程先修或学期安排，不能把命令成功当成整份方案 complete。
 
 示例（在 `/mnt/h/neu-compass` 下；第一条需要网络，仅生成原始输入，不写 DB）：
 

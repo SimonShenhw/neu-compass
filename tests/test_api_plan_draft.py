@@ -31,7 +31,7 @@ from schemas.program import Program
 from schemas.program_plan import ProgramPlan
 from tests.conftest import build_test_app
 from tests.test_csrf_cors import ORIGIN, REFUSED, add_user, make_client
-from tests.program_plan_support import plans
+from tests.program_plan_support import align_plan, plans
 
 PLAN = plans()[0]  # cs-ms standard: source_checked, partial coverage. 中文：已核对、只记录了部分规则。
 OTHER = plans()[1]  # a ds-ms plan, for "a plan of another program". 中文：别的项目的方案。
@@ -504,7 +504,7 @@ def test_curriculum_and_plans_answers_name_each_plans_content_version(client):
 
 
 def test_revisions_name_every_listed_plan_and_follow_the_filters(client, empty_db):
-    align = plans()[5]  # cs-ms align, source-checked. 中文：已核对。
+    align = align_plan()  # cs-ms align, source-checked. 中文：已核对。
     bridge = ProgramPlan.model_validate(align.model_dump() | {  # a draft plan is listed too. 中文：草稿方案也列出。
         "plan_id": "cs-ms-boston-2026-2027-bridge", "pathway": "bridge", "review_status": "draft",
         "checked_by": None, "checked_on": None})

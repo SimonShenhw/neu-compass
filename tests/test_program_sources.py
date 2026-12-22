@@ -186,14 +186,14 @@ def test_extended_bundle_real_cli_import_on_temp_db_is_readonly_then_idempotent(
     command = [sys.executable, str(ROOT / "scripts/sync_program_plans.py"), "--db-path", str(path),
                "--plan-file", str(file), "--source-dir", str(archive)]
     before = path.read_bytes()
-    for extra, expected in [([], 0), (["--commit"], 5), (["--commit"], 0)]:
+    for extra, expected in [([], 0), (["--commit"], 6), (["--commit"], 0)]:
         result = subprocess.run([*command, *extra], capture_output=True, text=True, timeout=45)
         assert result.returncode == 0, result.stdout + result.stderr
         assert json.loads(result.stdout)["stored"] == expected
         if not extra:
             assert path.read_bytes() == before
     conn = connect(path)
-    assert conn.execute("SELECT COUNT(*) FROM program_plans").fetchone()[0] == 5
+    assert conn.execute("SELECT COUNT(*) FROM program_plans").fetchone()[0] == 6
     assert [tuple(row) for row in conn.execute("SELECT * FROM programs ORDER BY program_id")] == old_rows
     conn.close()
 
@@ -225,9 +225,10 @@ def test_rerunning_the_core_layer_after_extended_is_refused(tmp_path):
             conn.close()
 
     assert sync_plans(path, core_file, commit=True)["stored"] == 3
-    assert sync_plans(path, extended_file, commit=True, source_dir=archive)["stored"] == 5
+    assert sync_plans(path, extended_file, commit=True, source_dir=archive)["stored"] == 6
     imported = documents()
-    shared = ["cs-ms-boston-2026-2027-standard", "info-ms-boston-2026-2027-standard-general"]
+    shared = ["cs-ms-boston-2026-2027-standard", "ds-ms-boston-2026-2027-standard",
+              "info-ms-boston-2026-2027-standard-general"]
     for commit in [False, True]:
         with pytest.raises(PlanDowngradeError) as refused:
             sync_plans(path, core_file, commit=commit)
@@ -254,6 +255,68 @@ def test_source_table_parser_rejects_ambiguous_headings():
     content = b'<h2>A</h2><table class="sc_courselist"><tr><td>CS 5800</td></tr></table><h2>A</h2><table class="sc_courselist"></table>'
     with pytest.raises(ValueError, match="Ambiguous"):
         tables_by_heading(content)
+
+
+def _ds_page(*, total="32", gpa="3.000"):
+    """Small synthetic DS page: shared core, one concentration, the total line. Not a copy of the official page."""
+    def table(heading, rows):
+        return f'<h3>{heading}</h3><table class="sc_courselist">' + "".join(f"<tr><td>{r}</td></tr>" for r in rows) + "</table>"
+    cs = next(p for p in json.loads(EXTENDED.read_text(encoding="utf-8")) if p.get("concentration") == "computer-science")
+    pool = cs["requirements"]["children"][1]["course_codes"]
+    return ("<h1>Data Science, MS (Boston)</h1><p>2026-2027 Edition</p>"
+            + table("Data Science Core", ["Programming with Data", "DS 5110 Essentials 4", "Algorithms", "CS 5800 Algorithms 4",
+                                          "or EECE 7205 Fundamentals", "Machine Learning", "CS 6140 Machine Learning 4",
+                                          "or EECE 5644 Pattern Recognition", "Interdisciplinary Capstone", "DS 5500 Capstone 4"])
+            + table("Computer Science Concentration—Khoury College of Computer Sciences",
+                    ["Complete 16 semester hours from the following: 16", *(f"{c} Title 4" for c in pool),
+                     "Optional Co-op", "CS 6964 Work", "CS 6954 Half", "CS 6955 Abroad Half", "CS 6965 Abroad"])
+            + f"<h2>Program Credit/GPA Requirements</h2><p>{total} total semester hours required (additional hours may be"
+            f" required for participation in co-op)</p><p>Minimum {gpa} GPA required</p>").encode()
+
+
+@pytest.mark.parametrize(("concentration", "tamper"), [
+    (None, None), (None, "total"), (None, "gpa"), (None, "missing_alternative"), (None, "page_total"),
+    (None, "core_gpa"), (None, "second_total"), (None, "unstated"), (None, "any_of_root"),
+    (None, "two_page_totals"),
+    ("computer-science", None), ("computer-science", "total"), ("computer-science", "gpa"),
+    ("computer-science", "nested"), ("computer-science", "longer_gpa"), ("computer-science", "root_label"),
+])
+def test_ds_source_audit_checks_core_total_and_gpa(tmp_path, concentration, tamper):
+    item = next(p for p in json.loads(EXTENDED.read_text(encoding="utf-8"))
+                if p["program_id"] == "ds-ms" and p.get("concentration") == concentration)
+    content = _ds_page(total="36") if tamper == "page_total" else _ds_page()
+    if tamper == "two_page_totals":
+        content += b"<p>36 total semester hours required</p>"
+    plan, archive = archived_plan(tmp_path, item, content)
+    data = plan.model_dump(mode="json")
+    children = data["requirements"]["children"]
+    total_line = next(n for n in children if n["kind"] == "condition" and "总要求" in n["label"])
+    if tamper == "total":
+        total_line["label"] = total_line["label"].replace("32 学分", "30 学分")
+    elif tamper == "gpa":
+        total_line["label"] = total_line["label"].replace("最低 GPA 3.000", "最低 GPA 2.700")
+    elif tamper == "missing_alternative":
+        children[1] = children[1]["children"][0]
+    elif tamper == "core_gpa":
+        total_line["label"] = total_line["label"].replace("GPA 至少 3.000", "GPA 至少 2")
+    elif tamper == "second_total":
+        total_line["label"] = "总要求30学分；" + total_line["label"]
+    elif tamper == "unstated":
+        total_line["label"] = total_line["label"].replace("总要求 32 学分、最低 GPA 3.000，", "")
+    elif tamper == "longer_gpa":
+        total_line["label"] = total_line["label"].replace("最低 GPA 3.000", "最低 GPA 3.0001")
+    elif tamper == "root_label":
+        data["requirements"]["label"] += "。总要求是至少完成 36 学分"
+    elif tamper == "nested":
+        children.append({"kind": "all_of", "label": "Other", "children": [
+            {**total_line, "label": "总要求 30 学分"}, {**total_line, "label": "最低 GPA 2.500"}]})
+    elif tamper == "any_of_root":
+        data["requirements"] = {**data["requirements"], "kind": "any_of", "children": children[:4] + [total_line]}
+    if tamper is None:
+        assert any("total 32" in c for c in audit_plan(plan, archive)["checks"])
+        return
+    with pytest.raises(ValueError, match="mismatch"):
+        audit_plan(ProgramPlan.model_validate(data), archive)
 
 
 @pytest.mark.parametrize("tamper", [None, "credits", "exclusion", "project"])

@@ -163,6 +163,30 @@
     ]}
   },
   {
+    "plan_id": "ds-ms-boston-2026-2027-standard",
+    "program_id": "ds-ms", "campus": "boston", "catalog_year": "2026-2027", "pathway": "standard",
+    "coverage": "partial", "review_status": "source_checked", "checked_by": "claude-source-crosscheck", "checked_on": "2026-12-22",
+    "source_url": "https://catalog.northeastern.edu/graduate/university-interdisciplinary-programs/science-data-ms-bos/",
+    "source_title": "Data Science, MS (Boston), 2026-2027 Edition", "source_catalog_year": "2026-2027",
+    "source_excerpt": "DS 5110\n…\nCS 5800\n…\nor EECE 7205\n…\nCS 6140\n…\nor EECE 5644\n…\nDS 5500\n…\n32 total semester hours required (additional hours may be required for participation in co-op, depending on student choice of concentration)\nMinimum 3.000 GPA required",
+    "source_html_sha256": "0b03d0f4eebb05e16a97d6d5efda520e363314b86e6657c44121184545c080dc", "captured_on": "2026-10-01",
+    "notes": "普通 MSDS 的共享 core 和总要求，不是 Align；各 concentration 的选修另见对应方案，跨院系政策未完整覆盖，不提供个人资格或选课顺序判断。",
+    "requirements": {"kind": "all_of", "label": "MSDS 共享核心片段", "children": [
+      {"kind": "course", "label": "Programming with Data", "course_code": "DS 5110"},
+      {"kind": "any_of", "label": "Algorithms 二选一", "children": [
+        {"kind": "course", "label": "Algorithms", "course_code": "CS 5800"},
+        {"kind": "course", "label": "Computer Engineering", "course_code": "EECE 7205"}
+      ]},
+      {"kind": "any_of", "label": "Machine Learning 二选一", "children": [
+        {"kind": "course", "label": "Machine Learning", "course_code": "CS 6140"},
+        {"kind": "course", "label": "Machine Learning and Pattern Recognition", "course_code": "EECE 5644"}
+      ]},
+      {"kind": "course", "label": "Interdisciplinary Capstone", "course_code": "DS 5500"},
+      {"kind": "condition", "label": "共享 core 累计 GPA 至少 3.000；总要求 32 学分、最低 GPA 3.000，选 Co-op 可能要更多学分；此处不计算个人成绩。"},
+      {"kind": "unmodeled", "label": "Concentration 选修组、Co-op 条件与个体学院政策未完整建模。"}
+    ]}
+  },
+  {
     "plan_id": "info-ms-boston-2026-2027-standard-general",
     "program_id": "info-ms", "campus": "boston", "catalog_year": "2026-2027", "pathway": "standard", "concentration": "general",
     "coverage": "partial", "review_status": "source_checked", "checked_by": "codex-source-crosscheck", "checked_on": "2026-10-01",
