@@ -308,7 +308,8 @@ def chat(
         )
 
         tokens = fixed_answer(scope, hits)
-        prefix = (notice_paragraph(scope) or search_note(scope, hits, req.scope_choices)) if tokens is None else ""
+        prefix = notice_paragraph(scope) or search_note(scope, hits, req.scope_choices, matched_via)
+        prefix = prefix if tokens is None else ""
         answer_evidence = {} if tokens is not None and not hits else build_answer_evidence(
             conn, [hit.course for hit in hits], program_seed=scope.legacy_seed,
             **({"selected_year": plan.catalog_year} if plan is not None else {}),

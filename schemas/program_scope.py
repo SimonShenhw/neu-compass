@@ -125,9 +125,11 @@ def _intent(text: str, *, has_provider: bool) -> Intent | None:
 # 中文：方案里还写着总学分、方向、选修、毕业项目、GPA。每行依次是：说的哪一样；说明在问整个项目的词；整句不剩别的时，有什么就够
 # （# 代表点名的项目）。
 _PLAN_FACTS = tuple(tuple(re.compile(part, re.I | re.ASCII) for part in row) for row in (
+    # A price is not a plan fact. 中文：问钱的不算。
     (r"学分|\b(?:(?:credit|semester) hours?|credits?)\b",
-     r"毕业|总学分|一共|总共|整个|全部|读完|读下来|[修读]满|修完|要修|项目|专业|学位|硕士|"
-     r"\b(?:degree|graduat\w*|master['’]?s?|ms|mps|programs?|earn|whole|total)\b", r"#"),
+     r"^(?!.*\b(?:how much (?:is|are)|costs?|per credit|tuition)\b).*?(?:毕业|总学分|一共|总共|整个|全部|读完|读下来|"
+     r"[修读]满|修完|要修|项目|专业|学位|硕士|\b(?:degree|graduat\w*|master['’]?s?|ms|mps|programs?|earn|whole|total)\b)",
+     r"#"),
     # A counted or chosen direction, not a topic: 「数据库方向的课」 stays a search. 中文：数得出、选得了的方向才算，主题词后面的不算。
     (r"(?:^|(?<=[个些么啥分选定的有种条,，]))方向(?!的?(?:课|选修))|\b(?:concentrations?|speciali[sz]ations?|tracks?)\b",
      r"几个|哪些|哪几|什么|啥|[分选定]|有|必须|一定|"
@@ -140,7 +142,9 @@ _PLAN_FACTS = tuple(tuple(re.compile(part, re.I | re.ASCII) for part in row) for
     (r"capstone|毕业(?:项目|设计|论文)|毕设|硕士论文|\bthesis\b",
      r"必|要|得|需|选|不写|还是|代替|顶|抵|几个?学分|多少|哪门|课号|是什么|有|"
      r"\b(?:mandatory|required?|options?|track|need|have to|instead|which|what|credits?|or|is there)\b", r"(?!)"),
-    (r"gpa|绩点", r"毕业|学位|拿证|读完|最低|要求|\b(?:degree|graduat\w*|programs?|minimum|requirements?)\b", r"(?!)"),
+    # Admission is not graduation. 中文：问录取的不算。
+    (r"gpa|绩点", r"^(?!.*\bget in(?:to)?\b).*?(?:毕业|学位|拿证|读完|最低|要求|"
+     r"\b(?:degree|graduat\w*|programs?|minimum|requirements?)\b)", r"(?!)"),
 ))
 # Function words. With the facts and names removed, a question made only of these asks about the plan and nothing else.
 # 中文：虚词。去掉上面几样和项目名以后，整句只剩这些词，才算看得准。漏了哪个词，最多是多给一个「搜课」按钮。
@@ -151,10 +155,11 @@ _PLAN_REST = re.compile(
     r"一共|总共|共|总|全部|整个|至少|最低|最少|一般|都|才能|才|就|还|再|和|以及|及|跟|对|在|里面|里|从|"
     r"需要|要求|必须|应该|可以|要|得|能|会|有|是|算|分|"
     r"修满|修完|读完|达到|拿到|选择|修|选|上|读|学|拿|满|完|写|做|到|"
-    r"毕业|项目|专业|学位|硕士|研究生|培养方案|方案|课程|课|学生|的话|的|了|吗|呢|啊|呀|么|嘛|吧|个|门|种|"
+    # 「做项目」 is a project inside a course. 中文：「做项目」说的是课里的项目，留下来。
+    r"毕业|(?<!做)(?<!做[个的])项目|专业|学位|硕士|研究生|培养方案|方案|课程|课|学生|的话|的|了|吗|呢|啊|呀|么|嘛|吧|个|门|种|"
     r"\b(?:hi|hello|hey|please|pls|thanks|thank you|tell|know|i['’]?m|i|we|you|my|our|me|a|an|the|and|or|if|so|"
     r"is|are|was|be|do|does|did|can|could|should|would|will|must|have to|have|has|get|there|any|all|"
-    r"how|many|much|what|what['’]?s|which|where|to|for|of|in|from|at|with|by|"
+    r"how|many|much(?! (?:is|are)\b)|what|what['’]?s|which|where|to|for|of|in|from|at|with|by|"
     r"needs?|needed|required?|requires|requirements?|take|taking|choose|pick|offered|offers?|available|options?|list|"
     r"graduat\w+|finish|complete|completing|earn|total|overall|minimum|min|at least|"
     r"programs?|degree|master['’]?s|masters?|ms|mps|major|students?|courses?|class(?:es)?|plan)\b|"
@@ -317,6 +322,10 @@ def _groups(text: str) -> list[_Group]:
     # Names of other programs are masked too, so ours is never cut out of them.
     # 中文：别的项目名也这样打码，不从中截出本站名称。
     masked = _OTHER_NAME.sub(lambda m: "#" * len(m[0]), masked)
+    # 「Align方向的必修课」 names the pathway only when no other program is named. 中文：句子里有别的项目名时，Align 照旧当修饰语。
+    align_alone = not _OTHER_NAME.search(text) and all(
+        _NAMES.get(m[0].lower()) in (None, "CS") for m in _NAME_RE.finditer(masked)
+        if not (m[0].upper() in AMBIGUOUS_PREFIXES and not m[0].isupper()))
     groups = []
     for clause in re.finditer(r"[^,;。.!?；！？\n\r]+", masked):
         chains: list[list[re.Match[str]]] = []
@@ -333,7 +342,7 @@ def _groups(text: str) -> list[_Group]:
             # 中文：「机器学习方向的」修饰后面的课，不单独切出一个开课方。Align 后面跟必修、核心、毕业这类时说的是走哪条路。
             after = clause[0][match.end():].lstrip()
             if (match[0].lower() in _TOPICS and after.startswith("方向的")
-                    and not (match[0].lower() == "align" and _ALIGN_RULES.match(after))):
+                    and not (align_alone and match[0].lower() == "align" and _ALIGN_RULES.match(after))):
                 continue
             # Keep a named pathway attached to its target in both languages.
             # 中文：CS Align 共用同一组左右谓词，不能只留下 CS。
@@ -757,6 +766,9 @@ def _normalized_query(query: str) -> str:
 
 def _plan_fact(text: str, roles: list[tuple[_Group, _Role]]) -> Literal["sure", "maybe"] | None:
     """Is this about something the plan records? 中文：问的是不是方案里写着的东西：看得准、看不准、不是。"""
+    # Two programs with plans named: which one is unclear, so stay a search. 中文：点到两个以上有方案的项目，问的是哪个说不准，照旧搜课。
+    if len({name for g, _ in roles for name in g.names if name in PLAN_PROGRAMS}) > 1:
+        return None
     if _ANSWER_CODE_RE.search(text) or any(
             role not in ("target", "identity") or set(g.names) - {*PLAN_PROGRAMS, "align"}
             and not (set(g.names) <= set(_TOPICS.values()) and _PROGRAM.match(g.right)) for g, role in roles):
@@ -800,16 +812,22 @@ def resolve_scope(
     if asked:
         found = _with_connect(_decide(text, roles, selected_program, "requirements"), text, roles, selected_program,
                               "requirements")
-        if asked == "sure" or found.action in ("plan", "clarify"):
+        if asked == "sure" and found.action == "search":
+            # No program named: ask which; the last page of programs keeps a way back to the search.
+            # 中文：没说是哪个项目就先问；项目的最后一页留「搜课」，别的项目的学生还能退回去。
+            decision = replace(_clarify((f"program:{code}" for code in PLAN_PROGRAMS), "requirements"),
+                               tentative=True)
+        elif asked == "sure":
             decision = found
-        if asked == "sure" and decision.action == "search":
-            # No program named: ask which, and keep a way back for students of other programs.
-            # 中文：没说是哪个项目就先问；别的项目的学生还能退回搜课。
-            programs = (*(f"program:{code}" for code in PLAN_PROGRAMS), "other_search")
-            decision = replace(_clarify(programs, "requirements"), tentative=True)
-        elif asked == "maybe" and decision.action == "clarify":
-            decision = replace(decision, candidates=(
-                *(c for c in decision.candidates if not c.startswith("other_")), "other_search"))
+        elif found.action == "plan":
+            decision = replace(found, tentative=True)
+        elif found.action == "clarify":
+            options = (*(c for c in found.candidates if not c.startswith("other_")), "other_search")
+            # Never more than three buttons; otherwise stay a search. 中文：按钮最多 3 个，放不下就照旧搜课。
+            if len(options) <= 3:
+                decision = replace(found, candidates=options, tentative=True)
+    # A clicked program settles it: `_choose` returns a plan that is no longer tentative.
+    # 中文：点了项目就算认定是问方案，`_choose` 给出的结果不再带「看不准」。
     seen: set[str] = set()
     for choice in choices:
         decision = _choose(decision, choice, seen)
@@ -829,5 +847,4 @@ def resolve_scope(
         decision, background=background, retrieval_query=decision.retrieval_query or query,
         unlisted_names=names, plan_question=bool(intent or decision.intent or asks_about_plan(text)),
         lang=lang or ("zh" if re.search(r"[\u3400-\u9fff]", text) else "en"),
-        tentative=decision.tentative or asked == "maybe" and decision.action in ("plan", "clarify"),
     )

@@ -33,7 +33,14 @@ STILL_SEARCH = [
     "哪些课是 4 学分的", "这门课几学分", "CS 5800 几学分", "每学期最多修几学分", "想学机器学习方向", "AI 方向有什么课",
     "录取要多少 GPA", "哪门课给分好 GPA 高", "有没有做项目的课", "How many credits is CS 5800?", "Any easy electives?",
     "Recommend some electives about NLP", "Which courses have a final project?",
+    # A course project, a price and admission are not plan facts. 中文：课里的项目、学费、录取都不是方案里的事。
+    "CS哪门选修课要做项目？", "How much is a credit for MSCS?", "What is the minimum GPA to get in the CS program?",
+    "How much does a credit cost in the AAI program?",
 ]
+# Two programs named: plain search, as before. 中文：点到两个以上有方案的项目，照旧搜课。
+TWO_PROGRAMS = ["AAI、CS 和 DS 的选修课要修几门，我拿不准", "我是MSDS，CS track的选修有哪些",
+                "Which tracks does DS have? Is CS one of them?", "AAI 和 DS 的选修课要修几门，我拿不准"]
+CROSS = "DS 整个硕士读完要几学分呀，听同学说是32"
 
 
 @pytest.fixture
@@ -109,18 +116,25 @@ def test_no_program_named_asks_which_with_search_on_the_last_page(query, page):
     (None, MAYBE, ("search", (), False)),
     ("AAI", MAYBE, ("plan", (), True)),
     (None, "AI 项目整个硕士读完要几学分呀，听同学说是34", ("clarify", ("program:AAI", SEARCH), True)),
-    ("CS", "AAI 和 DS 的选修课要修几门，我拿不准", ("clarify", ("program:AAI", "program:DS", SEARCH), True)),
+    ("CS", CROSS, ("clarify", ("program:CS", "program:DS", SEARCH), True)),
 ])
 def test_unsure_questions_offer_the_search_instead_of_other(page, query, expected):
     d = resolve_scope(query, selected_program=page)
     assert (d.action, d.candidates, d.tentative) == expected
 
 
-@pytest.mark.parametrize("query", STILL_SEARCH)
+@pytest.mark.parametrize("query", [*STILL_SEARCH, *TWO_PROGRAMS])
 @pytest.mark.parametrize("page", [None, *PLAN_PROGRAMS])
 def test_course_searches_stay_searches(query, page):
     d = resolve_scope(query, selected_program=page)
-    assert d.action in ("search", "filter") and not d.tentative
+    assert d.action in ("search", "filter") and not d.tentative and SEARCH not in d.candidates
+
+
+@pytest.mark.parametrize("page", [None, *PLAN_PROGRAMS])
+@pytest.mark.parametrize("names", ["AAI、CS、DS 和 INFO", "AAI、CS 和 DS", "CS、DS 和 INFO"])
+def test_never_more_than_three_buttons(page, names):
+    for template in (f"{names}整个硕士读完要几学分呀", f"{names}毕业一共要多少学分", f"{names}有哪几个方向"):
+        assert len(resolve_scope(template, selected_program=page).candidates) <= 3
 
 
 @pytest.mark.parametrize("page", [None, *PLAN_PROGRAMS])
@@ -136,25 +150,134 @@ def test_align_as_a_topic_is_still_a_modifier():
     assert resolve_scope("Align方向的课能算进 DS 的毕业学分吗").program == "DS"
 
 
+@pytest.mark.parametrize("page", [None, *PLAN_PROGRAMS])
+@pytest.mark.parametrize("query", ["Align方向的必修课能算进DS的毕业学分吗", "Align方向的核心课和 AAI 的比哪个难",
+                                   "Align方向的必修课跟 Business Analytics 的一样吗"])
+def test_align_rules_with_another_program_read_as_before(monkeypatch, page, query):
+    """Another program named: every field as without the Align rule. 中文：有别的项目名时，逐字段跟没有这条一样。"""
+    import re
+
+    from schemas import program_scope
+
+    now = resolve_scope(query, selected_program=page)
+    monkeypatch.setattr(program_scope, "_ALIGN_RULES", re.compile("(?!)"))
+    assert now == resolve_scope(query, selected_program=page)
+
+
+S_ZH, S_EN = "不是问方案，搜课", "Not a plan question, search courses"
+
+
+def _plain_search(query, *, selected_program=None, lang=None, choices=()):
+    """What the same question gets when it is read as a plain search. 中文：同一句话直接判成搜课时的结果。"""
+    from schemas.program_scope import ScopeDecision
+
+    d = resolve_scope(query, selected_program=selected_program, lang=lang)
+    return ScopeDecision("search", background=d.background, retrieval_query=query, lang=d.lang,
+                         unlisted_names=d.unlisted_names, plan_question=d.plan_question)
+
+
+def _what_the_model_gets(state, route, payload, labels):
+    state.hybrid.calls.clear()
+    state.prompts.clear()
+    body, pages = _ask(state, route, payload, labels)
+    body = {key: value for key, value in body.items() if not key.endswith("_ms")}
+    return body, state.hybrid.calls[-1], state.prompts[-1] if route == "/chat" else None, pages
+
+
 @pytest.mark.parametrize("route", ROUTES)
-@pytest.mark.parametrize("page,query,labels,pages", [
-    ("aai-ms", MAYBE, ["不是问方案，搜课"], [["Connect", "普通方向", "不是问方案，搜课"]]),
-    ("ds-ms", MAYBE, ["其他方案", "不是问方案，搜课"],
-     [["普通方向", "计算机科学方向", "其他方案"], ["数据设计与可视化方向", "工程理论与建模方向", "不是问方案，搜课"]]),
-    ("cs-ms", "AAI 和 DS 的选修课要修几门，我拿不准", ["不是问方案，搜课"],
-     [["应用人工智能（AAI）", "数据科学（DS）", "不是问方案，搜课"]]),
-    (None, "毕业一共要多少学分", ["其他项目", "不是问方案，搜课"],
-     [["应用人工智能（AAI）", "计算机科学（CS）", "其他项目"], ["数据科学（DS）", "信息系统（INFO）", "不是问方案，搜课"]]),
-    (None, "How many credits do I need to graduate?", ["Other program", "Not a plan question, search courses"],
+@pytest.mark.parametrize("page,plan,query,labels,pages", [
+    ("aai-ms", None, MAYBE, [S_ZH], [["Connect", "普通方向", S_ZH]]),
+    ("ds-ms", None, MAYBE, ["其他方案", S_ZH],
+     [["普通方向", "计算机科学方向", "其他方案"], ["数据设计与可视化方向", "工程理论与建模方向", S_ZH]]),
+    ("cs-ms", None, CROSS, [S_ZH], [["计算机科学（CS）", "数据科学（DS）", S_ZH]]),
+    ("cs-ms", "standard", CROSS, [S_ZH], [["计算机科学（CS）", "数据科学（DS）", S_ZH]]),
+    (None, None, "毕业一共要多少学分", ["其他项目", S_ZH],
+     [["应用人工智能（AAI）", "计算机科学（CS）", "其他项目"], ["数据科学（DS）", "信息系统（INFO）", S_ZH]]),
+    (None, None, "How many credits do I need to graduate?", ["Other program", S_EN],
      [["Applied Artificial Intelligence (AAI)", "Computer Science (CS)", "Other program"],
-      ["Data Science (DS)", "Information Systems (INFO)", "Not a plan question, search courses"]]),
+      ["Data Science (DS)", "Information Systems (INFO)", S_EN]]),
 ])
-def test_search_button_returns_to_the_plain_search(world, route, page, query, labels, pages):
-    body, seen = _ask(world, route, {"query": query, "program_id": page}, labels)
+def test_search_button_is_the_same_as_a_plain_search(world, monkeypatch, route, page, plan, query, labels, pages):
+    """Same retrieval call, filters and model input as reading the question as a search. 中文：检索、过滤、给模型的材料都一样。"""
+    from api import program_scope as api_scope
+
+    payload = {"query": query, "program_id": page, **({"plan": _page_plan(world, page, plan)} if plan else {})}
+    *clicked, seen = _what_the_model_gets(world, route, payload, labels)
     assert seen == pages
-    assert body["matched_via"] == "hybrid" and "plan_context" not in body and "scope" not in body
-    if route == "/chat":
-        assert "".join(frame.get("text", "") for frame in world.frames[1:-1]) == "fixed answer"
+    monkeypatch.setattr(api_scope, "resolve_scope", _plain_search)
+    *plain, _ = _what_the_model_gets(world, route, payload, [])
+    assert clicked == plain
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_search_after_a_version_page_restores_the_page_plan(world, monkeypatch, route):
+    """Reached only if a click leaves the question unsure; forced here. 中文：正常走不到，这里强制看不准，确认页面方案照样交给模型。"""
+    from dataclasses import replace
+
+    from api import program_scope as api_scope
+
+    real = api_scope.resolve_scope
+    payload = {"query": "INFO 毕业一共要多少学分", "program_id": "ds-ms", "plan": _page_plan(world, "ds-ms", "standard")}
+    monkeypatch.setattr(api_scope, "resolve_scope", lambda *args, **kw: replace(real(*args, **kw), tentative=True))
+    *clicked, seen = _what_the_model_gets(world, route, payload, ["信息系统（INFO）", S_ZH])
+    assert seen[-1] == ["Bridge", "通用方向", S_ZH]
+    monkeypatch.setattr(api_scope, "resolve_scope", _plain_search)
+    *plain, _ = _what_the_model_gets(world, route, payload, [])
+    assert clicked == plain and clicked[0]["plan_context"]["plan_id"].startswith("ds-ms")
+
+
+@pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize("page,plan,query,labels,plan_id", [
+    ("cs-ms", "standard", "CS Align毕业到底要多少学分", ["CS Align"], "cs-ms-boston-2026-2027-align"),
+    ("aai-ms", "connect", "我不是Connect，我读AAI，要修多少学分", ["普通 AAI"], "aai-ms-boston-2026-2027-standard"),
+])
+def test_a_click_on_a_page_with_search_settles_the_question(world, route, page, plan, query, labels, plan_id):
+    body, _ = _ask(world, route, {"query": query, "program_id": page, "plan": _page_plan(world, page, plan)}, labels)
+    assert body["plan_context"]["plan_id"] == plan_id
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_a_chosen_program_is_not_offered_the_search_again(world, route):
+    """Only the last page of programs offers it. 中文：没说项目时，只有项目的最后一页有「搜课」，选版本那页没有。"""
+    for labels, page in ((["应用人工智能（AAI）"], ["Connect", "普通方向"]), (["其他项目"], ["数据科学（DS）", "信息系统（INFO）", S_ZH]),
+                         (["其他项目", "信息系统（INFO）"], ["Bridge", "通用方向"])):
+        pages = _ask(world, route, {"query": "毕业一共要多少学分"}, [*labels, page[-1]])[1]
+        assert pages[len(labels)] == page
+
+
+@pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize("payload", [
+    {"query": TWO_PROGRAMS[0]}, {"query": TWO_PROGRAMS[0], "program_id": "info-ms"},
+    {"query": TWO_PROGRAMS[1], "program_id": "cs-ms", "standard": True}, {"query": TWO_PROGRAMS[2]},
+])
+def test_two_programs_named_answer_as_a_search(world, route, payload):
+    if payload.pop("standard", False):
+        payload["plan"] = _page_plan(world, "cs-ms", "standard")
+    body = _post(world, route, payload)
+    assert "scope" not in body and body["matched_via"] == "hybrid"
+
+
+@pytest.mark.parametrize("page,plan_id,facts", [
+    ("aai-ms", "aai-ms-boston-2026-2027-standard", ["总共 34 学分", "3.000"]),
+    ("aai-ms", "aai-ms-boston-2026-2027-connect", ["总共 43 学分", "3.000"]),
+    ("cs-ms", "cs-ms-boston-2026-2027-standard", ["32 semester hours", "3.000"]),
+    ("cs-ms", "cs-ms-boston-2026-2027-align", ["36–44 semester hours", "3.000"]),
+    *(("ds-ms", f"ds-ms-boston-2026-2027-standard-{name}", ["32 学分", "3.000"])
+      for name in ("computer-science", "data-design-visualization", "engineering-theory-modeling")),
+    ("info-ms", "info-ms-boston-2026-2027-standard-general", ["32 学分", "3.000"]),
+    ("info-ms", "info-ms-boston-2026-2027-bridge", ["36 学分", "3.000"]),
+])
+def test_the_chosen_plan_gives_the_model_total_credits_and_gpa(world, page, plan_id, facts):
+    clicks = []
+    while (response := world.client.post("/chat", json={"query": "毕业一共要多少学分", "program_id": page,
+                                                         "scope_choices": clicks})).status_code == 409:
+        buttons = response.json()["candidates"]
+        pick = next((b for b in buttons if (b.get("plan") or {}).get("plan_id") == plan_id), None)
+        clicks.append(_click(pick) if pick else {"id": "other_plan"})
+    assert response.status_code == 200
+    assert json.loads(response.text.splitlines()[0])["plan_context"]["plan_id"] == plan_id
+    for fact in facts:
+        assert fact in world.prompts[-1] or json.dumps(fact)[1:-1] in world.prompts[-1]
 
 
 @pytest.mark.parametrize("route", ROUTES)
@@ -216,6 +339,9 @@ def test_note_only_when_a_plan_question_ends_as_a_plain_search(world, query, not
     # 5. The student chose the search. 中文：学生自己点了「搜课」。
     assert _answer(world, {"query": MAYBE, "program_id": "aai-ms"}, [{"id": SEARCH}]) == "fixed answer"
     assert _answer(world, {"query": "毕业一共要多少学分"}, [{"id": "other_program"}, {"id": SEARCH}]) == "fixed answer"
+    # Not found by a search: a follow-up lists the last turn's courses. 中文：接着上一轮追问，列的是上一轮的课，不是搜到的。
+    assert _answer(world, {"query": "这几门课里哪些是核心课", "context_course_ids": ["c-aai-6600"]}) == "fixed answer"
+    assert world.frames[0]["matched_via"] == "context"
     # 4. Nothing found. 中文：没搜到课。
     world.hybrid.ids = []
     assert _answer(world, {"query": query}) == "fixed answer"

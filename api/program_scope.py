@@ -439,6 +439,9 @@ def prepare_scope(
                         and len(req.context_course_ids) == 1 and is_followup_query(req.query)):
                     comparison_codes = _primary_codes(conn, req.context_course_ids)
                 scope.plan = _checked_plan(scope, plans, clicks, comparison_codes, req.query)
+                if scope.decision.action != "plan":
+                    # 「搜课」 clicked: the page's own program and plan, as for any search. 中文：点了「搜课」，跟直接搜课一样用页面的项目和方案。
+                    scope = RequestScope(scope.decision, page, page_plan)
             # A click on 「搜课」 left the plan route on purpose. 中文：点了「搜课」是有意不走方案。
             if (scope.decision.action == "plan" and scope.plan is None and (scope.versioned or d.pathway)
                     and d.intent != "schedule"):
@@ -554,13 +557,13 @@ _NO_PLAN_USED = {
 }
 
 
-def search_note(scope: RequestScope, hits: list[SearchHit], clicks: list[ScopeChoice]) -> str:
+def search_note(scope: RequestScope, hits: list[SearchHit], clicks: list[ScopeChoice], via: str) -> str:
     """A plan question answered by a plain search: the model may still call what it found required courses.
-    A plan sent with the search, or a click on 「搜课」, already settles it.
-    中文：问的是方案、实际只搜了课，模型会把搜到的课说成核心课，所以先说一句。附了方案、或学生自己点了「搜课」的不说。
+    A plan sent with the search, a click on 「搜课」, or the last turn's courses (not found by a search) settle it.
+    中文：问的是方案、实际只搜了课，模型会把搜到的课说成核心课，所以先说一句。附了方案、学生自己点了「搜课」、列的是上一轮的课，都不说。
     """
     d = scope.decision
-    if (d.action != "search" or not d.plan_question or scope.plan is not None or not hits
+    if (d.action != "search" or not d.plan_question or scope.plan is not None or not hits or via == "context"
             or any(click.id == "other_search" for click in clicks)):
         return ""
     return _NO_PLAN_USED[d.lang]

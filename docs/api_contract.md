@@ -183,9 +183,10 @@ A client can still display `detail` if it cannot render buttons.
   stored code. A code without a registered name is shown as it is.
   Other buttons omit the field even though the generated schema also accepts null.
 - Retry the original body, appending only `{"id":"other_program"}`, for example, to `scope_choices`.
-  An “other” click requests the next page. Append the next choice on each retry. The exception is
-  `other_search` (“Not a plan question, search courses”), which may close any page: it answers the
-  question as a plain course search, exactly as if no plan had been asked about.
+  An “other” click requests the next page. Append the next choice on each retry. A page never has
+  more than three buttons. The exception is `other_search` (“Not a plan question, search courses”),
+  which may close any page and is offered at most once per question: it answers as a plain course
+  search, exactly as if no plan had been asked about, with the page's own program and plan.
   For an exact version, copy **both** `id` and `plan` unchanged. Omit `label` and `type`.
   Keep the original query, page selection, filters, history and context. Start a fresh list for a new
   question. A click applies to this question only and never changes the page selection.
