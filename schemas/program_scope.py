@@ -15,7 +15,9 @@ from schemas.program_names import (
     _ANSWER_CODE_RE,
     AMBIGUOUS_PREFIXES,
     KNOWN_PROGRAM_PREFIXES,
+    OTHER_PROGRAM_NAMES,
     PLAN_PROGRAMS,
+    PROGRAM_MARKER,
     PROGRAM_NAMES,
 )
 from schemas.unlisted_program import asks_about_plan, find_unlisted
@@ -153,6 +155,7 @@ _NAME_RE = re.compile(
     "|".join(_pattern(name) for name in sorted({**_NAMES, **_TOPICS}, key=len, reverse=True)),
     re.I | re.ASCII,
 )
+_OTHER_NAME = re.compile("|".join(map(_pattern, OTHER_PROGRAM_NAMES)), re.I | re.ASCII)
 _JOIN = re.compile(r"\s*(?:和|与|跟|或(?:者)?|还是|以及|及|、|[/&+]|and|or)\s*", re.I)
 _IDENTITY = re.compile(
     r"(?:我是|我在读|我读(?:的)?(?:是)?|我的专业是|我主修|"
@@ -172,7 +175,7 @@ _PRIOR_RIGHT = re.compile(
 )
 _PAST_IDENTITY = re.compile(r"(?:我是|我读的是|\bi was(?: an?)?|\bi majored in)\s*$", re.I)
 _PAST_LEVEL = re.compile(rf"^\s*(?:本科|(?:in )?{_PRIOR_STUDY})", re.I)
-_PROGRAM = re.compile(r"^\s*(?:专业|项目(?!实践)|硕士|学位|(?:program|majors?|degree|students?)\b)", re.I)
+_PROGRAM = re.compile(rf"^\s*(?:{PROGRAM_MARKER})", re.I)
 _OFFER = re.compile(
     r"\b(?:(?:(?:courses?|classes|labs?|electives?) )?(?:offered|taught|run)(?: only)? by|"
     r"(?:courses?|classes|labs?|electives?) (?:from|by))"
@@ -264,6 +267,9 @@ def _groups(text: str) -> list[_Group]:
     # Mask, rather than delete, references so separate phrases cannot become adjacent.
     # 中文：用等长占位保护课号和位置，避免两边本来分开的词拼在一起。
     masked = _ANSWER_CODE_RE.sub(lambda m: "#" * len(m[0]), text)
+    # Names of other programs are masked too, so ours is never cut out of them.
+    # 中文：别的项目名也这样打码，不从中截出本站名称。
+    masked = _OTHER_NAME.sub(lambda m: "#" * len(m[0]), masked)
     groups = []
     for clause in re.finditer(r"[^,;。.!?；！？\n\r]+", masked):
         chains: list[list[re.Match[str]]] = []

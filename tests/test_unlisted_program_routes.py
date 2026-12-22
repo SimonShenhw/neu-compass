@@ -45,6 +45,23 @@ def test_chat_first_paragraph(world, payload, lead, monkeypatch):
     assert "MSAI" not in repr(row) and "Cybersecurity" not in repr(row)
 
 
+# A longer name around one of ours gets the same paragraph as any unlisted program.
+# 中文：包着本站名称的别的项目名，跟其他未收录项目一样出提醒段。
+@pytest.mark.parametrize("payload,lead", [
+    ({"query": "地理信息系统专业第一学期选什么课"},
+     "本站没有收录 地理信息系统 的培养方案，下面的回答不代表 地理信息系统 的要求。\n\n"),
+    ({"query": "What are the core courses of the Business Analytics program?"},
+     "No Business Analytics plan is available here, so the answer below does not describe its requirements.\n\n"),
+    ({"query": "地理信息系统专业的核心课有哪些", "program_id": "ds"},
+     "本站没有收录 地理信息系统 的培养方案。本问按你在页面上选的数据科学（DS）项目回答，不代表 地理信息系统 的要求。\n\n"),
+])
+def test_longer_name_paragraph(world, payload, lead):
+    n4._plan(world, "one")
+    meta = n4._post(world, "/chat", payload)
+    assert [frame["text"] for frame in world.frames[1:-1]] == [lead, "fixed ", "answer"]
+    assert meta["notices"] == [CODE]
+
+
 @pytest.mark.parametrize("route", n4.ROUTES)
 @pytest.mark.parametrize("page", [None, "ds"])
 def test_catalog_hours_keeps_search_notice(world, route, page):

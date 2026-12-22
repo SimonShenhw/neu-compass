@@ -337,6 +337,62 @@ def test_degree_end(query, page, line, name):
     assert echo_names(decision.unlisted_names, False) == name
 
 
+# A longer program name around one of ours is quoted whole, without its marker, in the student's case.
+# 中文：包着本站名称的别的项目名整段回显，不带标记，保留学生原来的大小写。
+@pytest.mark.parametrize("query,page,line,names", [
+    ("地理信息系统专业第一学期选什么课", None, "S", ("地理信息系统",)),
+    ("地理信息系统专业第一学期选什么课", "INFO", "P", ("地理信息系统",)),
+    ("地理信息系统硕士的核心课有哪些", None, "S", ("地理信息系统",)),
+    ("信息系统专业和地理信息系统专业的核心课有什么不同", None, "P", ("地理信息系统",)),
+    ("地理信息系统专业的课能算进 DS 的学分吗", None, "P", ("地理信息系统",)),
+    ("What are the core courses of the Geographic Information Systems program?", None,
+     "S", ("Geographic Information Systems",)),
+    ("What are the core courses of the Business Analytics program?", None, "S", ("Business Analytics",)),
+    ("What are the core courses of the MS in Business Analytics program?", None, "S", ("MS in Business Analytics",)),
+    ("Business Analytics 专业的核心课有哪些", "DS", "P", ("Business Analytics",)),
+    ("我是Business Analytics专业的，第一学期选什么课", None, "S", ("Business Analytics",)),
+    ("Business Analytics program的核心课有哪些", None, "S", ("Business Analytics",)),
+    ("I'm a business analytics student. What should I take in my first semester?", None,
+     "S", ("business analytics",)),
+    ("What are the core courses of the Data Analytics program?", None, "S", ("Data Analytics",)),
+    ("What are the core courses of the Marketing Analytics program?", None, "S", ("Marketing Analytics",)),
+    ("What are the core courses of the Urban Analytics program?", None, "S", ("Urban Analytics",)),
+    ("What are the core courses of the Cybersecurity Align program?", None, "S", ("Cybersecurity Align",)),
+    ("What are the core courses of the MS in Cybersecurity Align program?", None,
+     "S", ("MS in Cybersecurity Align",)),
+    ("有个项目叫做 MS in Robotics，核心课有哪些", None, "S", ("MS in Robotics",)),
+    # The name in front must not shift where Mathematics is seen, or the known degree is quoted too.
+    # 中文：前面的名字打码要等长，否则后面 Mathematics 的位置错开，会把已知的学位也说成没收录。
+    ("Compare the Geographic Information Systems program and the MS in Applied Mathematics program core courses.",
+     None, None, ("Geographic Information Systems",)),
+    ("我在读MS in Data analytics项目，第一学期应该选哪些课？", "DS", "P", ("MS in Data analytics",)),
+])
+def test_longer_program_name(query, page, line, names):
+    decision = resolve_scope(query, selected_program=page)
+    assert (decision.notice_line, decision.unlisted_names) == (line, names)
+
+
+# Without a program marker it is a subject or a department. Past study and denial still drop the name.
+# 中文：没有项目标记只是学科或院系；读过的、否认的照旧不出提醒。
+@pytest.mark.parametrize("query,page,action,program", [
+    ("地理信息系统的课有哪些", None, "search", None),
+    ("Geographic Information Systems courses", None, "search", None),
+    ("What does the Business Analytics department offer?", None, "search", None),
+    ("Which required courses teach data analytics?", None, "search", None),
+    ("哪些必修课有地理信息系统项目实践", None, "search", None),
+    ("data analytics courses", None, "search", None),
+    ("我本科是地理信息系统专业，DS 的核心课有哪些", None, "plan", "DS"),
+    ("我不是地理信息系统专业的，DS 的核心课有哪些", None, "plan", "DS"),
+    ("想做个地理信息系统项目，哪些必修课用得上", None, "search", None),
+    ("想做 data analytics 项目，哪些必修课用得上", None, "search", None),
+    ("我读MSIS，上学期做过一个地理信息系统项目，哪些必修课可以免？", None, "plan", "INFO"),
+])
+def test_longer_program_name_without_notice(query, page, action, program):
+    decision = resolve_scope(query, selected_program=page)
+    assert (decision.action, decision.program) == (action, program)
+    assert decision.notice_line is None and not decision.unlisted_names
+
+
 @pytest.mark.parametrize("query,page", [
     ("I started my MS in January, which courses should I take first semester?", None),
     ("I'm doing my master's in two years, what are the core courses for DS?", None),
