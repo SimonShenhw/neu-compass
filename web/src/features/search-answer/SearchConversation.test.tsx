@@ -308,6 +308,19 @@ it('plan position says when the plan does not place a course and when places wer
   expect(source).toHaveAttribute('target', '_blank');
   expect(source).toHaveAttribute('rel', 'noopener noreferrer');
 });
+it('the plan line under an answer names the plan’s direction', async () => {
+  const t = fixtureTurn('plan-ds-align').turn;
+  if (t.meta?.kind !== 'ok') throw Error('fixture');
+  const plan = t.meta.plan_context as { concentration: string };
+  plan.concentration = 'data-design-visualization';
+  const { container } = render(<SearchConversation {...props()} turns={[t]} />);
+  await expandSearch(container);
+  expect(
+    screen.getByText(
+      '本回答按方案：ms-ds-synthetic · boston · Catalog 2026-2027 · Align · 数据设计与可视化方向',
+    ),
+  ).toBeVisible();
+});
 it('notice codes the page does not know show nothing', () => {
   const t = fixtureTurn('alias-cs-6140').turn;
   if (t.meta?.kind !== 'ok') throw Error('fixture');

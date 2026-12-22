@@ -15,11 +15,25 @@ export const collapseSpace = (text: string) =>
     )
     .filter(Boolean)
     .join(' ');
+// The Chinese names of the direction codes stored in plans, the same as on the confirmation buttons (DIRECTION_NAMES in
+// schemas/program_names.py; tests/test_direction_names.py compares the two). A code without a name is shown as it is.
+// Requests and links carry the code. 中文：方案里方向代号的中文名，跟后端确认按钮用的一致，有测试对照。没登记的照代号
+// 显示，请求和链接里仍是代号。
+const DIRECTION_NAMES = new Map<string | null, string>([
+  ['computer-science', '计算机科学方向'],
+  ['data-design-visualization', '数据设计与可视化方向'],
+  ['engineering-theory-modeling', '工程理论与建模方向'],
+  ['general', '通用方向'],
+]);
 export function scopeLabel(plan: PolicyScope) {
   const path = { standard: '普通 MS', align: 'Align', bridge: 'Bridge' }[
     plan.pathway as 'standard' | 'align' | 'bridge'
   ];
-  return `${plan.campus} · Catalog ${plan.catalog_year} · ${path} · ${plan.concentration ?? '共同部分／未限定 concentration'}`;
+  const direction =
+    DIRECTION_NAMES.get(plan.concentration) ??
+    plan.concentration ??
+    '共同部分／未限定 concentration';
+  return `${plan.campus} · Catalog ${plan.catalog_year} · ${path} · ${direction}`;
 }
 export function requirementLabel(type: string) {
   const labels = new Map([
