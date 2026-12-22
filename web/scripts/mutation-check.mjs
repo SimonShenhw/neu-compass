@@ -1,16 +1,22 @@
 // Whether the mutation suites still fit the code, in seconds: each mutant's anchor is once in the file it changes, and
-// the test it names is one Vitest collects. Nothing is changed, and neither a test nor a mutant runs.
+// the test it names is one Vitest collects (for a type mutant, the file of the type test is there). Nothing is changed,
+// and neither a test nor a mutant runs.
 import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import {
   fromWeb,
-  staleAnchors,
+  staleCases,
   staleNames,
   testFiles,
   vitest,
 } from './mutation-runner.mjs';
 
+// Without import.meta.main a suite cannot tell that it is imported here, and would run.
+if (import.meta.main === undefined) {
+  console.error('This check needs Node 24.2 or later.');
+  process.exit(1);
+}
 const suites = readdirSync(import.meta.dirname).filter((name) =>
   /(^|-)mutations\.mjs$/.test(name),
 );
@@ -36,14 +42,23 @@ if (list.status !== 0) {
   console.error(`Vitest could not collect the tests.\n${list.stderr}`);
   process.exit(1);
 }
+// The list puts " > " between a test's describe blocks and its title, the reports a suite reads a space. A title can
+// have a " > " of its own, so the names in the cases lose theirs too.
+const plain = (name) => name.replaceAll(' > ', ' ');
 const tests = JSON.parse(list.stdout).map((test) => ({
   file: fromWeb(test.file),
-  name: test.name.replaceAll(' > ', ' '),
+  name: plain(test.name),
 }));
-const stale = [...staleAnchors(cases), ...staleNames(cases, tests)];
+const stale = lists.flatMap((suite) => [
+  ...staleCases(suite.cases),
+  ...staleNames(
+    suite.cases.map((c) => ({ ...c, expected: plain(c.expected) })),
+    tests,
+  ),
+]);
 if (stale.length) {
   console.error(
-    `${stale.length} of ${cases.length} mutants no longer fit the code:\n  ${stale.join('\n  ')}`,
+    `These no longer fit the code (${cases.length} mutants in ${suites.length} suites):\n  ${stale.join('\n  ')}`,
   );
   process.exit(1);
 }

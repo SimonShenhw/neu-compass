@@ -9,13 +9,13 @@
 //   test       the test file it runs
 //   expected   part of the full name of the test that must fail
 //   mode       for a mutant that tsc must refuse, 'types' or 'expect-error' (typeVerdict below); it has no `test`, and
-//              `expected` is the file tsc must report
+//              `expected` is the file tsc must report, from web/
 // mutation-check.mjs imports the same lists, so a suite runs only as the script Node was given: `import.meta.main` is
 // false when it is imported (and undefined before Node 24.2, where a suite runs rather than silently do nothing).
 //
-// A mutant is killed only when Vitest fails and one of the failed tests is the named one, whatever failed it (an
-// assertion, a missing element, a thrown error). A test or a run that timed out, or a test file that did not load,
-// kills nothing: on a busy machine a test can run out of time whatever the mutant does.
+// A mutant is killed only when Vitest fails and one of the failed tests is the named one in the named file, whatever
+// failed it (an assertion, a missing element, a thrown error). A test or a run that timed out, or a test file that did
+// not load, kills nothing: on a busy machine a test can run out of time whatever the mutant does.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -97,11 +97,11 @@ const hashes = () =>
 // synchronous, so one would only run after the last mutant, and Ctrl+C would no longer stop the run. A run stopped from
 // outside (Ctrl+C, a killed process, a restart) leaves its copy: remove the links in it first (R4c).
 function makeCopy(suite) {
+  const { files, installed } = project();
   // Windows TEMP can use an 8.3 alias; Vite needs canonical paths for module IDs.
   const copy = mkdtempSync(
     join(realpathSync.native(tmpdir()), `neu-${suite}-`),
   );
-  const { files, installed } = project();
   const links = installed.map((path) => join(copy, path));
   process.on('exit', () => {
     for (const link of links)
@@ -119,13 +119,15 @@ function makeCopy(suite) {
     mkdirSync(dirname(join(copy, file)), { recursive: true });
     copyFileSync(join(web, file), join(copy, file));
   }
-  installed.forEach((path, i) =>
+  installed.forEach((path, i) => {
+    // node_modules can be all a folder holds: git leaves it behind on a branch that does not have that tool.
+    mkdirSync(dirname(links[i]), { recursive: true });
     symlinkSync(
       join(web, path),
       links[i],
       process.platform === 'win32' ? 'junction' : 'dir',
-    ),
-  );
+    );
+  });
   return copy;
 }
 
@@ -138,16 +140,22 @@ function mutate(text, c) {
   }
   return text;
 }
-// The cases that no longer fit the code, a line for each: an anchor that is gone or no longer unique, or a name that
-// no test of the file has (`tests`, the file and full name of each).
-export const staleAnchors = (cases) =>
-  cases.flatMap((c) => {
+// What no longer fits, a line for each problem. staleCases: an anchor that is gone or no longer unique, a type test
+// that is gone, or an ID used twice (the second run would read the first one's report). staleNames: a name that no
+// test of the file has (`tests`, the file and full name of each).
+export const staleCases = (cases) =>
+  cases.flatMap((c, i) => {
+    const problems = [];
+    if (cases.findIndex((other) => other.id === c.id) !== i)
+      problems.push('its ID is used twice');
+    if (c.mode && !existsSync(join(web, c.expected)))
+      problems.push(`there is no ${c.expected}`);
     try {
       mutate(readFileSync(join(web, c.file), 'utf8'), c);
-      return [];
     } catch (error) {
-      return [`${c.id} (${c.label}): ${error.message}`];
+      problems.push(error.message);
     }
+    return problems.map((problem) => `${c.id} (${c.label}): ${problem}`);
   });
 export const staleNames = (cases, tests) =>
   cases
@@ -184,8 +192,8 @@ function typeVerdict(c, text) {
 export function runSuite(suite, allCases) {
   const ids = process.argv.slice(2);
   // Everything that stops a suite stops it before its first mutant, and says all there is to mend at once.
-  function stop(reason, lines) {
-    console.error(`No mutant ran. ${reason}\n  ${lines.join('\n  ')}`);
+  function stop(reason, lines = []) {
+    console.error([`No mutant ran. ${reason}`, ...lines].join('\n  '));
     process.exit(1);
   }
   const unknown = ids.filter((id) => !allCases.some((c) => c.id === id));
@@ -193,8 +201,9 @@ export function runSuite(suite, allCases) {
   const cases = ids.length
     ? allCases.filter((c) => ids.includes(c.id))
     : allCases;
-  const anchors = staleAnchors(cases);
-  if (anchors.length) stop('These no longer fit the code:', anchors);
+  if (!cases.length) stop('The suite has none.');
+  const misfits = staleCases(cases);
+  if (misfits.length) stop('These no longer fit the code:', misfits);
 
   const before = hashes();
   mkdirSync(join(web, 'artifacts'), { recursive: true });
@@ -282,10 +291,11 @@ export function runSuite(suite, allCases) {
         killed = result.status === 2 && typeVerdict(c, result.text);
       } else {
         const name = c.expected.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        result = test(c.id, [c.test, '-t', name]);
+        result = test(c.id, [c.test, `--testNamePattern=${name}`]);
         failures = result.tests.filter((t) => t.failed).map((t) => t.name);
+        // Vitest runs every file whose path has c.test in it.
         caught = result.tests.filter(
-          (t) => t.failed && t.name.includes(c.expected),
+          (t) => t.failed && t.file === c.test && t.name.includes(c.expected),
         );
         killed =
           !result.error &&

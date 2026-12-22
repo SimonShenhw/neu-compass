@@ -28,7 +28,7 @@ const rows = [
     "'aria-label': string;",
     "'aria-label'?: string;",
     'types',
-    'icon-button-types.tsx',
+    'src/test/icon-button-types.tsx',
   ],
   [
     'M04',
