@@ -1,114 +1,7 @@
-import { createHash } from 'node:crypto';
-import {
-  cpSync,
-  existsSync,
-  lstatSync,
-  readFileSync,
-  writeFileSync,
-  readdirSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  symlinkSync,
-  realpathSync,
-  unlinkSync,
-} from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
-import { spawnSync } from 'node:child_process';
+// R3c: named mutations of the search conversation: its reducer, evidence, answer text, feedback and request.
+import { runSuite } from './mutation-runner.mjs';
 
-const root = process.cwd();
-if (
-  JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name !==
-  'neu-compass-web'
-)
-  throw Error('Run from web/');
-// Everything the tests read besides src/; the baseline runs R2b's tests too, which read the page, the API document and
-// the generator's pins, and R6's, which read the page's icon.
-const config = [
-  'package.json',
-  'package-lock.json',
-  'tsconfig.json',
-  'vite.config.ts',
-  'eslint.config.js',
-  'index.html',
-  'public/favicon.svg',
-  'openapi.json',
-  'tools/openapi-types/package.json',
-];
-const paths = (dir) =>
-  readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-    e.isDirectory() ? paths(join(dir, e.name)) : [join(dir, e.name)],
-  );
-const hash = (file) =>
-  createHash('sha256').update(readFileSync(file)).digest('hex');
-const freeze = () =>
-  Object.fromEntries(
-    [
-      ...paths(join(root, 'src')),
-      ...paths(join(root, 'scripts')),
-      ...config.map((f) => join(root, f)),
-    ].map((f) => [f, hash(f)]),
-  );
-const frozen = freeze();
-const output = join(
-  root,
-  'artifacts',
-  'search-mutations-' + new Date().toISOString().replaceAll(/[:.]/g, '-'),
-);
-mkdirSync(output, { recursive: true });
-const snapshot = mkdtempSync(
-  join(realpathSync.native(tmpdir()), 'neu-search-'),
-);
-// The copy goes when the process exits, a failed baseline or a bad anchor included. Its junction goes first, so removing
-// it cannot reach the node_modules behind it; if it cannot be removed, the copy stays. There is no signal handler: the
-// run is synchronous, so one would only run after the last mutant, and Ctrl+C would no longer stop the run (R4c, as in
-// draft-mutations.mjs).
-process.on('exit', () => {
-  const link = join(snapshot, 'node_modules');
-  if (lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink())
-    try {
-      unlinkSync(link);
-    } catch {
-      // The check below keeps the copy and says where it is.
-    }
-  if (existsSync(link))
-    console.error('Copy kept, the link is still there: ' + snapshot);
-  else rmSync(snapshot, { recursive: true, force: true });
-});
-cpSync(join(root, 'src'), join(snapshot, 'src'), { recursive: true });
-for (const file of config) {
-  mkdirSync(dirname(join(snapshot, file)), { recursive: true });
-  cpSync(join(root, file), join(snapshot, file));
-}
-symlinkSync(
-  resolve(root, 'node_modules'),
-  join(snapshot, 'node_modules'),
-  process.platform === 'win32' ? 'junction' : 'dir',
-);
-const vitest = join(root, 'node_modules/vitest/vitest.mjs'),
-  tsc = join(root, 'node_modules/typescript/bin/tsc');
-function run(args, name, timeout = 45000) {
-  const r = spawnSync(process.execPath, args, {
-    cwd: snapshot,
-    encoding: 'utf8',
-    timeout,
-    maxBuffer: 8 * 1024 * 1024,
-    windowsHide: true,
-  });
-  writeFileSync(
-    join(output, name + '.log'),
-    (r.stdout ?? '') + (r.stderr ?? '') + (r.error?.message ?? ''),
-    { flag: 'wx' },
-  );
-  return r;
-}
-console.info('Evidence: ' + output);
-const baseline = run([vitest, 'run'], 'baseline-tests', 90000),
-  types = run([tsc, '--noEmit'], 'baseline-types');
-if (baseline.status !== 0 || types.status !== 0)
-  throw Error('Unmutated snapshot must pass first');
-const cases = [
+export const cases = [
   {
     id: 'S01',
     label: 'score binary half-even',
@@ -296,11 +189,11 @@ const cases = [
     id: 'S22',
     label: 'unmount aborts stream',
     file: 'src/features/search-answer/useConversation.ts',
-    // R3e's reset() aborts too, so the anchor is the unmount cleanup's own (R4c).
+    // reset() and invalidate() abort too, so the anchor starts at the unmount cleanup's own line.
     changes: [
       [
-        'mounted.current = false;\n      owner.current?.abort();',
-        'mounted.current = false;',
+        'mounted.current = false;\n      pending.current = null;\n      owner.current?.controller.abort();',
+        'mounted.current = false;\n      pending.current = null;',
       ],
     ],
     test: 'src/features/search-answer/useConversation.test.tsx',
@@ -453,69 +346,4 @@ cases.push(
     expected: 'feedback response rejects comma-containing own keys',
   },
 );
-const results = [];
-for (const c of cases) {
-  const file = join(snapshot, c.file),
-    original = readFileSync(file, 'utf8');
-  let changed = original;
-  for (const [from, to] of c.changes) {
-    if (changed.split(from).length !== 2)
-      throw Error(c.id + ': expected exactly one mutation anchor');
-    changed = changed.replace(from, to);
-  }
-  const report = join(output, c.id + '.json');
-  writeFileSync(file, changed);
-  let r;
-  try {
-    r = run(
-      [
-        vitest,
-        'run',
-        c.test,
-        '-t',
-        c.expected,
-        '--reporter=json',
-        '--outputFile',
-        report,
-      ],
-      c.id,
-    );
-  } finally {
-    writeFileSync(file, original);
-  }
-  let failures = [];
-  try {
-    failures = JSON.parse(readFileSync(report, 'utf8')).testResults.flatMap(
-      (s) =>
-        s.assertionResults
-          .filter((a) => a.status === 'failed')
-          .map((a) => a.fullName),
-    );
-  } catch {
-    /* Missing reports cannot count as a kill. */
-  }
-  const killed =
-    !r.error && r.status === 1 && failures.some((n) => n.includes(c.expected));
-  results.push({
-    ...c,
-    killed,
-    exitCode: r.status,
-    failures,
-    mutatedSha256: createHash('sha256').update(changed).digest('hex'),
-  });
-  console.info(
-    c.id + ' ' + (killed ? 'KILLED' : 'UNRESOLVED') + ': ' + c.label,
-  );
-}
-const sourceUnchanged = JSON.stringify(frozen) === JSON.stringify(freeze());
-writeFileSync(
-  join(output, 'summary.json'),
-  JSON.stringify(
-    { baseline: 'passed', frozen, sourceUnchanged, snapshot, results },
-    null,
-    2,
-  ),
-  { flag: 'wx' },
-);
-console.info('Evidence: ' + output);
-if (!sourceUnchanged || results.some((r) => !r.killed)) process.exitCode = 1;
+if (import.meta.main !== false) runSuite('search-mutations', cases);

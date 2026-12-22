@@ -1,127 +1,8 @@
-import { createHash } from 'node:crypto';
-import {
-  cpSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  readdirSync,
-  rmSync,
-  symlinkSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { spawnSync } from 'node:child_process';
+// `npm run test:mutations`: the named mutations of the components, the shell and the pages (R1 to R3b, R5, R3e, R6).
+import { runSuite } from './mutation-runner.mjs';
 
-const root = process.cwd();
-if (
-  JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name !==
-  'neu-compass-web'
-)
-  throw new Error('Run from web/');
-const runId = new Date().toISOString().replaceAll(/[:.]/g, '-');
-const output = join(root, 'artifacts', `mutations-${runId}`);
-mkdirSync(output, { recursive: true });
-// Windows TEMP can use an 8.3 alias; Vite needs canonical paths for module IDs.
-const taskTemp = mkdtempSync(
-  join(realpathSync.native(tmpdir()), 'neu-compass-r1-'),
-);
-console.info(`Evidence: ${output}`);
-// The copies go when the process exits, after the run or an error (a baseline that fails, an anchor not found): each
-// copy's node_modules junction first, so removing the copies never reaches what the junctions point to (R4c; each run
-// used to leave its folder behind). A run stopped from outside (Ctrl+C, a killed process, a restart) skips the exit
-// event and leaves the folder under the system temp folder: remove the junctions in it first.
-const links = [];
-process.on('exit', () => {
-  for (const link of links)
-    if (lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink())
-      try {
-        unlinkSync(link);
-      } catch {
-        // The next link is still tried; the check below keeps the copies and says where they are (review B33).
-      }
-  if (links.some((link) => existsSync(link)))
-    console.error(`Copies kept, a link is still there: ${taskTemp}`);
-  else rmSync(taskTemp, { recursive: true, force: true });
-});
-// Everything the tests read besides src/ (R2b: the page, the API document and the generator's pins; R6: the page's
-// icon).
-const configFiles = [
-  'package.json',
-  'package-lock.json',
-  'tsconfig.json',
-  'vite.config.ts',
-  'eslint.config.js',
-  'index.html',
-  'public/favicon.svg',
-  'openapi.json',
-  'tools/openapi-types/package.json',
-];
-function sourcePaths(directory) {
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) =>
-    entry.isDirectory()
-      ? sourcePaths(join(directory, entry.name))
-      : [join(directory, entry.name)],
-  );
-}
-function freeze() {
-  return Object.fromEntries(
-    [
-      ...sourcePaths(join(root, 'src')),
-      ...sourcePaths(join(root, 'scripts')),
-      ...configFiles.map((file) => join(root, file)),
-    ].map((file) => [
-      file,
-      createHash('sha256').update(readFileSync(file)).digest('hex'),
-    ]),
-  );
-}
-const frozen = freeze();
-function snapshot(name) {
-  const path = join(taskTemp, name);
-  mkdirSync(path);
-  cpSync(join(root, 'src'), join(path, 'src'), { recursive: true });
-  for (const file of configFiles) {
-    mkdirSync(dirname(join(path, file)), { recursive: true });
-    cpSync(join(root, file), join(path, file));
-  }
-  symlinkSync(
-    resolve(root, 'node_modules'),
-    join(path, 'node_modules'),
-    process.platform === 'win32' ? 'junction' : 'dir',
-  );
-  links.push(join(path, 'node_modules'));
-  return path;
-}
-function run(cwd, args, name) {
-  const result = spawnSync(process.execPath, args, {
-    cwd,
-    encoding: 'utf8',
-    timeout: name === 'baseline-tests' ? 120000 : 45000,
-    maxBuffer: 8 * 1024 * 1024,
-    windowsHide: true,
-  });
-  writeFileSync(
-    join(output, `${name}.log`),
-    (result.stdout ?? '') +
-      (result.stderr ?? '') +
-      (result.error?.message ?? ''),
-    { flag: 'wx' },
-  );
-  return result;
-}
-const vitest = join(root, 'node_modules/vitest/vitest.mjs');
-const tsc = join(root, 'node_modules/typescript/bin/tsc');
-const baseline = snapshot('baseline');
-const baseTests = run(baseline, [vitest, 'run'], 'baseline-tests');
-const baseTypes = run(baseline, [tsc, '--noEmit'], 'baseline-types');
-if (baseTests.status !== 0 || baseTypes.status !== 0)
-  throw new Error('Unmutated snapshot must pass first');
-const cases = [
+// ID, label, file, the text changed, what it becomes, test file (or 'types') and the name of the test that must fail.
+const rows = [
   [
     'M01',
     'button variant',
@@ -147,7 +28,7 @@ const cases = [
     "'aria-label': string;",
     "'aria-label'?: string;",
     'types',
-    'icon-button-types.tsx',
+    'src/test/icon-button-types.tsx',
   ],
   [
     'M04',
@@ -279,8 +160,7 @@ const cases = [
     'route focus does not scroll',
   ],
 ];
-const results = [];
-cases.push(
+rows.push(
   // R3e: the opt-in stays ticked for the answers after it, as in Streamlit (R3e plan 9), so the mutant is the old
   // per-question reset.
   [
@@ -339,7 +219,7 @@ cases.push(
     'region.current?.focus({ preventScroll: true });',
     'region.current?.blur();',
     'src/pages/SearchRoute.test.tsx',
-    'a sample question is asked as Streamlit asks one, and focus goes to the conversation',
+    'the first sample asks about CS 5800 in Chinese, and focus goes to the conversation',
   ],
   [
     'M24',
@@ -675,7 +555,7 @@ cases.push(
     'error is separate from empty',
   ],
 );
-cases.push(
+rows.push(
   [
     'M61',
     'native number badInput is validated',
@@ -695,7 +575,7 @@ cases.push(
     'native badInput with an empty DOM value',
   ],
 );
-cases.push(
+rows.push(
   [
     'M63',
     'duplicate beats full at four IDs',
@@ -895,7 +775,7 @@ cases.push(
     'notices preserve API order',
   ],
 );
-cases.push(
+rows.push(
   [
     'M85',
     'API section order',
@@ -1131,7 +1011,7 @@ cases.push(
     'deletion outcome delete-ok',
   ],
 );
-cases.push(
+rows.push(
   [
     'M111',
     'single-year default',
@@ -1313,7 +1193,7 @@ cases.push(
     'demo resets selections and navigation status',
   ],
 );
-cases.push(
+rows.push(
   [
     'M131',
     'detail percentage half-even',
@@ -1513,80 +1393,14 @@ cases.push(
     'confidence exact binary half-even Python oracle',
   ],
 );
-for (const [id, label, file, from, to, test, expected] of cases) {
-  const path = snapshot(id);
-  const target = join(path, file);
-  const source = readFileSync(target, 'utf8');
-  if (source.split(from).length !== 2)
-    throw new Error(`${id}: expected one mutation anchor`);
-  writeFileSync(target, source.replace(from, to));
-  const report = join(output, `${id}.json`);
-  const result = run(
-    path,
-    test === 'types'
-      ? [tsc, '--noEmit']
-      : [
-          vitest,
-          'run',
-          test,
-          '-t',
-          expected.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
-          '--reporter=json',
-          '--outputFile',
-          report,
-        ],
-    id,
-  );
-  let failures = [];
-  if (test !== 'types' && existsSync(report)) {
-    const data = JSON.parse(readFileSync(report, 'utf8'));
-    failures = data.testResults.flatMap((suite) =>
-      suite.assertionResults
-        .filter((item) => item.status === 'failed')
-        .map((item) => item.fullName),
-    );
-  }
-  const typeDiagnostics = (result.stdout ?? '')
-    .split('\n')
-    .filter((line) => line.includes(': error TS'));
-  const namedTypeFailure =
-    result.status === 2 &&
-    typeDiagnostics.length === 1 &&
-    typeDiagnostics[0].includes(expected) &&
-    typeDiagnostics[0].includes('TS2578');
-  const killed =
-    !result.error &&
-    (test === 'types'
-      ? namedTypeFailure
-      : result.status === 1 &&
-        failures.some((name) => name.includes(expected)));
-  results.push({
+export const cases = rows.map(
+  ([id, label, file, from, to, test, expected]) => ({
     id,
     label,
-    killed,
-    exitCode: result.status,
-    failures,
+    file,
+    changes: [[from, to]],
+    ...(test === 'types' ? { mode: 'expect-error' } : { test }),
     expected,
-    snapshot: path,
-  });
-  console.info(`${id} ${killed ? 'KILLED' : 'UNRESOLVED'}: ${label}`);
-}
-const unchanged = JSON.stringify(frozen) === JSON.stringify(freeze());
-writeFileSync(
-  join(output, 'summary.json'),
-  JSON.stringify(
-    {
-      baseline: 'passed',
-      frozen,
-      sourceUnchanged: unchanged,
-      snapshots: taskTemp,
-      results,
-    },
-    null,
-    2,
-  ),
-  { flag: 'wx' },
+  }),
 );
-console.info(`Evidence: ${output}`);
-if (!unchanged || results.some((result) => !result.killed))
-  process.exitCode = 1;
+if (import.meta.main !== false) runSuite('mutations', cases);
