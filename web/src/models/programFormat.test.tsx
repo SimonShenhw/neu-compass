@@ -93,6 +93,7 @@ it.each([
   ['Data-Design-Visualization', 'Data-Design-Visualization'],
   ['constructor', 'constructor'],
   ['__proto__', '__proto__'],
+  ['', ''],
   [null, '共同部分／未限定 concentration'],
 ])(
   'a plan’s scope shows the direction %s as %s: by its name, or by the stored code when it has none',

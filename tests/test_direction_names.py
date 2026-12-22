@@ -17,9 +17,9 @@ ROW = r"\[\s*'([^'\\\n]*)',\s*'([^'\\\n]*)',?\s*\]"
 
 
 def test_the_web_names_the_same_directions_as_the_buttons():
-    table = re.search(
+    tables = re.findall(
         r"const DIRECTION_NAMES = new Map<[^(]*\(\[\n(.*?)\n\]\);", SOURCE.read_text(encoding="utf-8"), re.DOTALL
     )
-    assert table, f"DIRECTION_NAMES is not a Map literal in {SOURCE.name}"
-    assert re.sub(ROW, "", table[1]).strip(", \n") == "", "DIRECTION_NAMES holds more than pairs of string literals"
-    assert sorted(re.findall(ROW, table[1])) == sorted((code, name.zh) for code, name in DIRECTION_NAMES.items())
+    assert len(tables) == 1, f"{SOURCE.name} has {len(tables)} DIRECTION_NAMES written as Map literals, not one"
+    assert re.sub(ROW, "", tables[0]).strip(", \n") == "", "DIRECTION_NAMES holds more than pairs of string literals"
+    assert sorted(re.findall(ROW, tables[0])) == sorted((code, name.zh) for code, name in DIRECTION_NAMES.items())
