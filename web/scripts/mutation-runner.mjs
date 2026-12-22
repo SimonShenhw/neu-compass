@@ -14,7 +14,8 @@
 // false when it is imported (and undefined before Node 24.2, where a suite runs rather than silently do nothing).
 //
 // A mutant is killed only when Vitest fails and one of the failed tests is the named one, whatever failed it (an
-// assertion, a missing element, a thrown error). A run that timed out or a test file that did not load kills nothing.
+// assertion, a missing element, a thrown error). A test or a run that timed out, or a test file that did not load,
+// kills nothing: on a busy machine a test can run out of time whatever the mutant does.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -77,6 +78,9 @@ function project() {
   walk('');
   return { files, installed };
 }
+
+// What Vitest reports for a test that ran out of time, itself or one of its hooks.
+const TIMED_OUT = /^Error: (Test|Hook) timed out in \d+ms/;
 
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 // The working tree must be the same after a run as before it. Markdown may change: no test reads it, and the documents
@@ -216,7 +220,8 @@ export function runSuite(suite, allCases) {
   }
   const typeCheck = (name) =>
     run(name, [tsc, '--noEmit', '--pretty', 'false'], 120_000);
-  // Each test's file, full name and whether it failed: none for a run that stopped before it wrote its report.
+  // Each test's file and full name, whether it failed and whether it ran out of time: none for a run that stopped
+  // before it wrote its report.
   function test(name, args, timeout) {
     const report = join(output, `${name}.json`);
     const result = run(
@@ -235,6 +240,7 @@ export function runSuite(suite, allCases) {
         file: fromWeb(file.name, copy),
         name: t.fullName,
         failed: t.status === 'failed',
+        timedOut: t.failureMessages.some((m) => TIMED_OUT.test(m)),
       })),
     );
     return { ...result, tests };
@@ -267,6 +273,7 @@ export function runSuite(suite, allCases) {
     const changed = mutate(original, c);
     writeFileSync(file, changed);
     let result;
+    let caught = [];
     let failures;
     let killed;
     try {
@@ -277,10 +284,13 @@ export function runSuite(suite, allCases) {
         const name = c.expected.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         result = test(c.id, [c.test, '-t', name]);
         failures = result.tests.filter((t) => t.failed).map((t) => t.name);
+        caught = result.tests.filter(
+          (t) => t.failed && t.name.includes(c.expected),
+        );
         killed =
           !result.error &&
           result.status === 1 &&
-          failures.some((n) => n.includes(c.expected));
+          caught.some((t) => !t.timedOut);
       }
     } finally {
       writeFileSync(file, original);
@@ -296,7 +306,9 @@ export function runSuite(suite, allCases) {
       ? `stopped: ${result.error.code}`
       : result.status === 0
         ? 'nothing failed'
-        : `failed otherwise, see ${c.id}.log`;
+        : caught.length
+          ? `its test only timed out, see ${c.id}.log`
+          : `failed otherwise, see ${c.id}.log`;
     console.info(
       `${c.id} ${killed ? 'KILLED' : 'UNRESOLVED'}: ${c.label}` +
         (killed ? '' : ` (${why})`),
