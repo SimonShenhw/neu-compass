@@ -227,11 +227,94 @@ def test_unknown_rule_kind_fails_closed_and_optional_activation_is_preserved():
     assert result.status == "not_evaluated" and "Approval required" in result.reasons[0]
 
 
-def test_all_shared_surplus_candidates_are_removed_together_for_reuse_audit():
+def test_shared_candidates_that_can_be_split_one_per_group_meet_both_groups():
+    # Renamed from ..._are_removed_together_for_reuse_audit: two groups needing one course each, with two shared
+    # courses drafted, used to stay "unknown"; one course per group now meets both.
     first = node("select", label="first", course_codes=["CS 5001", "CS 5002"], min_courses=1)
     second = node("select", label="second", course_codes=["CS 5001", "CS 5002"], min_courses=1)
     result = evaluate(node("all_of", children=[first, second]), [course(), course("CS 5002")]).root
-    assert [c.status for c in result.children] == ["unknown", "unknown"]
+    assert [c.status for c in result.children] == ["met", "met"]
+    assert result.children[0].reasons == ["CS 5001、CS 5002 也是『second』的候选；按每门课只算一组，你填的课分得开，"
+                                          "这几组都够。具体算进哪一组、学校是否认可，以项目为准。"]
+    only_one = evaluate(node("all_of", children=[first, second]), [course()]).root
+    assert [c.status for c in only_one.children] == ["unknown", "unknown"]
+
+
+@pytest.mark.parametrize("credits,statuses", [((None, 4), ["met", "met"]), ((None, None), ["unknown", "unknown"])])
+def test_split_counts_unknown_credits_as_courses_but_zero_credits(credits, statuses):
+    first = node("select", label="first", course_codes=["CS 5001", "CS 5002"], min_courses=1)
+    second = node("select", label="second", course_codes=["CS 5001", "CS 5002"], min_credits=4)
+    drafted = [course("CS 5001", credits[0]), course("CS 5002", credits[1])]
+    assert [c.status for c in evaluate(node("all_of", children=[first, second]), drafted).root.children] == statuses
+
+
+@pytest.mark.parametrize("other_codes,status", [(["CS 5001", "CS 5002", "CS 5003"], "met"), (["CS 5002"], "unknown")])
+def test_split_respects_area_targets(other_codes, status):
+    # By count "areas" could give CS 5002 away; its two-area target cannot, since CS 5002 is area y's only course.
+    codes = ["CS 5001", "CS 5002", "CS 5003"]
+    areas = node("select", label="areas", course_codes=codes, areas={"x": ["CS 5001", "CS 5003"], "y": ["CS 5002"]},
+                 min_courses=2, min_areas=2)
+    other = node("select", label="other", course_codes=other_codes, min_courses=1)
+    result = evaluate(node("all_of", children=[areas, other]), [course(c) for c in codes]).root
+    assert [c.status for c in result.children] == [status, status]
+
+
+def test_a_required_course_leaf_keeps_its_course_out_of_the_split():
+    pool = node("select", label="pool", course_codes=["CS 5001", "CS 5002", "CS 5003"], min_courses=2)
+    result = evaluate(node("all_of", children=[node("course", course_code="CS 5001"), pool]),
+                      [course(), course("CS 5002")]).root
+    assert result.children[1].status == "unknown"
+    assert evaluate_rule(pool, [course(), course("CS 5002")]).status == "met"
+
+
+def test_open_pool_courses_are_not_given_away_in_a_split():
+    named = node("select", label="named", course_codes=["CS 5001"], min_courses=1)
+    ranged = node("select", label="ranged", course_codes=["CS 5001"], course_ranges=[{"start": "CS 5100", "end": "CS 5199"}],
+                  min_courses=1)
+    result = evaluate(node("all_of", children=[named, ranged]), [course(), course("CS 5150")]).root
+    assert result.children[0].status == "unknown"
+
+
+def test_optional_branch_courses_do_not_compete_in_a_split():
+    group = node("select", label="group", course_codes=["CS 5001"], min_courses=1)
+    branch = node("optional", activate_when="Approval required",
+                  children=[node("select", label="inside", course_codes=["CS 5001"], min_courses=1)])
+    result = evaluate(node("all_of", children=[group, branch]), [course()]).root
+    assert result.children[0].status == "met" and result.children[0].reasons == []
+
+
+def test_not_taking_an_exit_needs_a_group_free_exit_and_a_real_split_comes_first():
+    shared = ["CS 5001", "CS 5002"]
+    tracks = node("any_of", children=[
+        node("all_of", label="track x", children=[node("course", course_code="CS 6001"),
+                                                  node("select", label="x", course_codes=shared, min_courses=1)]),
+        node("all_of", label="track y", children=[node("course", course_code="CS 6002"),
+                                                  node("select", label="y", course_codes=shared, min_courses=1)])])
+    first = node("select", label="first", course_codes=shared, min_courses=2)
+    drafted = [course(), course("CS 5002")]
+    # Every exit holds a competing group, so "take none of them" is not a way out.
+    assert evaluate(node("all_of", children=[first, tracks]), drafted).root.children[0].status == "unknown"
+    # A group exit with no required course is always open; splitting with it beats leaving through the condition.
+    single = node("select", label="first", course_codes=shared, min_courses=1)
+    exits = node("any_of", children=[node("select", label="x", course_codes=shared, min_courses=1),
+                                     node("condition", label="electives instead")])
+    result = evaluate(node("all_of", children=[single, exits]), drafted).root.children[0]
+    assert result.status == "met" and "分得开" in result.reasons[0]
+
+
+def test_split_bounds_keep_the_old_unknown(monkeypatch):
+    module = importlib.import_module("schemas.plan_draft")
+    first = node("select", label="first", course_codes=["CS 5001", "CS 5002"], min_courses=1)
+    exits = node("any_of", children=[node("select", label="x", course_codes=["CS 5001", "CS 5002"], min_courses=1),
+                                     node("select", label="y", course_codes=["CS 5001", "CS 5002"], min_courses=1)])
+    rule = node("all_of", children=[first, exits])
+    drafted = [course(), course("CS 5002")]
+    assert evaluate(rule, drafted).root.children[0].status == "met"
+    monkeypatch.setattr(module, "MAX_SPLIT_WORLDS", 1)
+    assert evaluate(rule, drafted).root.children[0].status == "unknown"
+    monkeypatch.setattr(module, "MAX_SPLIT_WORLDS", 64)
+    monkeypatch.setattr(module, "MAX_SPLIT_STEPS", 1)
+    assert evaluate(rule, drafted).root.children[0].status == "unknown"
 
 
 def test_reason_cap_counts_omitted_exclusions():
