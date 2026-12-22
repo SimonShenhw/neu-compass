@@ -36,7 +36,7 @@ npm.cmd run test:mutations
 - `build` 额外读取 Vite manifest，累加首屏入口及其静态 import 的 JavaScript gzip 字节，超过 **250,000 bytes** 就失败。字体和 CSS 不混进 JS 指标，也没有靠延迟加载隐藏首屏依赖。
 - `test:mutations` 跑 152 个具名变异；另有四套单独跑，见下面「变异脚本」。
 - 端到端测试是另一套（`tools/e2e`，Playwright），对着构建跑，要先起开发 API 和预览，见「端到端测试 R6」。
-- `.github/workflows/ci.yml` 的前端 job：Node 24 → `npm ci` → 装生成器 → `gen:api:check` → 格式 → `check`；Python job 另查 `web/openapi.json` 是最新的（R2b）；e2e job 跑 Playwright（R6）。远端是否绿色，必须在后续授权 push 后由 GitHub 验证，不能从本地检查推断。
+- `.github/workflows/ci.yml` 的前端 job：Node 24 → `npm ci` → 装生成器 → `gen:api:check` → 格式 → `check` → `mutation-check.mjs`（见「变异脚本」）；Python job 另查 `web/openapi.json` 是最新的（R2b）；e2e job 跑 Playwright（R6）。远端是否绿色，必须在后续授权 push 后由 GitHub 验证，不能从本地检查推断。
 
 ### 变异脚本
 
@@ -51,7 +51,7 @@ npm.cmd run test:mutations
 | `node scripts/draft-mutations.mjs`                      | D01–D152 | 选课草案（R4b）                                |
 
 - 后面写编号就只跑那几个，比如 `node scripts/search-mutations.mjs S22 S32`。几条命令可以同时跑，大的两套可以按编号拆开。
-- 改了产品代码或测试的名字以后，用 `node scripts/mutation-check.mjs` 查五套还对不对得上：每个锚点在文件里正好出现一次，每条点到的测试都还在。不跑测试也不跑变异，本机不到十秒。CI 不跑它，也不跑变异。
+- 改了产品代码或测试的名字以后，用 `node scripts/mutation-check.mjs` 查五套还对不对得上：每个锚点在文件里正好出现一次，每条点到的测试都还在。不跑测试也不跑变异，本机不到十秒。CI 的前端 job 最后一步也跑它，对不上就不过；报出来的，照现在的代码改清单里的锚点或测试名。变异本身 CI 不跑。
 - 五个脚本里只有变异清单，怎么拷、怎么跑、怎么判都在 `scripts/mutation-runner.mjs`：
   - **副本**：整个 `web/` 拷到系统临时目录，变异都改在副本里。`node_modules` 用联接，构建和运行留下的东西、`.env*` 不拷。配置或测试以后多读一个 `web/` 里的文件，不用改脚本；原来每个脚本各列一份要拷的文件，`vite.config.ts` 和 `contracts.test.ts` 多读了两个文件夹，五套就都停在基线。
   - **先查后跑**：先查清单和代码对不对得上，再跑基线，再查测试名还在不在。哪一步不过就停在第一个变异以前，把这一步的问题列全（编译不过、配置加载不了只列前几行，全文在日志里）。

@@ -39,6 +39,11 @@ jobs:
         run: npm run format:check
       - name: Check types, lint, tests and build
         run: npm run check
+      # CI does not run the mutation suites, only this: their anchors and test names still match the code. All five had
+      # stopped for seven weeks before anyone noticed. A suite that no longer fits is mended in web/scripts/
+      # (web/README.md). 中文：CI 不跑变异，只查五套变异清单还对不对得上代码；对不上就去 web/scripts/ 改清单。
+      - name: Check the mutation suites still fit the code
+        run: node scripts/mutation-check.mjs
 
   # R6: Playwright in Chromium's headless shell, against a build for the dev API (tests/support/dev_api.py, synthetic
   # data and a fake Google only), with answer feedback on as production has it. Playwright starts both servers
