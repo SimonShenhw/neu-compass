@@ -248,7 +248,8 @@ missing-plan answers take precedence.
 
 `no_plan_only` carries no courses. Chat explains the gap and invites the student to ask for
 suggestions with the department included, e.g. “EECE 必修课，给点参考”. With consent, `no_plan_reference` lists only matching indexed courses of that
-department, in stable ID order, or an explicit empty result. Chat sends the absence sentence first,
+department, or an explicit empty result. Graduate courses (numbered 5000 and above) come before the
+rest, each group in code order, and `k` cuts the list after that. Chat sends the absence sentence first,
 then the reference list or empty message. `program_unavailable` indicates a program or verified rule
 document could not be obtained. These fixed answers use the normal meta/token/done order and
 feedback consent rules, without generation, expansion or model budget use.
