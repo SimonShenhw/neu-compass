@@ -189,11 +189,11 @@ export const cases = [
     id: 'S22',
     label: 'unmount aborts stream',
     file: 'src/features/search-answer/useConversation.ts',
-    // R3e's reset() aborts too, so the anchor is the unmount cleanup's own (R4c).
+    // reset() and invalidate() abort too, so the anchor starts at the unmount cleanup's own line.
     changes: [
       [
-        'mounted.current = false;\n      owner.current?.abort();',
-        'mounted.current = false;',
+        'mounted.current = false;\n      pending.current = null;\n      owner.current?.controller.abort();',
+        'mounted.current = false;\n      pending.current = null;',
       ],
     ],
     test: 'src/features/search-answer/useConversation.test.tsx',

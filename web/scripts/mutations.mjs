@@ -219,7 +219,7 @@ rows.push(
     'region.current?.focus({ preventScroll: true });',
     'region.current?.blur();',
     'src/pages/SearchRoute.test.tsx',
-    'a sample question is asked as Streamlit asks one, and focus goes to the conversation',
+    'the first sample asks about CS 5800 in Chinese, and focus goes to the conversation',
   ],
   [
     'M24',
