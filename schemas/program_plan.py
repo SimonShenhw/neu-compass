@@ -163,7 +163,7 @@ class ProgramPlan(BaseModel):
     program_id: str = Field(min_length=1, max_length=64)
     campus: str = Field(pattern=r"^[a-z][a-z0-9-]{0,39}$")
     catalog_year: str = Field(pattern=r"^\d{4}-\d{4}$")
-    pathway: Literal["standard", "align", "bridge"]
+    pathway: Literal["standard", "align", "bridge", "connect"]
     concentration: str | None = Field(default=None, min_length=1, max_length=100)
     coverage: Literal["partial", "complete"] = "partial"
     review_status: Literal["draft", "source_checked"] = "draft"

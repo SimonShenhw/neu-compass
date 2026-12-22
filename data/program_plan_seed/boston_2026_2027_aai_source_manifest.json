@@ -1,0 +1,20 @@
+[
+  {
+    "format_version": 1,
+    "url": "https://catalog.northeastern.edu/graduate/professional-studies/masters-degree-programs/applied-ai-mps-bos/",
+    "catalog_year": "2026-2027",
+    "captured_at": "2026-12-22T13:22:51.703145Z",
+    "sha256": "ac7453f1426b878a4dc244f0fd79444cfd5c3b2195cd6d860c8ecf84fac4d361",
+    "byte_count": 42773,
+    "page_title": "Applied AI, MPS (Boston)"
+  },
+  {
+    "format_version": 1,
+    "url": "https://catalog.northeastern.edu/graduate/professional-studies/masters-degree-programs/applied-ai-connect-mps-bos/",
+    "catalog_year": "2026-2027",
+    "captured_at": "2026-12-22T13:22:51.760277Z",
+    "sha256": "4edba7bc2161dc840cc9b312c2888f99a1a10437d37e973d515f133ebb5a9f49",
+    "byte_count": 57100,
+    "page_title": "Applied AI—Connect, MPS (Boston)"
+  }
+]

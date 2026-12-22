@@ -112,6 +112,111 @@ def source_required_groups(rows: list[str]) -> list[tuple[str, ...]]:
     return [tuple(dict.fromkeys(row_codes(row))) for row in rows if row_codes(row)]
 
 
+AAI_PICK = re.compile(r"Complete (one|two|three) of the following:? (\d+)")
+
+
+def codes_in(rows: list[str]) -> list[str]:
+    return [code for row in rows for code in row_codes(row)]
+
+
+def shape(node) -> tuple:
+    """Everything the audit compares on a node except its wording. 中文：节点上除措辞外要比的全部字段。"""
+    return (node.kind, node.course_code, node.min_courses, node.min_credits, node.min_areas, tuple(node.course_codes),
+            tuple(node.subject_codes), tuple((r.start, r.end) for r in node.course_ranges),
+            tuple(node.excluded_course_codes), tuple((k, tuple(v)) for k, v in node.areas.items()),
+            tuple(shape(child) for child in node.children))
+
+
+def _node(kind, *children, code=None, count=None, credits=None, pool=()):
+    return (kind, code, count, credits, None, tuple(pool), (), (), (), (), children)
+
+
+def _credits(row: str) -> int | None:
+    found = re.search(r"\s(\d+)$", row)
+    return int(found[1]) if found and row_codes(row) and not row.startswith("or ") else None
+
+
+def audit_aai(plan: ProgramPlan, tables: dict, content: bytes) -> list[str]:
+    """Rebuild the whole tree the page implies and compare it at once, then the credits and GPA in the labels.
+    中文：从页面推出整棵树应有的样子一次比完，再核标签里写的学分和 GPA；文字条件只核条数和位置，不核措辞。
+    """
+    concentrations = [name for name in tables if name.endswith(" Concentration")]
+    expected_tables = {"Core Courses", "Electives Option", "Optional Experiential Learning Opportunities",
+                       *concentrations, *(["Connect Courses"] if plan.pathway == "connect" else [])}
+    assert_equal(set(tables), expected_tables, "AAI page tables")
+    course = lambda code: _node("course", code=code)  # noqa: E731
+    rows = tables["Core Courses"]
+    restricted_at = next(i for i, row in enumerate(rows) if row.startswith("Restricted Electives"))
+    capstone_at = rows.index("Capstone")
+    # The amount is on the header (Connect) or on a "Complete six semester hours" line (standard).
+    # 中文：限选学分在 Connect 页写在标题行，普通页写在 "Complete six semester hours" 那行。
+    block = rows[restricted_at:capstone_at]
+    amounts = [int(m[1]) for row in block if not row_codes(row) and (m := re.search(r"\b(\d+)$", row))]
+    if len(amounts) != 1:
+        raise ValueError("AAI restricted electives need one amount")
+    directions = []
+    for heading in concentrations:
+        rows_c = tables[heading]
+        pick = next(i for i, row in enumerate(rows_c) if AAI_PICK.fullmatch(row))
+        count, hours = AAI_PICK.fullmatch(rows_c[pick]).groups()
+        directions.append(_node("all_of", *map(course, codes_in(rows_c[:pick])), _node(
+            "select", count={"one": 1, "two": 2, "three": 3}[count], credits=int(hours), pool=codes_in(rows_c[pick:]))))
+    extra = tables["Optional Experiential Learning Opportunities"]
+    iel_at = extra.index("Integrative Experiential Learning")
+    prep, *work = codes_in(extra[extra.index("Co-op"):iel_at])
+    expected = _node("all_of", *(
+        [_node("all_of", *map(course, codes_in(tables["Connect Courses"])))] if plan.pathway == "connect" else []),
+        _node("all_of", *map(course, codes_in(rows[:restricted_at]))),
+        _node("select", credits=amounts[0], pool=codes_in(block)),
+        *map(course, codes_in(rows[capstone_at:])),
+        _node("any_of", *directions, _node("condition")),
+        _node("condition"),
+        _node("optional", _node("all_of", course(prep), _node("any_of", *map(course, work)))),
+        _node("optional", *map(course, codes_in(extra[iel_at:]))),
+        _node("unmodeled"))
+    assert_equal(shape(plan.requirements), expected, "AAI rule tree")
+    options = next(node for node in plan.requirements.children if node.kind == "any_of")
+    assert_equal([b.label for b in options.children[:-1]],
+                 [h.removesuffix("Concentration") + "方向" for h in concentrations], "AAI concentration names")
+    # Credits written in labels must be the page's. 中文：标签里写的学分要跟页面一致。
+    hours = {code: value for rows_t in tables.values() for row in rows_t
+             if (value := _credits(row)) is not None for code in row_codes(row)[:1]}
+
+    def worth(node) -> int:
+        if node.kind == "course":
+            return hours.get(node.course_code, 0)
+        if node.kind == "select":
+            return node.min_credits
+        values = {worth(child) for child in node.children if child.kind not in ("condition", "unmodeled", "optional")}
+        if node.kind == "any_of" and len(values) != 1:
+            raise ValueError("AAI alternatives differ in credits")
+        return values.pop() if node.kind == "any_of" else sum(worth(c) for c in node.children if c.kind != "optional")
+
+    stack = [plan.requirements]
+    while stack:
+        node = stack.pop()
+        stack.extend(node.children)
+        stated = [int(n) for n in re.findall(r"(\d+) 学分", node.label)]
+        if node.kind == "course":
+            assert_equal(stated, [hours[node.course_code]] if hours.get(node.course_code) else [], node.course_code)
+        elif node.kind in ("all_of", "any_of") and (total := re.search(r"共 (\d+) 学分", node.label)):
+            assert_equal(int(total[1]), worth(node), f"credits of {node.label}")
+    for node, section in zip([n for n in plan.requirements.children if n.kind == "optional"],
+                             [extra[:iel_at], extra[iel_at:]], strict=True):
+        page = {n for row in section if not row_codes(row)
+                for n in re.findall(r"(\d+) (?:\w+ )?(?:semester )?hours?\b", row)}
+        assert_equal(set(re.findall(r"(\d+) 学分", node.activate_when)), page, node.label)
+    text = " ".join(BeautifulSoup(content, "html.parser", from_encoding="utf-8").get_text(" ").split())
+    totals = re.findall(r"(\d+) total semester hours required", text)
+    gpas = re.findall(r"Minimum (\d\.\d+) GPA required", text)
+    if len(totals) != 1 or len(gpas) != 1 or not any(
+            n.kind == "condition" and f"总共 {totals[0]} 学分" in n.label and f"GPA 至少 {gpas[0]}" in n.label
+            for n in plan.requirements.children):
+        raise ValueError("Source/curated mismatch: AAI total semester hours or GPA")
+    return ["whole rule tree: kinds, codes, amounts, pools and order", "credits and GPA written in labels",
+            f"total {totals[0]} semester hours, GPA {gpas[0]}"]
+
+
 def audit_plan(plan: ProgramPlan, source_dir: Path) -> dict:
     verify_archived_source(plan, source_dir)
     content = (source_dir / f"{plan.source_html_sha256}.html").read_bytes()
@@ -207,6 +312,8 @@ def audit_plan(plan: ProgramPlan, source_dir: Path) -> dict:
         assert_equal({group.children[0].course_code, *(node.course_code for node in work.children)},
                      {code for row in tables["Optional Co-op Experience"] for code in row_codes(row)}, "INFO Bridge optional Co-op")
         checks = ["Bridge core main/lab groups", "12-credit restricted and elective pools with exact exclusions", "optional Co-op preparation AND alternative experience"]
+    elif plan.program_id == "aai-ms" and plan.pathway in {"standard", "connect"} and plan.concentration is None:
+        checks = audit_aai(plan, tables, content)
     else:
         raise ValueError("No source-table audit adapter for this scope")
     return {"plan_id": plan.plan_id, "checks": checks, "coverage": plan.coverage,

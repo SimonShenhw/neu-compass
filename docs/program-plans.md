@@ -9,7 +9,7 @@
 - `program_id` 指现有项目家族，不以课程前缀作为唯一身份。
 - `campus` 是显式校区，本批样本为 `boston`。
 - `catalog_year` 是连续学年的目录版次，如 `2026-2027`，不等于自然年或 Spring/Fall 入学学期。
-- `pathway` 必填，区分 `standard`、`align`、`bridge`；本地有 CS Align 和 INFO Bridge 样本，不意味着每个项目家族都有这三种路径或对应数据。
+- `pathway` 必填，区分 `standard`、`align`、`bridge`、`connect`；本地有 CS Align、INFO Bridge 和 AAI Connect 样本，不意味着每个项目家族都有这几种路径或对应数据。
 - `concentration` 单独记录；未限定共同部分与 `general` 等明确范围不混为一项。
 
 用户仅确认 Boston。2026–2027 是本次官方对照样本，**未确认任何学生的个人适用年度、路径或 concentration**。不自动选择最新年度，不把旧生映射到最新方案，也不从课程编号推断推荐学期。
@@ -104,6 +104,23 @@ CS/INFO 沿用 05A 的 ID/scope 更新内容；三个 DS concentration 有各自
 ```
 
 截至 2026-10-01，曾用的 [DS Align HTML 路径](https://catalog.northeastern.edu/graduate/university-interdisciplinary-programs/data-science-align-ms-bos/)跳转至 University Interdisciplinary Programs 目录索引。本批没有取得可固定为 2026–2027 Boston DS Align 的对应页面，**没有导入检索到的旧 PDF 或复制普通 DS 规则**；这只是来源待核验，不是该项目已不存在的结论。应取得明确年度的官方页面/Plan of Study 后单独建 scope。
+
+## AAI 普通方案与 Connect（2026-12-22）
+
+新增 `data/program_plan_seed/boston_2026_2027_aai_rules.json` 与来源清单 `boston_2026_2027_aai_source_manifest.json`，两份都是 `partial`、Boston、2026–2027、`concentration=null`，沿用 `aai-ms` 家族；官方名称是 Applied AI **MPS**，ID 里的 `ms` 只是沿用旧家族编号。旧的 `data/program_seed/aai_ms.json` 不动。
+
+| 范围 | 已表达部分 |
+|---|---|
+| AAI 普通 | 四门核心 12 学分；Restricted Electives 9 门候选选 6 学分；Capstone AAI 6980 4 学分；方向四选一（`any_of`）：三个方向各自的固定课加组选，或「选修代替方向」；34 学分、GPA 3.000 文字条件；可选 Co-op（INT 6200 加三种工作经历之一，另加 1 学分）和 Integrative Experiential Learning（INT 6943，顶替 3 学分限选） |
+| AAI Connect | 独立 `connect` 路径，不借用 bridge；另加三门 Connect 课 AAI 5015/5025/5035（9 学分），其余照该页，总学分 43 |
+
+方向候选逐页照抄：3D Imaging 选 1 门、Chatbots 和 Cybersecurity 各选 2 门；只有 Chatbots 的候选含 AAI 6655，三个方向都不含 AAI 6983。网页上 3D Imaging 与 Cybersecurity 的候选完全相同，区别在固定课和门数。「任何 CPS 研究生课、本项目没用过的课或两者组合」核不了，写成 `any_of` 里的 `condition`；草案在没有一个方向满足时，这一组只会是「待确认」，不会算通过。Connect 页概述还写到 2025–2026 由教务长办公室合办，适用哪套学院政策未核验。
+
+离线核对 `scripts/audit_program_rule_sources.py` 对 AAI 是从页面推出整棵规则树应有的样子（每个节点的种类、课号、门数、学分、院系和排除字段、子项和顺序），跟方案一次比完；再核标签里写的学分（每门课、各组合计、可选分支的另加或顶替学分）、总学分和 GPA。页面多出或少了课表也算对不上。文字条件只核条数和位置，不核措辞。
+
+问句里的 connect 逐个按前后的词判断是路径名还是动词：后面跟着动词的尾巴（起来、到、with、to 等）是动词；紧跟 AAI 的名字、后面是说项目或课程的词、句中首字母大写、分句开头后面是汉字，或者前面是介词、冠词、「是／读／选」这类词的，是路径名；其余当动词，当没看见，结果跟加 Connect 以前一样。认出 Connect 时，页面选了 AAI 或句子里有 AAI 就按 Connect 方案答，在别的项目页或没选项目时给「AAI Connect／其他项目」两个按钮；拿不准或比较两条路径时给「普通 AAI／AAI Connect」两个按钮；句子里还问到别的项目时照旧按那个项目走。
+
+**数据库**：`db/init.sql` 里 `program_plans.pathway` 的 CHECK 已含 `connect`，新建的库能存；按旧约束建过表的已有库，由 `scripts/sync_program_plans.py` 处理：`--commit` 时先看库里这张表的建表语句，没有 `'connect'` 就在同一个写事务里把老表改名、按 `init.sql` 原样重建、旧行原样抄回、删掉老表，建表语句跟新建的库一字不差；中途出错整批回滚，老表老行不变。需要重建时报告多一个 `rebuilt_for_connect: true`，只读演练也报。不加新的表结构版本。
 
 ## 存储、API 与界面
 
