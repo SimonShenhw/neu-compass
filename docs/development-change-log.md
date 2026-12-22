@@ -6898,3 +6898,50 @@ R7 第一步上线后的线上验收（评审目录 `release_20261101/STEP1_BROW
 ### 发布状态
 
 不用部署：只改开发用的脚本、CI 和文档，不改产品代码、接口和依赖。
+
+## 62 — 别的项目名不再认错，搜索页说明哪些项目有培养方案（2026-12-22）
+
+### 范围与原因
+
+- 别的项目名里包着本站的名称时，会被截出一段当成本站的项目：
+  - 「地理信息系统专业第一学期选什么课」截出「信息系统」，照 INFO 的方案回答；「我本科是地理信息系统专业，DS 的核心课有哪些」也照 INFO 回答，丢了 DS。
+  - “What are the core courses of the Business Analytics program?” 截出 Analytics，回答「本站没有 ALY 培养方案」，还请学生去看 ALY 的课。Data、Marketing、Urban Analytics 一样。
+  - “Cybersecurity Align program” 截出 Align，反问是不是 CS Align。
+- 搜索页要选了项目才有一行提示。没选时看不出本站只有几个项目的方案。
+
+### 已实现
+
+- `OTHER_PROGRAM_NAMES` 列出 7 个真会认错的名字。范围判断像课号那样给它们打码，不从中截出本站的名称。打码以后，它们和「机器人」这类本站不认识的词待遇一样。
+- 这些名字后面紧跟「专业、项目、硕士、学位」或 program、major、degree、student 时，接上现有的「本站没有收录 X 的培养方案」提醒，和 “MS in Robotics” 走同一条路。英文名前后紧挨汉字、不空格也认；前面有 “MS in” 时连同学位整段回显。
+- 不提醒的几种：只当学科说（“data analytics courses”）；读过的、否认的，照旧；「做某某项目」「做过一个某某项目」是做课题，不是读学位。
+- 项目标记那一串（`PROGRAM_MARKER`）原来只有范围判断用，现在和提醒共用一份。
+- 搜索页没选项目时，在同一行显示「目前只有 AAI、CS、DS、INFO 有培养方案。」。代号取自已经加载的项目列表里有课程表或版本化方案的项目，以后加了项目不用改字；一个都没有时不显示这一行。
+
+### 修改文件
+
+- 后端：`schemas/program_names.py`、`schemas/program_scope.py`、`schemas/unlisted_program.py`；测试 `tests/test_unlisted_program.py`、`tests/test_n4_program_scope.py`、`tests/test_unlisted_program_routes.py`。
+- 前端：`web/src/models/programFormat.ts`、`web/src/pages/SearchRoute.tsx` 和各自的测试。
+
+### 验证记录
+
+- 判断对照表 35 句：旧代码上 23 句不对，改后全对。手头的旧问句 578 条，每条按没选项目和选了四个项目各判一次，新旧判断没有一条不同。
+- 新加的后端测试 50 条，放到旧代码上 39 条失败，都是判断不对，另 11 条是新旧都过的对照。后端全量 6227 项通过。
+- 互换核对：几十种句式里把名单里的名字换成「机器人」或 Robotics，五种页面共 2340 次，范围判断只有「CS的课能算进 X 专业的学分吗」一种不同。那是原有规则的字数上限，长一些的「生物医学工程」在旧代码上也一样。
+- 前端类型检查、lint、格式、构建都过；vitest 97 个文件 2985 项：2983 项通过，另 2 项要先装接口类型生成器，本机没装就跳过，CI 里会跑。初始 JS 经 gzip 为 189,552 字节（上限 250,000）。对着构建跑端到端测试 60 项通过，10 项按设计只在另一种窗口跑。
+- 变异 34 个（后端 24、前端 10），都被抓到。五套变异清单仍对得上代码。
+- 两路只读审查，自拟问句 289 句。后端那路第一轮提了 7 条必须修，全部复现：4 条已修（学位短语里大小写混写和 Align 被截断、「做某某项目」），3 条是没收录的项目在旧代码上都这样的，写在下面。修的时候试过把名字换成断句，第二轮查出「不要地理信息系统和CS的课」会反过来只看 CS，所以改回打码，并加了测试。前端那路没有要修的。
+
+### 已知、未处理
+
+- 名字中间夹了换行或连字符（“Business-Analytics program”）时照旧认错。
+- 标记没有紧挨着名字时（「地理信息系统（GIS）专业」、“Business Analytics master's program”、「Business Analytics 和 Data Science 专业」）不再认错，但也没有提醒。
+- 前面还有别的词时只回显名单里的那段，例如 “Health Data Analytics program” 回显 Data Analytics。
+- 同一个项目写了缩写又写全称时（“MSBA (Business Analytics program)”），两个都回显。
+- 没收录的项目都有的旧情况，这次没有动：「我从 CS 转到 Business Analytics 专业了，新专业的必修课有哪些」按 CS 回答（现在前面有提醒）；「某专业毕业要多少学分」没有提醒；「我不是某专业的 只想看CS的课」中间没写逗号时，不会只看 CS。
+- 名字后面没有标记、又以 Align 收尾时，回显会少掉 Align（“the MS in Cybersecurity Align?” 回显 MS in Cybersecurity）。
+- 名单只收会认错的名字，不是外来项目的全表。中文写的其他项目（「机器人专业」）照旧没有提醒，见第 56 节。
+- 项目列表的方案份数包括还没核对来源的草稿。将来若有项目只有草稿方案，搜索页这句话也会列出它。
+
+### 发布状态
+
+未部署。接口字段、提示码、提示词和数据都不变。
