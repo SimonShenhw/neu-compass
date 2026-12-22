@@ -7,7 +7,8 @@
 //   file       the file it changes, from web/
 //   changes    [from, to] pairs, made in order; each `from` must be in the file exactly once at its turn
 //   test       the test file it runs
-//   expected   part of the full name of the test that must fail
+//   expected   part of the full name of the test that must fail, with a space, not " > ", after a describe block; if
+//              the title has a " > " of its own, a part without it (mutation-check.mjs cannot tell the two apart)
 //   mode       for a mutant that tsc must refuse, 'types' or 'expect-error' (typeVerdict below); it has no `test`, and
 //              `expected` is the file tsc must report, from web/
 // mutation-check.mjs imports the same lists, so a suite runs only as the script Node was given: `import.meta.main` is

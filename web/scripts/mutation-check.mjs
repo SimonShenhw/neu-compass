@@ -42,19 +42,14 @@ if (list.status !== 0) {
   console.error(`Vitest could not collect the tests.\n${list.stderr}`);
   process.exit(1);
 }
-// The list puts " > " between a test's describe blocks and its title, the reports a suite reads a space. A title can
-// have a " > " of its own, so the names in the cases lose theirs too.
-const plain = (name) => name.replaceAll(' > ', ' ');
+// The list puts " > " between a test's describe blocks and its title, the reports a suite reads a space.
 const tests = JSON.parse(list.stdout).map((test) => ({
   file: fromWeb(test.file),
-  name: plain(test.name),
+  name: test.name.replaceAll(' > ', ' '),
 }));
 const stale = lists.flatMap((suite) => [
   ...staleCases(suite.cases),
-  ...staleNames(
-    suite.cases.map((c) => ({ ...c, expected: plain(c.expected) })),
-    tests,
-  ),
+  ...staleNames(suite.cases, tests),
 ]);
 if (stale.length) {
   console.error(
