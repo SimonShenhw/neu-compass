@@ -314,13 +314,12 @@ it('null evidence is unknown; malformed evidence damages only evidence-dependent
     BAD_CELL,
   );
 });
-it.each(['topics_covered', 'grading_components', 'program_context'])(
+it.each(['topics_covered', 'grading_components'])(
   'bad %s types remain isolated to their cell',
   (key) => {
     const row = {
       topics_covered: '主题',
       grading_components: '考核构成',
-      program_context: '在培养方案里的位置',
     }[key] as Parameters<typeof detailCell>[0];
     expect(lines(row, { ...base, [key]: 'wrong' })).toEqual([BAD_CELL]);
     expect(lines('官方目录描述', { ...base, [key]: 'wrong' })[0]).toBe(
@@ -328,22 +327,6 @@ it.each(['topics_covered', 'grading_components', 'program_context'])(
     );
   },
 );
-it('unknown requirement types are preserved, not labelled foundation', () => {
-  const body = {
-    ...base,
-    program_context: [
-      {
-        program_id: 'p',
-        program_name: 'Unknown program',
-        requirement_type: 'future_code',
-        semester_recommended: null,
-      },
-    ],
-  };
-  expect(detailCell('在培养方案里的位置', body).programs?.[0]?.label).toBe(
-    'future_code',
-  );
-});
 it('unknown missing fields remain literal and empty missing list is not proof of completeness', () => {
   expect(
     lines('缺的数据', {

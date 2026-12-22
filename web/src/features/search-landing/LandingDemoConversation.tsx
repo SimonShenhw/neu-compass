@@ -12,11 +12,13 @@ export type LandingDemoConversationProps = Omit<
   SearchLandingProps,
   'onAsk' | 'onRetry'
 > & {
+  onViewCourse: (courseId: string) => void;
   sourceFor: (query: string) => ChatSource;
   onReset: () => void;
   onFollowUp: (text: string) => void;
 };
 export function LandingDemoConversation({
+  onViewCourse,
   sourceFor,
   onReset,
   onFollowUp,
@@ -39,7 +41,7 @@ export function LandingDemoConversation({
         turns={turns}
         busy={busy}
         feedbackEnabled={false}
-        onViewCourse={landing.onViewCourse}
+        onViewCourse={onViewCourse}
         onFollowUp={onFollowUp}
         onFeedback={() =>
           Promise.reject(Error('Synthetic sample feedback is disabled'))

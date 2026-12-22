@@ -95,17 +95,13 @@ for (const [fixture, expected] of [
       const row = screen.getByRole('rowheader', { name }).closest('tr')!;
       const cell = within(row).getByRole('cell');
       const wanted =
-        name === '主题' || name === '在培养方案里的位置'
-          ? calls.filter((call) => call[0] !== 'main')
-          : calls;
+        name === '主题' ? calls.filter((call) => call[0] !== 'main') : calls;
       const lines = Array.from(cell.querySelectorAll('[data-kind]')).map(
         (el) => [el.getAttribute('data-kind'), normalized(el.textContent)],
       );
-      // Empty topics/programs use the ordinary main line rather than pills.
+      // Empty topics use the ordinary main line rather than pills.
       const actual =
-        name === '主题' || name === '在培养方案里的位置'
-          ? lines.filter((line) => line[0] !== 'main')
-          : lines;
+        name === '主题' ? lines.filter((line) => line[0] !== 'main') : lines;
       expect(actual, name).toEqual(
         wanted.map(([kind, text]) => [kind, normalized(text!)]),
       );
@@ -114,10 +110,6 @@ for (const [fixture, expected] of [
           expect(cell).toHaveTextContent(topic);
       if (name === '主题' && !expected.topics.length)
         expect(cell).toHaveTextContent('没有记录');
-      if (name === '在培养方案里的位置')
-        for (const placement of expected.program_context)
-          for (const text of placement)
-            if (text) expect(cell).toHaveTextContent(text);
     }
     const catalog = screen
       .getByRole('rowheader', { name: '官方目录描述' })
@@ -191,7 +183,7 @@ it.each([
     expect(
       screen.getByText(`课程加载失败（failed-id）：${message}`),
     ).toBeInTheDocument();
-    expect(screen.getAllByText('加载失败')).toHaveLength(7);
+    expect(screen.getAllByText('加载失败')).toHaveLength(6);
     expect(
       screen.queryByRole('link', { name: /查看/ }),
     ).not.toBeInTheDocument();
@@ -217,12 +209,12 @@ it.each([
   expect(
     screen.getByText('课程加载失败（bad）：服务返回了无法识别的内容。'),
   ).toBeInTheDocument();
-  expect(screen.getAllByText('加载失败')).toHaveLength(7);
+  expect(screen.getAllByText('加载失败')).toHaveLength(6);
   expect(screen.queryByRole('link', { name: /查看/ })).not.toBeInTheDocument();
 });
 it('missing columns are loading, independently removable and never show reload', () => {
   page({ ids: ['pending'], columns: {} });
-  expect(screen.getAllByText('正在加载')).toHaveLength(8);
+  expect(screen.getAllByText('正在加载')).toHaveLength(7);
   expect(
     screen.queryByRole('button', { name: '重新加载' }),
   ).not.toBeInTheDocument();

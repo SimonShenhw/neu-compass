@@ -67,12 +67,6 @@ export interface CourseDetailBody {
   difficulty_score: number | null;
   grading_components: { name: string; weight: number | null }[];
   topics_covered: string[];
-  program_context: {
-    program_id: string;
-    program_name: string;
-    requirement_type: string;
-    semester_recommended: number | null;
-  }[];
   professor: string[];
   skill_tags: string[];
   career_relevance: string[];

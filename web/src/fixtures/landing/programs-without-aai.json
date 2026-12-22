@@ -1,6 +1,6 @@
 {
   "case": "programs-without-aai",
-  "notes": "aai-ms removed from the list: the landing must not show its curriculum even when it has one.",
+  "notes": "Synthetic program counts in API order.",
   "request": {
     "method": "GET",
     "path": "/programs",
@@ -15,7 +15,7 @@
       "department": null,
       "college": null,
       "course_count": 6,
-      "plan_count": 0,
+      "plan_count": 4,
       "warnings": [
         "legacy_seed_unverified",
         "legacy_scope_unknown"
@@ -28,7 +28,7 @@
       "department": null,
       "college": null,
       "course_count": 3,
-      "plan_count": 0,
+      "plan_count": 1,
       "warnings": [
         "legacy_seed_unverified",
         "legacy_scope_unknown"
@@ -50,5 +50,5 @@
   ],
   "failure": null,
   "derived_from": "programs",
-  "edit": "aai-ms removed from the list: the landing must not show its curriculum even when it has one."
+  "edit": "AAI removed from the program list."
 }

@@ -24,12 +24,6 @@ it('the course detail page reads only fields the API has, with values the API ma
     >
   >().toBeNever();
   expectTypeOf<
-    Misfits<
-      CourseDetailBody['program_context'][number],
-      Schemas['CourseProgramEdgeOut']
-    >
-  >().toBeNever();
-  expectTypeOf<
     Misfits<NonNullable<CourseDetailBody['ai_policy']>, Schemas['AIPolicy']>
   >().toBeNever();
   expectTypeOf<

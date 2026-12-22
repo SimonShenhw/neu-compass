@@ -413,7 +413,7 @@ CREATE TABLE IF NOT EXISTS program_plans (
     program_id TEXT NOT NULL,
     campus TEXT NOT NULL,
     catalog_year TEXT NOT NULL,
-    pathway TEXT NOT NULL CHECK (pathway IN ('standard', 'align', 'bridge')),
+    pathway TEXT NOT NULL CHECK (pathway IN ('standard', 'align', 'bridge', 'connect')),
     concentration TEXT NOT NULL DEFAULT '',
     document JSON NOT NULL CHECK (json_valid(document)),
     content_hash TEXT NOT NULL,

@@ -132,7 +132,9 @@ def get_course(
         **course.model_dump(),
         program_context=program_context,
         prerequisites=prerequisites,
-        answer_evidence=build_answer_evidence(conn, [course], program_seed=bool(program_context))[course.course_id],
+        # The page no longer shows the legacy program list, so no warning about it here (chat/search still warn).
+        # 中文：课程页已不显示旧课程表，这里不再提醒；聊天和搜索照旧。
+        answer_evidence=build_answer_evidence(conn, [course])[course.course_id],
         course_requisites=CourseRequisiteRepository(conn).list_for_course(course_id),
     )
 

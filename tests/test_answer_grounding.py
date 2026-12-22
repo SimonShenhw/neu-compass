@@ -155,4 +155,6 @@ def test_program_shortcut_is_not_presented_as_verified_plan(api_client):
     meta, _ = capture_chat(api_client, {"query": "CS first semester"})
     assert meta["matched_via"] == "program"
     assert "program_seed_unverified" in meta["results"][0]["answer_evidence"]["warnings"]
-    assert "program_seed_unverified" in api_client.get("/course/c-cs-5800").json()["answer_evidence"]["warnings"]
+    # The course page no longer shows the legacy list, so it carries no warning about it.
+    # 中文：课程页不再显示旧课程表，也就不再带这条提醒。
+    assert "program_seed_unverified" not in api_client.get("/course/c-cs-5800").json()["answer_evidence"]["warnings"]

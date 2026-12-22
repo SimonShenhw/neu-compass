@@ -25,5 +25,14 @@
     "sha256": "a08123c2aacbb635ff5d9ef786b32657f392a547174a55b62edcad6bb905402c",
     "byte_count": 87360,
     "page_title": "Information Systems Program (INFO)"
+  },
+  {
+    "format_version": 1,
+    "url": "https://catalog.northeastern.edu/course-descriptions/aai/",
+    "catalog_year": "2026-2027",
+    "captured_at": "2026-12-22T13:22:49.207786Z",
+    "sha256": "ce9fc30413744b30789efd855413d5248929ff72cb3c2e216c8d03fb9ee8c392",
+    "byte_count": 66694,
+    "page_title": "Applied Artificial Intelligence - CPS (AAI)"
   }
 ]

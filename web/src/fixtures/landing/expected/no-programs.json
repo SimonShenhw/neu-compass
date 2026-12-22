@@ -1,13 +1,8 @@
 {
   "name": "no-programs",
-  "notes": "No programs yet: neither program section, no curriculum requested; Co-op and samples as usual.",
+  "notes": "Only Co-op and samples.",
   "sources": {
     "programs": "programs-empty",
-    "curricula": {
-      "aai-ms": "curriculum-aai-ms",
-      "cs-ms": "curriculum-cs-ms",
-      "ds-ms": "curriculum-ds-ms"
-    },
     "coop": "coop-guest"
   },
   "requested": [

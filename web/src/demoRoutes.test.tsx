@@ -40,7 +40,7 @@ it.each([
   ['/course/CS-6140', 'group', 'CS 6140'],
   ['/compare', 'region', '课程对比内容'],
   ['/programs', 'region', '培养方案列表'],
-  ['/programs/cs-ms', 'region', '项目课程表'],
+  ['/programs/cs-ms', 'region', '项目方案'],
   ['/coop', 'region', 'Co-op 经历列表'],
   ['/privacy', 'region', '隐私说明加载失败'],
 ] as const)(

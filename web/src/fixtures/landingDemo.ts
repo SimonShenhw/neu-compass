@@ -3,7 +3,6 @@ import type { SearchFixture } from './searchDemo';
 
 export interface LandingSources {
   programs: string;
-  curricula: Readonly<Record<string, string>>;
   coop: string;
 }
 interface ReadFixture {
@@ -19,11 +18,6 @@ const chats = import.meta.glob<SearchFixture>('./landing/chat-sample-*.json', {
   eager: true,
   import: 'default',
 });
-const curricula = {
-  'aai-ms': 'curriculum-aai-ms',
-  'cs-ms': 'curriculum-cs-ms',
-  'ds-ms': 'curriculum-ds-ms',
-};
 const scenarios: Record<string, Partial<LandingSources>> = {
   guest: {},
   'member-0': { coop: 'coop-member-0' },
@@ -36,19 +30,6 @@ const scenarios: Record<string, Partial<LandingSources>> = {
   'programs-malformed': { programs: 'programs-malformed' },
   'aai-not-listed': { programs: 'programs-without-aai' },
   'featured-order': { programs: 'programs-reversed' },
-  'cs-curriculum-503': { curricula: { 'cs-ms': 'failure-503-transport' } },
-  'cs-curriculum-404': { curricula: { 'cs-ms': 'curriculum-404' } },
-  'all-curricula-504': {
-    curricula: Object.fromEntries(
-      Object.keys(curricula).map((id) => [id, 'failure-504-timeout']),
-    ),
-  },
-  'cs-curriculum-malformed': {
-    curricula: { 'cs-ms': 'curriculum-cs-ms-malformed' },
-  },
-  'cs-curriculum-text-edge': {
-    curricula: { 'cs-ms': 'curriculum-cs-ms-text-edge' },
-  },
   'coop-503': { coop: 'failure-503-transport' },
   'coop-502-unreadable': { coop: 'failure-502-unreadable' },
   'coop-401': { coop: 'coop-401' },
@@ -60,7 +41,7 @@ const scenarios: Record<string, Partial<LandingSources>> = {
   'coop-bad-level': { coop: 'coop-bad-level' },
   'coop-empty-interview': { coop: 'coop-empty-interview' },
   'two-failures-one-notice': {
-    curricula: { 'cs-ms': 'failure-503-transport' },
+    programs: 'failure-503-transport',
     coop: 'failure-503-transport',
   },
 };
@@ -84,7 +65,6 @@ export function landingSources(name: string): LandingSources {
   return {
     programs: scenario.programs ?? 'programs',
     coop: scenario.coop ?? 'coop-guest',
-    curricula: { ...curricula, ...scenario.curricula },
   };
 }
 export function landingFixture(name: string) {

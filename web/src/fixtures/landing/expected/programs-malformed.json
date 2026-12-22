@@ -3,11 +3,6 @@
   "notes": "The program list fails the check: both program sections missing, no notice (a definite answer).",
   "sources": {
     "programs": "programs-malformed",
-    "curricula": {
-      "aai-ms": "curriculum-aai-ms",
-      "cs-ms": "curriculum-cs-ms",
-      "ds-ms": "curriculum-ds-ms"
-    },
     "coop": "coop-guest"
   },
   "requested": [

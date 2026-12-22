@@ -6,14 +6,11 @@ import { oneLine } from './courseDetailFormat';
 export const PLAN_PLACEHOLDER = '请明确选择；不默认最新版本';
 export const PLAN_LABEL = '选择目录版本与路径（不自动判定你的适用年度）';
 export const PROGRAM_INTRO =
-  '版本化规则与旧课程表分开浏览；规则展示不是个人选课资格审核';
+  '请按校区、目录年度和路径选择官方方案。本站不判断个人选课资格。';
 
-// Shown while no program is chosen. Either a course table or a versioned plan counts as a curriculum.
 export function curriculumCoverage(rows: readonly ProgramSummary[]) {
   const prefixes = new Set(
-    rows
-      .filter((row) => row.course_count > 0 || row.plan_count > 0)
-      .map((row) => oneLine(row.prefix)),
+    rows.filter((row) => row.plan_count > 0).map((row) => oneLine(row.prefix)),
   );
   return prefixes.size > 0
     ? `目前只有 ${[...prefixes].join('、')} 有培养方案。`
@@ -40,28 +37,16 @@ const DIRECTION_NAMES = new Map<string | null, string>([
   ['general', '通用方向'],
 ]);
 export function scopeLabel(plan: PolicyScope) {
-  const path = { standard: '普通 MS', align: 'Align', bridge: 'Bridge' }[
-    plan.pathway as 'standard' | 'align' | 'bridge'
-  ];
+  const path = {
+    standard: '普通',
+    align: 'Align',
+    bridge: 'Bridge',
+    connect: 'Connect',
+  }[plan.pathway as 'standard' | 'align' | 'bridge' | 'connect'];
   const direction =
-    DIRECTION_NAMES.get(plan.concentration) ??
-    plan.concentration ??
-    '共同部分／未限定 concentration';
+    DIRECTION_NAMES.get(plan.concentration) ?? plan.concentration ?? '未分方向';
   return `${plan.campus} · Catalog ${plan.catalog_year} · ${path} · ${direction}`;
 }
-export function requirementLabel(type: string) {
-  const labels = new Map([
-    ['core', '核心 · core'],
-    ['foundation', '基础 · foundation'],
-    ['elective_pool', '选修池 · elective'],
-    ['capstone', '毕业项目 · capstone'],
-  ]);
-  return labels.get(type) ?? '基础 · foundation';
-}
-export const semesterHeading = (n: number | null) =>
-  n === null
-    ? '未提供推荐学期（不等于任意学期都可修）'
-    : `旧课程表：第 ${n} 学期建议（未核验）`;
 export const capturedText = (text: string) => text.replace(/Z$/, '+00:00');
 export const apiErrorMessage = (failure: ApiFailure) =>
   errorMessage(new ApiError(failure.status, failure));

@@ -1541,7 +1541,7 @@ export interface components {
        * Pathway
        * @enum {string}
        */
-      pathway: 'standard' | 'align' | 'bridge';
+      pathway: 'standard' | 'align' | 'bridge' | 'connect';
       /** Plan Content Sha256 */
       plan_content_sha256: string;
       /** Plan Id */
@@ -1588,7 +1588,7 @@ export interface components {
        * Pathway
        * @enum {string}
        */
-      pathway: 'standard' | 'align' | 'bridge';
+      pathway: 'standard' | 'align' | 'bridge' | 'connect';
       /** Plan Content Sha256 */
       plan_content_sha256: string;
       /** Plan Id */
@@ -1650,7 +1650,7 @@ export interface components {
        * Pathway
        * @enum {string}
        */
-      pathway: 'standard' | 'align' | 'bridge';
+      pathway: 'standard' | 'align' | 'bridge' | 'connect';
       /** Program Id */
       program_id: string;
     };
@@ -1733,7 +1733,7 @@ export interface components {
        * Pathway
        * @enum {string}
        */
-      pathway: 'standard' | 'align' | 'bridge';
+      pathway: 'standard' | 'align' | 'bridge' | 'connect';
       /** Plan Id */
       plan_id: string;
       /** Program Id */
@@ -2193,7 +2193,7 @@ export interface components {
        * Pathway
        * @enum {string}
        */
-      pathway: 'standard' | 'align' | 'bridge';
+      pathway: 'standard' | 'align' | 'bridge' | 'connect';
       /** Placements */
       placements: {
         [key: string]: components['schemas']['CoursePlacement'][];

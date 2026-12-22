@@ -18,17 +18,17 @@ const expected = {
   'course-ds-5220.json':
     '4e2c618875219086d11cf835a23c006b9f1e191be1c482825d27850e40f752bd',
   'expected/course-cs-5100.json':
-    '03802a25ef084b4be7698bc78f835973f59c511676abac99d1bc468cd3ace097',
+    'eb0a4dfa3b3d983ab0964c8d31fc2885bce0a471770201413ccd1ed61b1990d8',
   'expected/course-cs-5800-requisites-unavailable.json':
-    '09d4c45123aa5274e8aaacf84ce1a8a0d66321dd8731b42f3fb98311503b7f0c',
+    '3a53de2a1dff62bd13866e04ee750f41fb8c91b87c8fe99abb5874696a5e5a73',
   'expected/course-cs-5800.json':
-    '7be85e6742fb988a4fc01653c7a99cbf24199190f862029cf1e38c89e2722027',
+    'a087c0a2213302a5fb302fcab6addabef149110ae7b035e45344470e25ea7e64',
   'expected/course-cs-6140.json':
-    '66e7b28c14f33a84b2c54a54735e6fe975db5b63d63ae52add8bb726c2d0e68d',
+    '496c32073e45d9ec75acc2d7b7aa9ae11d222947c5be15264498153be018d8b4',
   'expected/course-cs-7800.json':
-    '1fa877b5794cec54de5e04de7b7fbe209e0e31192a56aa363e2ac731f62f56bb',
+    'b99663fb6a55ae915b9ac3c5b44d5a693064e9cd2f7a9cf3812d25e7792d8247',
   'expected/course-ds-5220.json':
-    'fb78270ea1af8ce0e546d372b18c5285e914a5f0dacbeed0fafff01296045a52',
+    'bc2ba126eda5e3fb59952a05a5b2116eeddf5bb6daea0ec638c6334ceccdad35',
 };
 it('all 13 comparison API exports and golden files preserve source bytes', () => {
   const root = resolve(process.cwd(), 'src/fixtures/compare');

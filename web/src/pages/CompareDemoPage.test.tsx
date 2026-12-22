@@ -73,9 +73,9 @@ it('failed reload affects only failed columns for 400ms and cancels on case chan
   vi.useFakeTimers();
   try {
     page('/compare-demo?case=failed');
-    expect(screen.getAllByText('加载失败')).toHaveLength(14);
+    expect(screen.getAllByText('加载失败')).toHaveLength(12);
     fireEvent.click(screen.getByRole('button', { name: '重新加载' }));
-    expect(screen.getAllByText('正在加载')).toHaveLength(16);
+    expect(screen.getAllByText('正在加载')).toHaveLength(14);
     expect(
       screen.getByRole('link', { name: '查看 CS 5800' }),
     ).toBeInTheDocument();
@@ -88,7 +88,7 @@ it('failed reload affects only failed columns for 400ms and cancels on case chan
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1);
     });
-    expect(screen.getAllByText('加载失败')).toHaveLength(14);
+    expect(screen.getAllByText('加载失败')).toHaveLength(12);
     fireEvent.click(screen.getByRole('button', { name: '重新加载' }));
     fireEvent.change(screen.getByRole('combobox', { name: '演示场景' }), {
       target: { value: 'one' },

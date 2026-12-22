@@ -6,8 +6,7 @@ import { signIn, test } from './support';
 
 // The plan picker is named by its label and the plan chosen (src/components/Select.tsx, models/programFormat.ts).
 const PLAN_LABEL = '选择目录版本与路径（不自动判定你的适用年度）';
-const STANDARD_PLAN =
-  'boston · Catalog 2026-2027 · 普通 MS · 共同部分／未限定 concentration';
+const STANDARD_PLAN = 'boston · Catalog 2026-2027 · 普通 · 未分方向';
 
 test('signing in with the fake Google and out again: the sidebar says who, and focus goes back to the login', async ({
   page,
@@ -22,6 +21,32 @@ test('signing in with the fake Google and out again: the sidebar says who, and f
   await expect(sidebar).toContainText('已退出登录。');
 });
 
+for (const width of [375, 1440]) {
+  test(`plan cards and nested rules fit at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/programs/cs-ms');
+    const card = page.getByRole('button', {
+      name: `看这份方案（${STANDARD_PLAN}）`,
+    });
+    await expect(card).toBeVisible();
+    const fits = () =>
+      page.evaluate(
+        () =>
+          document.documentElement.scrollWidth <=
+          document.documentElement.clientWidth,
+      );
+    expect(await fits()).toBe(true);
+    await card.press('Enter');
+    const picker = page.getByRole('combobox', { name: PLAN_LABEL });
+    await expect(picker).toBeFocused();
+    await expect(picker).toHaveAccessibleName(`${PLAN_LABEL} ${STANDARD_PLAN}`);
+    await expect(
+      page.getByRole('link', { name: 'CS 5010' }).first(),
+    ).toHaveAttribute('href', '/course/CS-5010');
+    expect(await fits()).toBe(true);
+  });
+}
+
 test('a plan and a draft for it stay while a course page is open and after Back', async ({
   page,
 }) => {
@@ -35,7 +60,7 @@ test('a plan and a draft for it stay while a course page is open and after Back'
   await expect(
     page.getByRole('button', { name: '移除 CS 5800' }),
   ).toBeVisible();
-  await page.getByRole('button', { name: '查看 CS 5010' }).first().click();
+  await page.getByRole('link', { name: 'CS 5010' }).first().click();
   await expect(page).toHaveURL(/\/course\/CS-5010$/);
   // The address changes before the program page goes: Back only once the course page is drawn instead (review A35).
   await expect(page.getByRole('region', { name: '课程详情' })).toBeVisible();

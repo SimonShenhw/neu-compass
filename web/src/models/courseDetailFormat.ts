@@ -70,8 +70,7 @@ export const WARNING_LABELS: Readonly<Record<string, string>> = {
     '有已存的年度先修/共修规则读不出来或校验没通过；不能当作那一年没有要求。',
   requisite_year_not_recorded:
     '所选方案的 Catalog 年度没有可用课程块规则，其他年份不能代替所选年度。',
-  program_seed_unverified:
-    '培养方案关系来自未核验 seed，不是正式 Plan of Study 或选课资格保证。',
+  program_seed_unverified: '课程与项目的关系尚未核实，请以官方方案为准。',
   catalog_metadata_conflict:
     '目录快照与课程记录的学分不一致，需向官方核实，不能静默合并。',
   field_evidence_value_conflict:

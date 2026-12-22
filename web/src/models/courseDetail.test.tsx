@@ -69,24 +69,6 @@ const badFields: {
     field: 'grading_components',
     fallback: [],
   })),
-  {
-    path: 'program_context',
-    value: {},
-    field: 'program_context',
-    fallback: [],
-  },
-  ...['program_name', 'requirement_type'].map((field) => ({
-    path: `program_context.1.${field}`,
-    value: 1,
-    field: 'program_context',
-    fallback: [],
-  })),
-  ...[0, 9, 1.5, '2'].map((value) => ({
-    path: 'program_context.1.semester_recommended',
-    value,
-    field: 'program_context',
-    fallback: [],
-  })),
   ...['permitted_tools', 'banned_tools'].map((field) => ({
     path: `ai_policy.${field}`,
     value: [null],
@@ -348,17 +330,17 @@ it.each([undefined, null])(
     });
   },
 );
-it('extras are ignored, program_id is not a display gate and requisites pass through by identity', () => {
+it('extras are ignored, old placements are ignored and requisites pass through by identity', () => {
   const data = detailData();
   const rules = { arbitrary: true };
   data.course_requisites = rules;
   data.prerequisites = ['raw'];
   data.future = { ignored: true };
-  setDetail(data, 'program_context.0.program_id', undefined);
+  data.program_context = 'ignored';
   const result = parseCourseDetail(data);
   expect(result.kind).toBe('ok');
   if (result.kind !== 'ok') return;
-  expect(result.body.program_context).toHaveLength(2);
+  expect(result.body).not.toHaveProperty('program_context');
   expect(result.body.course_requisites).toBe(rules);
   expect(result.body.prerequisites).toBe(data.prerequisites);
 });

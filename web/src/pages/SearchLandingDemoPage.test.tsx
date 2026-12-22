@@ -59,7 +59,7 @@ it('landing demo URL defaults are independently validated, including prototype-l
       landingOptions(new URLSearchParams({ scenario: name, speed: 'bad' })),
     ).toEqual({ scenario: 'guest', speed: 'normal' });
 });
-it('demo sources release programs then curricula, while Co-op is independent, at exact times', async () => {
+it('demo sources release programs and Co-op independently, at exact times', async () => {
   vi.useFakeTimers();
   const hook = renderHook(() => useLandingDemo('guest', 'normal'), {
     wrapper: StrictMode,
@@ -69,17 +69,10 @@ it('demo sources release programs then curricula, while Co-op is independent, at
   expect(hook.result.current.programs.status).toBe('loading');
   await tick(1);
   expect(hook.result.current.programs.status).toBe('ready');
-  expect(Object.keys(hook.result.current.curricula)).toEqual([]);
   await tick(149);
   expect(hook.result.current.coop.status).toBe('loading');
   await tick(1);
   expect(hook.result.current.coop.status).toBe('ready');
-  await tick(149);
-  expect(Object.keys(hook.result.current.curricula)).toEqual([]);
-  await tick(1);
-  expect(
-    Object.values(hook.result.current.curricula).map((v) => v.status),
-  ).toEqual(['ready', 'ready', 'ready']);
   expect(vi.getTimerCount()).toBe(0);
 });
 it('slow multiplies all source delays, forever has no scheduled work and unmount cancels late results', async () => {
@@ -94,6 +87,10 @@ it('slow multiplies all source delays, forever has no scheduled work and unmount
   await tick(1);
   expect(slow.result.current.coop.status).toBe('ready');
   slow.unmount();
+  const early = renderHook(() => useLandingDemo('guest', 'slow'));
+  await tick(1200);
+  expect(vi.getTimerCount()).toBe(1);
+  early.unmount();
   expect(vi.getTimerCount()).toBe(0);
   const forever = renderHook(() => useLandingDemo('guest', 'forever'));
   await tick(100000);
@@ -107,36 +104,10 @@ it('instant releases every source with no delay', async () => {
   await tick(0);
   expect(hook.result.current.programs.status).toBe('ready');
   expect(hook.result.current.coop.status).toBe('ready');
-  // A zero delay set during a fake-timer tick runs one fake millisecond later.
-  await tick(1);
-  expect(Object.keys(hook.result.current.curricula)).toHaveLength(3);
-  hook.unmount();
-});
-it.each(['programs-503', 'programs-malformed', 'no-programs'])(
-  'demo %s never schedules irrelevant curricula',
-  async (scenario) => {
-    vi.useFakeTimers();
-    const hook = renderHook(() => useLandingDemo(scenario, 'normal'));
-    await tick(300);
-    expect(Object.keys(hook.result.current.curricula)).toEqual([]);
-    await tick(150);
-    expect(vi.getTimerCount()).toBe(0);
-    hook.unmount();
-  },
-);
-it('demo sources do not request an unlisted featured curriculum', async () => {
-  vi.useFakeTimers();
-  const hook = renderHook(() => useLandingDemo('aai-not-listed', 'instant'));
-  await finish();
-  expect(Object.keys(hook.result.current.curricula)).toEqual([
-    'cs-ms',
-    'ds-ms',
-  ]);
   hook.unmount();
 });
 it.each([
-  ['AAI · 4 门课', '演示：这里会打开培养方案 aai-ms'],
-  ['查看 CS 5010', '演示：这里会打开 c-cs-5010'],
+  ['AAI · 2 份方案', '演示：这里会打开培养方案 aai-ms'],
   ['去看看', '演示：这里会去 Co-op 页'],
 ])(
   'landing demo %s writes status without navigation',
@@ -156,7 +127,7 @@ it('scenario and speed changes discard old timers and status, retry replays the 
   fireEvent.change(screen.getByRole('combobox', { name: '数据' }), {
     target: { value: 'programs-503' },
   });
-  expect(screen.queryByRole('button', { name: 'AAI · 4 门课' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'AAI · 2 份方案' })).toBeNull();
   fireEvent.change(screen.getByRole('combobox', { name: '速度' }), {
     target: { value: 'forever' },
   });
@@ -175,7 +146,7 @@ it('scenario and speed changes discard old timers and status, retry replays the 
   ).toBeEmptyDOMElement();
   await finish();
   expect(screen.getByRole('button', { name: '重新加载' })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'AAI · 4 门课' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'AAI · 2 份方案' })).toBeNull();
 });
 it.each(SAMPLE_QUESTIONS.map((question, index) => ({ question, index })))(
   'sample $question switches immediately to its real R3c synthetic conversation and hands off focus',
@@ -298,7 +269,7 @@ it.each(['/search-landing-demo', '/SEARCH-LANDING-DEMO/'])(
       }),
     ).toBeInTheDocument();
     expect(
-      await screen.findByRole('button', { name: 'AAI · 4 门课' }),
+      await screen.findByRole('button', { name: 'AAI · 2 份方案' }),
     ).toBeInTheDocument();
     expect(client.getQueryCache().getAll()).toHaveLength(0);
     expect(fetch).not.toHaveBeenCalled();

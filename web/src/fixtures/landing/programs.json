@@ -1,6 +1,6 @@
 {
   "case": "programs",
-  "notes": "GET /programs: four programs, three of them featured on the landing (aai-ms, cs-ms, ds-ms); cs-ms counts an edge whose course has no row.",
+  "notes": "Synthetic program counts in API order.",
   "request": {
     "method": "GET",
     "path": "/programs",
@@ -15,7 +15,7 @@
       "department": null,
       "college": null,
       "course_count": 4,
-      "plan_count": 0,
+      "plan_count": 2,
       "warnings": [
         "legacy_seed_unverified",
         "legacy_scope_unknown"
@@ -28,7 +28,7 @@
       "department": null,
       "college": null,
       "course_count": 6,
-      "plan_count": 0,
+      "plan_count": 4,
       "warnings": [
         "legacy_seed_unverified",
         "legacy_scope_unknown"
@@ -41,7 +41,7 @@
       "department": null,
       "college": null,
       "course_count": 3,
-      "plan_count": 0,
+      "plan_count": 1,
       "warnings": [
         "legacy_seed_unverified",
         "legacy_scope_unknown"

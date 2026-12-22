@@ -13,7 +13,6 @@
       "prefix": "CS <i>MS</i>",
       "department": null,
       "college": null,
-      "course_count": 6,
       "plan_count": 4,
       "warnings": [
         "legacy_seed_unverified",
@@ -26,7 +25,6 @@
       "prefix": "DS",
       "department": null,
       "college": null,
-      "course_count": 3,
       "plan_count": 1,
       "warnings": [
         "legacy_seed_unverified",
@@ -39,7 +37,6 @@
       "prefix": "INFO",
       "department": null,
       "college": null,
-      "course_count": 0,
       "plan_count": 0,
       "warnings": [
         "legacy_seed_unverified",
@@ -52,7 +49,6 @@
       "prefix": "PJM",
       "department": null,
       "college": null,
-      "course_count": 2,
       "plan_count": 0,
       "warnings": [
         "legacy_seed_unverified",

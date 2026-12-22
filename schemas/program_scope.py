@@ -531,6 +531,146 @@ def _decide(text: str, roles: list[tuple[_Group, _Role]], selected: str | None,
     )
 
 
+# "connect" is also a verb. A separate layer over the decision above answers only when certain and
+# otherwise offers buttons. 中文：connect 也是普通动词。在上面的结果外单独加一层：看得准才答，看不准给按钮。
+_CONNECT = re.compile(r"(?<![a-z])connect(?![a-z])", re.I)
+_AAI_ROW = PROGRAM_NAMES["AAI"]
+_AAI_NAMES = "|".join(map(re.escape, sorted(
+    {"AAI", _AAI_ROW.zh, _AAI_ROW.en, *_AAI_ROW.variants, *_AAI_ROW.degrees}, key=len, reverse=True)))
+_AFTER_AAI = re.compile(rf"(?<![a-z])(?:{_AAI_NAMES})\s*(?:[-–—(]|的|里的?)?\s*$", re.I)
+_CONNECT_ASKS = re.compile(r"\s*(?:how|why|do|does|did|which|can|could|will|would|should)\b", re.I)
+_CONNECT_JOINED = re.compile(
+    r"(?:\b(?:in|for|of|into|at|about|from|the|than|vs|or|on|starting|joined|got into|"
+    r"(?:admitted|accepted|switching|transferring|applying) to)|是|读的?|选[了的]?|在|录了?|进了|报了|被|走的?|转到|转去|换到|"
+    r"申请|写着)\s*$", re.I)
+_CONNECT_VERB = re.compile(
+    r"\s*(?:起来|在一起|一?下(?![个学])|几个|一些|学长|学姐|同学|校友|老师|教授|大家|别人)"
+    r"|\s+(?:with|together|me|us|them)\b|\s+to\b(?!\s+(?:graduate|finish|complete|earn)\b)", re.I)
+_CONNECT_SUBJECT = re.compile(
+    r"(?:\b(?:i|we|you|they|me|us|to|can|could|should|would|will|help|let|courses|classes|electives|requirements)"
+    r"|怎么|咋|如何|能|会|可以|想|要|先|帮我|帮忙|互相|之间|来|去|[找和跟的]人|(?:跟|和)\s*\S[^,]{0,7})\s*$", re.I)
+_CONNECT_PROGRAM = r"路径|路线|方向|版|专业|方案|项目|(?:program|pathway|track)\b"
+_CONNECT_NOUN = re.compile(
+    rf"\s*(?:{_CONNECT_PROGRAM}|的(?=\s*\S)|这边|那边|有(?:哪些|那些|什么|几)|需要|要[修上选]|核心|必修|毕业|培养|新生|学生|"
+    r"(?:下个?|这个?|第.)学期|(?:path|plan|students?|degree|required|core|courses?|class(?:es)?|"
+    r"curriculum|electives?|first|fall|spring|semester|have|has|includes?|requires?|needs?|offers?)\b)", re.I)
+_CONNECT_ALONE = re.compile(
+    r"\s*(?:$|[^\w\s]|['’]s\b|(?!学长|学姐|同学|校友|老师|教授|人|几个|一些|大家)[\u3400-\u9fff])")
+# Both paths named, or unsure which one. 中文：两条路径都说到，或拿不准自己是哪条。
+_CONNECT_OTHER = re.compile(
+    r"普通|标准|常规|直录|直接录取|两条路|两条线|两个版本|另一套|另一条|standard|regular|direct (?:entry|admit)|"
+    r"both (?:versions|paths|pathways|tracks|plans)|非\s*connect|non-?\s*connect", re.I)
+_GAP = r"[^,;。.!?\d]*?"  # Same clause, no course number. 中文：同一分句，中间没有课号。
+_CONNECT_DOUBT = re.compile(
+    rf"(?:不确定|不知道|不清楚|没搞清|搞不清|拿不准|分不清|not sure|unsure|don['’]t know|no idea){_GAP}"
+    rf"(?:是不是|是否|算不算|还是|\bif\b){_GAP}connect|\bwhether\b{_GAP}connect|"
+    rf"(?:(?:我|自己){_GAP}(?:是不是|是否|算不算)|(?:是不是|是否|算不算){_GAP}(?:我|自己)){_GAP}connect|"
+    rf"(?:代表|说明|意味着|\bmeans?\b|怎么知道|怎么看|how can i tell|how do i know){_GAP}connect|"
+    r"可能是[^,;。.!?\d]{0,8}?connect|\bmaybe\b[^,;。.!?\d]{0,12}?connect", re.I)
+# A negation just before it asks too. 中文：前面 12 个字以内有否定，也要问。
+_CONNECT_NOT = re.compile(
+    r"(?<!是)不是|没进|没选|没录|没写|没提|不读|不走|不选|除了|\b(?:not|nothing|without|except)\b|n['’]t\b", re.I)
+# A lone Connect set against an AAI name in its clause. 中文：单独的 Connect 跟同一分句里的 AAI 之间有连接或比较的词。
+_AAI_WORD = re.compile(rf"(?<![a-z])(?:{_AAI_NAMES})(?![a-z]|\s*\d)", re.I)
+_CONNECT_LINK = re.compile(r"和|跟|与|还是|或|比|、|/|&|\b(?:and|or|vs|versus|than|from|to|compared)\b", re.I)
+_REQUIRED_FOR = re.compile(r"\brequired\b.*\bfor(?:\s+(?:the|my|an?))?\s*$", re.I)
+
+
+def _connect_kind(clause: str, match: re.Match[str]) -> tuple[str, int]:
+    """name, verb or unsure, and where the name starts. 中文：判成路径名、动词或拿不准；先中先算。"""
+    word, before, after = match[0], clause[:match.start()], clause[match.end():]
+    if aai := _AFTER_AAI.search(before):
+        # Capitalised, hyphenated or bracketed, or the object of "required for". 中文：大写、连字符、括号，或 required for 后面。
+        if (not word.islower() or re.search(r"[-–—(]\s*$", before)
+                or _NEED_BEFORE.search(before[:aai.start()])):
+            return "name", aai.start()
+        if re.match(r"\s*(?:起来|在一起|一下)", after):
+            return "verb", aai.start()
+        if re.match(r"\s+(?:(?:program|pathway|track|path|plan|degree|curriculum|required|requirements)\b"
+                    r"|students\b(?!\s+(?:with|to)\b))", after, re.I):
+            return "name", aai.start()
+        # A verb needs a subject other than the speaker before it. 中文：只看 connect 前面有没有 i／we／you。
+        if ((_CONNECT_ASKS.match(clause) or re.match(r"\s+(?:with|to|together|well)\b", after, re.I))
+                and not re.search(r"\b(?:i|we|you)\b", before, re.I)):
+            return "unsure", aai.start()
+        return "name", aai.start()
+    if _CONNECT_JOINED.search(before):
+        return "name", match.start()
+    if _CONNECT_VERB.match(after):
+        return "verb", match.start()
+    if _CONNECT_SUBJECT.search(before):
+        if re.match(rf"\s*(?:{_CONNECT_PROGRAM})", after, re.I):
+            return "name", match.start()
+        unsure = re.match(r"\s*students?\b", after, re.I) or (word[0].isupper() and not word.isupper())
+        return ("unsure" if unsure else "verb"), match.start()
+    if _CONNECT_NOUN.match(after) or (not before.strip() and _CONNECT_ALONE.match(after)):
+        return "name", match.start()
+    if before.strip() and word[0].isupper() and not word.isupper():
+        return "name", match.start()
+    return "unsure", match.start()
+
+
+def _connect_words(text: str) -> list[tuple[str, str, str, int, int]]:
+    """Each connect not read as a verb: kind, clause text before and after, and its span.
+    中文：句中不当动词的 connect：判法、分句里前后的字、位置（紧跟 AAI 时从 AAI 算起）。
+    """
+    words = []
+    for clause in re.finditer(r"[^,;。.!?；！？\n\r]+", text):
+        for match in _CONNECT.finditer(clause[0]):
+            kind, head = _connect_kind(clause[0], match)
+            if kind != "verb":
+                words.append((kind, clause[0][:head], clause[0][match.end():],
+                              clause.start() + head, clause.start() + match.end()))
+    return words
+
+
+def _with_connect(decision: ScopeDecision, text: str, roles: list[tuple[_Group, _Role]],
+                  selected: str | None, intent: Intent | None) -> ScopeDecision:
+    words = _connect_words(text)
+    if not words:
+        return decision
+    if not intent and decision.action != "plan":
+        if not any(_NEED_BEFORE.search(left) or _NEED_AFTER.match(right) or _REQUIRED_FOR.search(left)
+                   for _, left, right, _, _ in words):
+            # A course search: 「AAI Connect 的课」 reads like 「AAI 的课」. 中文：只搜课时，跟在 AAI 后面的 Connect 当没写。
+            spans = [(start + re.match(_AAI_NAMES, text[start:], re.I).end(), end) for kind, _, _, start, end in words
+                     if kind == "name" and start < end - len("connect")]
+            if not spans:
+                return decision
+            for start, end in spans:
+                text = text[:start] + " " * (end - start) + text[end:]
+            return _decide(text, [(g, _role(g)) for g in _groups(text)], selected, None)
+        intent = "requirements"
+        decision = _decide(text, roles, selected, intent)
+    # Another program asked about stays as it was; a topic or the student's identity is not one.
+    # 中文：句子里问了别的项目就照旧；方向词、自述的身份不算。
+    if decision.action == "no_plan" or any(
+        role == "target" and (set(g.codes) - {"AAI"} or "align" in g.names) for g, role in roles
+    ):
+        return decision
+    intent = decision.intent or intent
+    two = replace(_clarify(("plan:AAI-standard", "plan:AAI-Connect"), intent),
+                  course_focus=decision.course_focus, exclude=decision.exclude)
+    on_aai = decision.action == "plan" and decision.program == "AAI"
+    named = [span for g, role in roles if "AAI" in g.codes for span in g.known_spans
+             if _NAMES.get(text[span[0]:span[1]].lower()) == "AAI" and role != "identity"]
+    attached = [(start, end) for _, _, _, start, end in words if start < end - len("connect")]
+    # Both paths: 「AAI Connect」 plus another AAI, or a lone Connect linked to an AAI in its clause.
+    # 中文：两条都说到——「AAI Connect」外另提 AAI；或单独的 Connect 跟同分句的 AAI 之间有连接、比较的词。
+    other_aai = attached and any(not any(start <= s < end for start, end in attached) for s, _ in named)
+    linked = any(_CONNECT_LINK.search(gap) for _, left, right, start, end in words if start == end - len("connect")
+                 for gap in [left[m.end():] for m in list(_AAI_WORD.finditer(left))[-1:]]
+                 + [right[:m.start()] for m in [_AAI_WORD.search(right)] if m])
+    negated = any(m.end() > len(left) - 12 for _, left, _, _, _ in words for m in _CONNECT_NOT.finditer(left))
+    both = other_aai or linked or negated or _CONNECT_OTHER.search(text) or _CONNECT_DOUBT.search(text)
+    if both and (on_aai or any("AAI" in g.codes for g, _ in roles)):
+        return two
+    if on_aai:
+        return replace(decision, pathway="connect") if any(w[0] == "name" for w in words) else two
+    return replace(_clarify(("plan:AAI-Connect", "other_program"), intent),
+                   course_focus=decision.course_focus, exclude=decision.exclude)
+
+
 def _choose(decision: ScopeDecision, choice: str, seen: set[str]) -> ScopeDecision:
     """Replay exactly one offered choice. 中文：只接受本轮实际给出的候选编号。"""
     if decision.action != "clarify" or choice not in decision.candidates:
@@ -577,13 +717,14 @@ def resolve_scope(
     # 中文：过去的学习经历只记背景，不参与开课方、当前项目和冲突判断。
     background = _unique(code for g, role in roles if role in ("background", "identity") for code in g.codes)
     intent = _intent(text, has_provider=any(role in ("provider", "exclude") for _, role in roles))
-    decision = _decide(text, roles, selected_program, intent)
+    decision = _with_connect(_decide(text, roles, selected_program, intent), text, roles, selected_program, intent)
     seen: set[str] = set()
     for choice in choices:
         decision = _choose(decision, choice, seen)
     # Only annotate the final decision. Topic-only groups leave degree names such as MS in AI free.
-    # 中文：点选重放完才加注记。单独的方向词不占位，保留 MS in AI 这样的学位写法。
-    occupied = (span for group, _ in roles for span in group.known_spans)
+    # 中文：点选重放完才加注记。单独的方向词不占位，保留 MS in AI 这样的学位写法。Connect 也占位。
+    occupied = [*(span for group, _ in roles for span in group.known_spans),
+                *((start, end) for _, _, _, start, end in _connect_words(text))]
     # A verified page plan can settle a path choice without replay. Clicks recompute this guard.
     # 中文：页面已核验的方案可以直接确认路径。点候选时会用本问最终项目重算。
     program = selected_program if decision.action == "clarify" else decision.program

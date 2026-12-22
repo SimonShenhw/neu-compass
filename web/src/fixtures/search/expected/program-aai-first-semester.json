@@ -35,7 +35,7 @@
               "message": 1,
               "depth": 0,
               "kind": "markdown",
-              "value": "合成的 Applied AI 项目在旧 seed 里第一学期列了 **AAI 6600** 和 **CS 5100**。这份关系没有核实，不是正式的 Plan of Study。"
+              "value": "无法确认第一学期安排。以下课程仅供查询：**AAI 6600** 和 **CS 5100**。这份关系没有核实，不是正式的 Plan of Study。"
             },
             {
               "message": 1,
@@ -162,7 +162,7 @@
               "inlines": [
                 {
                   "t": "text",
-                  "v": "合成的 Applied AI 项目在旧 seed 里第一学期列了 "
+                  "v": "无法确认第一学期安排。以下课程仅供查询："
                 },
                 {
                   "t": "strong",
@@ -291,17 +291,17 @@
           {
             "after": "token",
             "status": "answering",
-            "text": "合成的 Applied AI 项目在旧 seed 里第一学期列了 **AAI 6600** 和 **CS 5100**。"
+            "text": "无法确认第一学期安排。以下课程仅供查询：**AAI 6600** 和 **CS 5100**。"
           },
           {
             "after": "token",
             "status": "answering",
-            "text": "合成的 Applied AI 项目在旧 seed 里第一学期列了 **AAI 6600** 和 **CS 5100**。这份关系没有核实，不是正式的 Plan of Study。"
+            "text": "无法确认第一学期安排。以下课程仅供查询：**AAI 6600** 和 **CS 5100**。这份关系没有核实，不是正式的 Plan of Study。"
           },
           {
             "after": "done",
             "status": "done",
-            "text": "合成的 Applied AI 项目在旧 seed 里第一学期列了 **AAI 6600** 和 **CS 5100**。这份关系没有核实，不是正式的 Plan of Study。"
+            "text": "无法确认第一学期安排。以下课程仅供查询：**AAI 6600** 和 **CS 5100**。这份关系没有核实，不是正式的 Plan of Study。"
           }
         ]
       ],
@@ -313,7 +313,7 @@
           },
           {
             "role": "assistant",
-            "content": "合成的 Applied AI 项目在旧 seed 里第一学期列了 **AAI 6600** 和 **CS 5100**。这份关系没有核实，不是正式的 Plan of Study。"
+            "content": "无法确认第一学期安排。以下课程仅供查询：**AAI 6600** 和 **CS 5100**。这份关系没有核实，不是正式的 Plan of Study。"
           }
         ],
         "context_course_ids": [

@@ -22,7 +22,7 @@ const FIELDS = [
 ] as const;
 // Streamlit's size budget for the eight values together, in characters.
 const MAX_LINK_CHARS = 2048;
-const PATHWAYS = ['standard', 'align', 'bridge'] as const;
+const PATHWAYS = ['standard', 'align', 'bridge', 'connect'] as const;
 
 // The exact plan a link names (schemas/plan_selection.py PlanSelection).
 export interface PlanLink {
@@ -141,9 +141,7 @@ export function matchProgramRef(
   return byPrefix.length === 1 ? byPrefix[0]!.program_id : null;
 }
 
-// What the program pages say about the link they were opened from: Streamlit's MESSAGES, without the emoji or inside
-// words such as 「旧 seed」. A broken link opens the list; every other outcome opens the program, with no plan chosen
-// unless it is exactly the one shared (the user's choice, 10-27).
+// Only an exact match restores the shared selection.
 export const PLAN_LINK_NOTICES = {
   invalid:
     '这个方案分享链接的参数缺失、重复或互相冲突，没有选择方案；请在下面打开项目，再自己选择。',
@@ -152,7 +150,7 @@ export const PLAN_LINK_NOTICES = {
   stale: '分享的方案的范围或内容版本已经变了；没有自动换成新版本，请重新选择。',
   unusable:
     '这个项目的方案身份、范围或格式校验没有通过，无法确认分享的方案；没有选择方案。',
-  unavailable: '现在取不到这个项目的版本化方案；没有用其他年度或旧课程表代替。',
+  unavailable: '现在取不到这个项目的版本化方案；没有用其他年度的方案代替。',
   draft: '分享的方案还没有完成来源对照；没有按链接选上。',
   ready:
     '已经按分享链接选上这份方案和它的内容版本；这不是你的适用年度或个人资格的确认。',

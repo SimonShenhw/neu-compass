@@ -39,8 +39,6 @@ export interface DetailEvent {
   after?: string;
   href?: string | null;
   items?: string[];
-  badge?: string;
-  semester?: string | null;
 }
 export function readDetail(container: HTMLElement): DetailEvent[] {
   return [...container.querySelectorAll<HTMLElement>('[data-kind]')]
@@ -104,13 +102,6 @@ export function readDetail(container: HTMLElement): DetailEvent[] {
           return {
             ...base,
             items: [...e.children].map((child) => child.textContent!),
-          };
-        case 'program_row':
-          return {
-            ...base,
-            name: text('[data-program-name]'),
-            badge: text('[data-badge]'),
-            semester: e.querySelector('[data-semester]')?.textContent ?? null,
           };
         case 'requisites_panel':
           return base;

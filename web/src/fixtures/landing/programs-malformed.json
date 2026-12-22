@@ -1,6 +1,6 @@
 {
   "case": "programs-malformed",
-  "notes": "The second program's course_count is the string \"6\": the list fails the check, so neither program row nor starter row is shown.",
+  "notes": "The plan count is a string, so the list fails validation.",
   "request": {
     "method": "GET",
     "path": "/programs",
@@ -15,7 +15,7 @@
       "department": null,
       "college": null,
       "course_count": 4,
-      "plan_count": 0,
+      "plan_count": 2,
       "warnings": [
         "legacy_seed_unverified",
         "legacy_scope_unknown"
@@ -28,7 +28,7 @@
       "department": null,
       "college": null,
       "course_count": "6",
-      "plan_count": 0,
+      "plan_count": "6",
       "warnings": [
         "legacy_seed_unverified",
         "legacy_scope_unknown"
@@ -41,7 +41,7 @@
       "department": null,
       "college": null,
       "course_count": 3,
-      "plan_count": 0,
+      "plan_count": 1,
       "warnings": [
         "legacy_seed_unverified",
         "legacy_scope_unknown"
@@ -63,5 +63,5 @@
   ],
   "failure": null,
   "derived_from": "programs",
-  "edit": "The second program's course_count is the string \"6\": the list fails the check, so neither program row nor starter row is shown."
+  "edit": "The plan count is a string, so the list fails validation."
 }

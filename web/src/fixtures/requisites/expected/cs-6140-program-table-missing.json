@@ -377,7 +377,7 @@
           "part": "requisites",
           "depth": 1,
           "kind": "caption",
-          "value": "项目上下文未提供或存储尚不可用；不从旧 seed 猜条件。"
+          "value": "项目上下文未提供或存储尚不可用。"
         },
         {
           "part": "legacy",
@@ -645,7 +645,7 @@
           "part": "requisites",
           "depth": 1,
           "kind": "note",
-          "text": "项目上下文未提供或存储尚不可用；不从旧 seed 猜条件。"
+          "text": "项目上下文未提供或存储尚不可用。"
         },
         {
           "part": "legacy",
@@ -887,7 +887,7 @@
           "part": "requisites",
           "depth": 1,
           "kind": "caption",
-          "value": "项目上下文未提供或存储尚不可用；不从旧 seed 猜条件。"
+          "value": "项目上下文未提供或存储尚不可用。"
         },
         {
           "part": "legacy",
@@ -1125,7 +1125,7 @@
           "part": "requisites",
           "depth": 1,
           "kind": "note",
-          "text": "项目上下文未提供或存储尚不可用；不从旧 seed 猜条件。"
+          "text": "项目上下文未提供或存储尚不可用。"
         },
         {
           "part": "legacy",

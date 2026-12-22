@@ -24,11 +24,6 @@
     },
     {
       "depth": 0,
-      "kind": "caption",
-      "value": "版本化规则与旧 seed 分开浏览；规则展示不是个人选课资格审核"
-    },
-    {
-      "depth": 0,
       "kind": "button",
       "value": "← 所有培养方案",
       "key": "prog-back"
@@ -56,9 +51,9 @@
       "options": [
         "请明确选择；不默认最新版本",
         "boston · Catalog 2026-2027 · Align · Synthetic <b>AI</b>  concentration\nline",
-        "boston · Catalog 2026-2027 · Bridge · 共同部分／未限定 concentration",
-        "boston · Catalog 2026-2027 · 普通 MS · 共同部分／未限定 concentration",
-        "boston · Catalog 2025-2026 · 普通 MS · 共同部分／未限定 concentration"
+        "boston · Catalog 2026-2027 · Bridge · 未分方向",
+        "boston · Catalog 2026-2027 · 普通 · 未分方向",
+        "boston · Catalog 2025-2026 · 普通 · 未分方向"
       ],
       "selected": "boston · Catalog 2026-2027 · Align · Synthetic <b>AI</b>  concentration\nline"
     },
@@ -134,11 +129,6 @@
     },
     {
       "depth": 0,
-      "kind": "caption",
-      "value": "以下是旧 seed 的课程分类与学期建议，未经官方核验；校区/年度/路径未知。"
-    },
-    {
-      "depth": 0,
       "kind": "expander",
       "value": "🔗 分享这个培养方案 · Share"
     },
@@ -151,83 +141,13 @@
       "depth": 1,
       "kind": "caption",
       "value": "链接定位已选方案的完整范围和当前内容版本；不是个人适用性或资格证明。"
-    },
-    {
-      "depth": 0,
-      "kind": "markdown",
-      "value": "**旧 seed：第 1 学期建议（未核验）**"
-    },
-    {
-      "depth": 0,
-      "kind": "html",
-      "value": "<div class=\"nc-result-card\"><span class=\"nc-result-code\">CS 5010</span> <span class=\"nc-result-name\">Programming &lt;b&gt;Design&lt;/b&gt; Paradigm</span> <span class=\"nc-badge\" style=\"background:#FFF1E6;color:#E8731A;\">核心 · core</span><div style=\"color:#8A94A6;font-size:0.78rem;margin-top:2px;\">Edge note with &lt;i&gt;HTML&lt;/i&gt; second line</div></div>"
-    },
-    {
-      "depth": 0,
-      "kind": "button",
-      "value": "查看",
-      "key": "progcourse-cs-ms-c-cs-5010"
-    },
-    {
-      "depth": 0,
-      "kind": "html",
-      "value": "<div class=\"nc-result-card\"><span class=\"nc-result-code\">CS 5800</span> <span class=\"nc-result-name\">Algorithms</span> <span class=\"nc-badge\" style=\"background:#FFF1E6;color:#E8731A;\">核心 · core</span></div>"
-    },
-    {
-      "depth": 0,
-      "kind": "button",
-      "value": "查看",
-      "key": "progcourse-cs-ms-c-cs-5800"
-    },
-    {
-      "depth": 0,
-      "kind": "markdown",
-      "value": "**旧 seed：第 2 学期建议（未核验）**"
-    },
-    {
-      "depth": 0,
-      "kind": "html",
-      "value": "<div class=\"nc-result-card\"><span class=\"nc-result-code\">CS 5200</span> <span class=\"nc-result-name\">Database Management Systems</span> <span class=\"nc-badge\" style=\"background:#E6F7EE;color:#18A058;\">选修池 · elective</span></div>"
-    },
-    {
-      "depth": 0,
-      "kind": "button",
-      "value": "查看",
-      "key": "progcourse-cs-ms-c-cs-5200"
-    },
-    {
-      "depth": 0,
-      "kind": "html",
-      "value": "<div class=\"nc-result-card\"><span class=\"nc-result-code\">CS 6140</span> <span class=\"nc-result-name\">Machine Learning</span> <span class=\"nc-badge\" style=\"background:#FFF1E6;color:#E8731A;\">核心 · core</span></div>"
-    },
-    {
-      "depth": 0,
-      "kind": "button",
-      "value": "查看",
-      "key": "progcourse-cs-ms-c-cs-6140"
-    },
-    {
-      "depth": 0,
-      "kind": "markdown",
-      "value": "**未提供推荐学期（不等于任意学期都可修）**"
-    },
-    {
-      "depth": 0,
-      "kind": "html",
-      "value": "<div class=\"nc-result-card\"><span class=\"nc-result-code\">CS 7990</span> <span class=\"nc-result-name\">Thesis</span> <span class=\"nc-badge\" style=\"background:#F0EBFF;color:#7B61FF;\">毕业项目 · capstone</span></div>"
-    },
-    {
-      "depth": 0,
-      "kind": "button",
-      "value": "查看",
-      "key": "progcourse-cs-ms-c-cs-7990"
     }
   ],
   "visible": [
     {
       "depth": 0,
       "kind": "note",
-      "text": "版本化规则与旧课程表分开浏览；规则展示不是个人选课资格审核"
+      "text": "请按校区、目录年度和路径选择官方方案。本站不判断个人选课资格。"
     },
     {
       "depth": 0,
@@ -254,9 +174,9 @@
       "options": [
         "请明确选择；不默认最新版本",
         "boston · Catalog 2026-2027 · Align · Synthetic <b>AI</b>  concentration\nline",
-        "boston · Catalog 2026-2027 · Bridge · 共同部分／未限定 concentration",
-        "boston · Catalog 2026-2027 · 普通 MS · 共同部分／未限定 concentration",
-        "boston · Catalog 2025-2026 · 普通 MS · 共同部分／未限定 concentration"
+        "boston · Catalog 2026-2027 · Bridge · 未分方向",
+        "boston · Catalog 2026-2027 · 普通 · 未分方向",
+        "boston · Catalog 2025-2026 · 普通 · 未分方向"
       ],
       "value": "boston · Catalog 2026-2027 · Align · Synthetic <b>AI</b>  concentration\nline"
     },
@@ -283,7 +203,7 @@
     {
       "depth": 0,
       "kind": "text",
-      "text": "- 任一分支（OR）：Synthetic align options\n  - CS 5800：Algorithms option (synthetic)\n  - 可选分支：Synthetic thesis branch（Only for students who choose the thesis option (synthetic)；不是共同必修）\n    - CS 7990：Thesis (synthetic)\n  - 组选：Synthetic area electives（至少 2 门；至少 2 个领域；不是所有候选均必修）\n    候选：CS 5200、CS 6140\n    领域 Systems：CS 5200\n    领域 Learning：CS 6140\n  - 条件（需核实，未自动判定）：Condition with <b>HTML</b> and javascript:alert(1)"
+      "text": "任选其中一组：Synthetic align optionsCS 5800：Algorithms option (synthetic)可选：Synthetic thesis branch（满足这个条件才算：Only for students who choose the thesis option (synthetic)）CS 7990：Thesis (synthetic)从下面选：至少 2 门，至少 2 个领域，不是每门都要修（Synthetic area electives）候选：CS 5200、CS 6140领域 Systems：CS 5200领域 Learning：CS 6140条件（要自己核实）：Condition with <b>HTML</b> and javascript:alert(1)"
     },
     {
       "depth": 0,
@@ -318,11 +238,6 @@
     },
     {
       "depth": 0,
-      "kind": "note",
-      "text": "以下是旧课程表的课程分类与学期建议，未经官方核验；校区/年度/路径未知。"
-    },
-    {
-      "depth": 0,
       "kind": "disclosure",
       "text": "分享这个培养方案"
     },
@@ -335,91 +250,6 @@
       "depth": 1,
       "kind": "note",
       "text": "链接定位已选方案的完整范围和当前内容版本；不是个人适用性或资格证明。"
-    },
-    {
-      "depth": 0,
-      "kind": "heading",
-      "text": "旧课程表：第 1 学期建议（未核验）"
-    },
-    {
-      "depth": 0,
-      "kind": "course",
-      "code": "CS 5010",
-      "name": "Programming <b>Design</b> Paradigm",
-      "badge": "核心 · core",
-      "notes": null
-    },
-    {
-      "depth": 0,
-      "kind": "button",
-      "text": "查看",
-      "course_id": "c-cs-5010"
-    },
-    {
-      "depth": 0,
-      "kind": "course",
-      "code": "CS 5800",
-      "name": "Algorithms",
-      "badge": "核心 · core",
-      "notes": null
-    },
-    {
-      "depth": 0,
-      "kind": "button",
-      "text": "查看",
-      "course_id": "c-cs-5800"
-    },
-    {
-      "depth": 0,
-      "kind": "heading",
-      "text": "旧课程表：第 2 学期建议（未核验）"
-    },
-    {
-      "depth": 0,
-      "kind": "course",
-      "code": "CS 5200",
-      "name": "Database Management Systems",
-      "badge": "选修池 · elective",
-      "notes": null
-    },
-    {
-      "depth": 0,
-      "kind": "button",
-      "text": "查看",
-      "course_id": "c-cs-5200"
-    },
-    {
-      "depth": 0,
-      "kind": "course",
-      "code": "CS 6140",
-      "name": "Machine Learning",
-      "badge": "核心 · core",
-      "notes": null
-    },
-    {
-      "depth": 0,
-      "kind": "button",
-      "text": "查看",
-      "course_id": "c-cs-6140"
-    },
-    {
-      "depth": 0,
-      "kind": "heading",
-      "text": "未提供推荐学期（不等于任意学期都可修）"
-    },
-    {
-      "depth": 0,
-      "kind": "course",
-      "code": "CS 7990",
-      "name": "Thesis",
-      "badge": "毕业项目 · capstone",
-      "notes": null
-    },
-    {
-      "depth": 0,
-      "kind": "button",
-      "text": "查看",
-      "course_id": "c-cs-7990"
     }
   ]
 }

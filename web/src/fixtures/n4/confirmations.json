@@ -144,6 +144,46 @@
       }
     ]
   },
+  "aaiPathZh": {
+    "status_code": 409,
+    "error_type": "conflict",
+    "reason": "program_ambiguous",
+    "detail": "Synthetic detail",
+    "result": "needs_confirmation",
+    "lang": "zh",
+    "candidates": [
+      {
+        "id": "plan:AAI-Connect",
+        "type": "plan",
+        "label": "AAI Connect"
+      },
+      {
+        "id": "other_program",
+        "type": "other",
+        "label": "其他项目"
+      }
+    ]
+  },
+  "aaiPathEn": {
+    "status_code": 409,
+    "error_type": "conflict",
+    "reason": "program_ambiguous",
+    "detail": "Synthetic detail",
+    "result": "needs_confirmation",
+    "lang": "en",
+    "candidates": [
+      {
+        "id": "plan:AAI-standard",
+        "type": "plan",
+        "label": "Standard AAI"
+      },
+      {
+        "id": "plan:AAI-Connect",
+        "type": "plan",
+        "label": "AAI Connect"
+      }
+    ]
+  },
   "planZh": {
     "status_code": 409,
     "error_type": "conflict",

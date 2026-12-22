@@ -32,7 +32,7 @@ class PlanSelection(BaseModel):
     plan_id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,99}$")
     campus: str = Field(pattern=r"^[a-z][a-z0-9-]{0,39}$")
     catalog_year: str = Field(pattern=r"^\d{4}-\d{4}$")
-    pathway: Literal["standard", "align", "bridge"]
+    pathway: Literal["standard", "align", "bridge", "connect"]
     concentration: str | None = Field(default=None, min_length=1, max_length=100)
     plan_content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 

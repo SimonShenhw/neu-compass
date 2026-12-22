@@ -8,21 +8,21 @@ const frozen = {
   'expected/cs-5008-one-year-repeated-leaf.json':
     '95608b143637cf1b9b112137021d3ac0b6a8215a29f8ca1199306761574584cc',
   'expected/cs-5800-nothing-listed.json':
-    '85743d6c161f719de9737f930e039fcbd75aabaf3072f6d3d9f53cd9c62c0cc6',
+    '03842f4ee2637069f0a64f8eb261b4d4e2ccbd9f91a7621685313afdfadefe5d',
   'expected/cs-6140-legacy-catalog-listing.json':
     'f1a1c5c76db24cb3b70ce77d28451aac71ef0ea032e807601a6474eae52385c5',
   'expected/cs-6140-program-table-broken.json':
     '01b6f5e2915d9963b53342705dca90888519b05e1173498699fc74a84b24f059',
   'expected/cs-6140-program-table-missing.json':
-    '6ecae6beb7ec03c726ce563ba8fe0935e364aa4a396b63ae87f534bdceca84d4',
+    '5cf04479da6200572a0f5b09fe5857316f6f112666334016b551cb6db44d9c1f',
   'expected/cs-6140-requisites-table-broken.json':
     '0b3314c010bca582c514c48e3b46e865265e32b516c265fe93de301856134f51',
   'expected/cs-6140-requisites-table-missing.json':
     '494266f124789cb187b97fd4a41880a5064bda46ffb19ceccffb5b6a8514812f',
   'expected/cs-6140-two-years.json':
-    '3ae0a3ecac37e2798d383e19c45e08bd9db5817771a4e96fc75d698bc7cdc99d',
+    '62e9238e9badda04bfc9fb1f0455de31a535b24b88c6fca47752eb857add8c9b',
   'expected/cs-6220-one-unusable-row.json':
-    '6e72cc8a42631f47f2bd4e69dbc45c3052c31d8349e138415393ce4a74d46561',
+    'd18d143c8428a1579c5f3805a151ec6e4fffc44ba22b4fbc5e19d72fda274a94',
   'expected/cs-7800-legacy-edges-only.json':
     '5b2e4e7a3d70ade40e034e89cb983c6a95c805fe294cbc1625e8eabe7479e046',
   'expected/derived-foreign-plan-link.json':
@@ -30,7 +30,7 @@ const frozen = {
   'expected/derived-foreign-source-link.json':
     '7c5d5af6241a16c437302f7f22daf11d59d8f81c77d6e003750bf3ddfee58a63',
   'expected/derived-identity-mismatch.json':
-    'ab17e73215b0c897b968bfb5e5aff470022f581020d599c66bdab6328a8f778a',
+    '027eb655b85a6580cf65463e44476a6e12b6ffee07561ac11034c01322e02a17',
   'expected/derived-invalid-tree.json':
     '0d20af682600bc74a32e555150bd7f037e8cddd347caa7033e46c7f2e6194c3e',
   'expected/derived-older-api-no-requisites.json':

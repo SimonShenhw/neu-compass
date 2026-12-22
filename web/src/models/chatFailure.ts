@@ -55,7 +55,7 @@ function candidate(v: unknown): v is ScopeCandidate {
         v.id,
       );
     case 'plan':
-      return v.id === 'plan:CS-standard' || v.id === 'plan:CS-Align';
+      return match(/plan:(AAI|CS|DS|INFO)-[A-Za-z]{1,20}/, v.id);
     case 'other':
       return match(/other_(program|department|plan)/, v.id);
     default:
@@ -87,7 +87,9 @@ export function scopeConfirmation(v: unknown): ScopeConfirmation | null {
   )
     return null;
   const more =
-    first.id === 'plan:CS-Align' ? 'other_program' : `other_${first.type}`;
+    first.type === 'plan' && !first.plan
+      ? 'other_program'
+      : `other_${first.type}`;
   for (const item of items) {
     if (item.type === 'other') {
       if (item !== items.at(-1) || item.id !== more) return null;

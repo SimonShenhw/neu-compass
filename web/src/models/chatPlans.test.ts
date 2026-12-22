@@ -57,7 +57,9 @@ it('offers nothing for another program, without the plan table, or for a broken 
   expect(chatPlans({ ...body, plan_schema_available: false }, 'cs-ms')).toEqual(
     [],
   );
-  expect(chatPlans({ ...body, semesters: 'x' }, 'cs-ms')).toEqual([]);
+  expect(chatPlans({ ...body, semesters: 'x' }, 'cs-ms')).toEqual(
+    chatPlans(body, 'cs-ms'),
+  );
   expect(chatPlans(undefined, 'cs-ms')).toEqual([]);
 });
 

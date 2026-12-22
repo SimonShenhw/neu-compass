@@ -1,6 +1,6 @@
 {
   "case": "curriculum-cs-ms-text-edge",
-  "notes": "HTML, Markdown and odd whitespace in the curriculum notes, a course name, an edge note, and in the align plan's concentration, notes, excerpt and a rule label: all plain text. The align plan's revision is recomputed (the API would give the new one).",
+  "notes": "HTML, Markdown and odd whitespace in the curriculum notes and in the align plan's concentration, notes, excerpt and a rule label: all plain text. The align plan's revision is recomputed (the API would give the new one).",
   "request": {
     "method": "GET",
     "path": "/programs/cs-ms"
@@ -11,58 +11,6 @@
     "full_name": "MS in Computer Science (synthetic)",
     "prefix": "CS",
     "notes": "Notes  with\u001coddspaces﻿and  <i>tags</i>\n\n[link](https://example.com)",
-    "semesters": [
-      {
-        "semester": 1,
-        "courses": [
-          {
-            "course_id": "c-cs-5010",
-            "primary_code": "CS 5010",
-            "primary_name": "Programming <b>Design</b>\nParadigm",
-            "requirement_type": "core",
-            "notes": "Edge note with <i>HTML</i>\nsecond line"
-          },
-          {
-            "course_id": "c-cs-5800",
-            "primary_code": "CS 5800",
-            "primary_name": "Algorithms",
-            "requirement_type": "core",
-            "notes": null
-          }
-        ]
-      },
-      {
-        "semester": 2,
-        "courses": [
-          {
-            "course_id": "c-cs-5200",
-            "primary_code": "CS 5200",
-            "primary_name": "Database Management Systems",
-            "requirement_type": "elective_pool",
-            "notes": null
-          },
-          {
-            "course_id": "c-cs-6140",
-            "primary_code": "CS 6140",
-            "primary_name": "Machine Learning",
-            "requirement_type": "core",
-            "notes": null
-          }
-        ]
-      },
-      {
-        "semester": null,
-        "courses": [
-          {
-            "course_id": "c-cs-7990",
-            "primary_code": "CS 7990",
-            "primary_name": "Thesis",
-            "requirement_type": "capstone",
-            "notes": null
-          }
-        ]
-      }
-    ],
     "plans": [
       {
         "plan_id": "cs-ms-boston-2026-2027-align",
@@ -391,5 +339,5 @@
     "cs-ms-boston-2025-2026-standard": "8d769db5672591d0980041ff4f77764b0a1ab3b9b9c24ee650e1c675438acf71"
   },
   "derived_from": "curriculum-cs-ms",
-  "edit": "HTML, Markdown and odd whitespace in the curriculum notes, a course name, an edge note, and in the align plan's concentration, notes, excerpt and a rule label: all plain text. The align plan's revision is recomputed (the API would give the new one)."
+  "edit": "HTML, Markdown and odd whitespace in the curriculum notes and in the align plan's concentration, notes, excerpt and a rule label: all plain text. The align plan's revision is recomputed (the API would give the new one)."
 }

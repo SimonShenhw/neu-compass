@@ -148,7 +148,7 @@ it('an address that names no course is a course page saying so, not a route 404'
   page('/COURSE/UNKNOWN/');
   expect(
     await screen.findByText(
-      '链接指向的课程「UNKNOWN」没找到：可能已经停开，或者链接被截断了。',
+      '没有找到课程「UNKNOWN」：本站可能没有收录，也可能已经停开，或者链接不完整。',
     ),
   ).toBeInTheDocument();
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
@@ -157,7 +157,7 @@ it('an address that names no course is a course page saying so, not a route 404'
   expect(screen.getByRole('form', { name: '提问' })).toBeInTheDocument();
   expect(screen.queryByText('404 · 找不到这个页面')).not.toBeInTheDocument();
 });
-it('all seven comparison rows remain visible and removal keeps other columns', async () => {
+it('all six comparison rows remain visible and removal keeps other columns', async () => {
   const user = userEvent.setup();
   page('/compare-demo');
   expect(screen.queryByRole('switch')).not.toBeInTheDocument();
@@ -167,7 +167,6 @@ it('all seven comparison rows remain visible and removal keeps other columns', a
     '先修／共修',
     '主题',
     '考核构成',
-    '在培养方案里的位置',
     '缺的数据',
   ]);
   await user.click(screen.getByRole('button', { name: '移出 CS 6140' }));

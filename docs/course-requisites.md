@@ -46,6 +46,10 @@
 
 转移机器需要受控恢复相同 HTML/sidecar；仅 Git 中的 manifest 不足以复核。重抓不同 bytes 时，先人工检查来源/版次与新结果，再修订公开元数据，不拿新内容覆盖旧摘要文件或跳过检查。
 
+### AAI 院系页（2026-12-22）
+
+manifest 新增 [AAI](https://catalog.northeastern.edu/course-descriptions/aai/)（标题 `Applied Artificial Intelligence - CPS (AAI)`），同样 `campus=null`；原文照旧不进 Git。按现成解析器的语法逐条对照原文，AAI 5000 级以上共 31 门课：11 门先修解析得出（AAI 6620、6630、6655、6660、6670、6680、6690、6710、6720、6730、6980，都是单门或用「;」连起来的几门、各带 C- 最低成绩）；**AAI 6665 一门 unparsed**：原文在同一层同时用「;」和 or（四门 AAI 核心加 AAI 6640，或括号里的 EAI 6600–6640），解析器按 `ambiguous_precedence` 整段保留，不猜优先级；其余 19 门目录没列先修段，记为 `not_listed`，不等于没有要求。解析器没有改。manifest 一次要核全部院系，来源目录里缺 CS/DS/INFO 任何一页时报告整体失败，不只看 AAI。
+
 ## 离线报告与退出码
 
 `scripts/audit_course_requisites.py` 要求显式 manifest、来源目录和课程列表；不访问网络、不打开数据库、不写报告文件。所有 manifest 输入先校验 SHA/长度/URL/标题/版次/原始 UTC 时间等一致性；重复院系、混合年度、缺失/重复课程、坏来源或选中课程块身份无法识别都失败，不取第一项或只输出剩余成功项。

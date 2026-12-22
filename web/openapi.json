@@ -2420,7 +2420,8 @@
             "enum": [
               "standard",
               "align",
-              "bridge"
+              "bridge",
+              "connect"
             ],
             "title": "Pathway",
             "type": "string"
@@ -2531,7 +2532,8 @@
             "enum": [
               "standard",
               "align",
-              "bridge"
+              "bridge",
+              "connect"
             ],
             "title": "Pathway",
             "type": "string"
@@ -2710,7 +2712,8 @@
             "enum": [
               "standard",
               "align",
-              "bridge"
+              "bridge",
+              "connect"
             ],
             "title": "Pathway",
             "type": "string"
@@ -2942,7 +2945,8 @@
             "enum": [
               "standard",
               "align",
-              "bridge"
+              "bridge",
+              "connect"
             ],
             "title": "Pathway",
             "type": "string"
@@ -4067,7 +4071,8 @@
             "enum": [
               "standard",
               "align",
-              "bridge"
+              "bridge",
+              "connect"
             ],
             "title": "Pathway",
             "type": "string"
@@ -5143,7 +5148,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "pattern": "^(standard|align|bridge)$",
+                  "pattern": "^(standard|align|bridge|connect)$",
                   "type": "string"
                 },
                 {

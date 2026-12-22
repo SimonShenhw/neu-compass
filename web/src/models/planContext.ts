@@ -33,7 +33,7 @@ export interface PlanContext {
   plan_id: string;
   campus: string;
   catalog_year: string;
-  pathway: 'standard' | 'align' | 'bridge';
+  pathway: 'standard' | 'align' | 'bridge' | 'connect';
   concentration: string | null;
   plan_content_sha256: string;
   coverage: 'partial' | 'complete';
@@ -113,7 +113,8 @@ export function parsePlanContext(
     !year(v.catalog_year) ||
     (v.pathway !== 'standard' &&
       v.pathway !== 'align' &&
-      v.pathway !== 'bridge') ||
+      v.pathway !== 'bridge' &&
+      v.pathway !== 'connect') ||
     (v.concentration !== null &&
       !(
         boundedText(v.concentration, 1, 100) && v.concentration.trim() !== ''

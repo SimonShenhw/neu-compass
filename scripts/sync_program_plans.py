@@ -1,6 +1,8 @@
 """Validate/add scoped plan documents to an EXISTING DB; read-only by default.
 
---commit creates only v1.5 and stores all documents in one transaction.
+--commit creates only v1.5 and stores all documents in one transaction. A plan table built
+before the Connect pathway is rebuilt from init.sql in that same transaction, rows copied
+unchanged; the report then carries "rebuilt_for_connect" (dry run too).
 No network, no guessed source URLs, no legacy seed/course/index rewrites.
 A file that would replace a fingerprinted or source-checked plan with a weaker
 version (e.g. the core layer re-run after the extended one), or a fingerprinted
@@ -10,13 +12,15 @@ warnings go to stderr.
 中文：只对显式数据库操作；先副本演练，不自动替换运行库。若会用较弱版本覆盖已带指纹
 或已 source_checked 的方案（例如在 extended 之后单独重跑 core），或用更早的抓取覆盖
 带指纹的抓取，整份文件被拒绝（dry-run 同样）；确需覆盖时显式加 --allow-downgrade。
-成功时 stdout 只有 JSON 报告，告警写到 stderr。
+成功时 stdout 只有 JSON 报告，告警写到 stderr。Connect 加进来以前建的方案表，commit 时在同一事务里
+按 init.sql 重建、旧行照抄；需要重建时报告多一个 rebuilt_for_connect（dry-run 也报）。
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -41,6 +45,30 @@ def migration_sql() -> str:
     return schema_block("PROGRAM_PLANS_V1_5")
 
 
+COLUMNS = "plan_id, program_id, campus, catalog_year, pathway, concentration, document, content_hash"
+
+
+def lacks_connect(conn: sqlite3.Connection) -> bool:
+    """A table built before the Connect pathway existed still rejects it in its CHECK.
+    中文：Connect 加进来之前建的表，CHECK 里没有 connect，存不进去。
+    """
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='program_plans'").fetchone()
+    return row is not None and "'connect'" not in row[0]
+
+
+def rebuild_for_connect(conn: sqlite3.Connection) -> None:
+    """SQLite cannot alter a CHECK, so rebuild the table from init.sql inside the open write transaction; nothing else
+    references it. 中文：SQLite 改不了 CHECK，就在已开的写事务里按 init.sql 原样重建这张表、照抄旧行；没有别的对象引用它。
+    """
+    create = re.search(r"CREATE TABLE IF NOT EXISTS program_plans \(.*?\)\s*;", migration_sql(), re.S)
+    if create is None:
+        raise ValueError("init.sql has no program_plans table")
+    conn.execute("ALTER TABLE program_plans RENAME TO program_plans_before_connect")
+    conn.execute(create[0])
+    conn.execute(f"INSERT INTO program_plans({COLUMNS}) SELECT {COLUMNS} FROM program_plans_before_connect")
+    conn.execute("DROP TABLE program_plans_before_connect")
+
+
 def sync_plans(db_path: str | Path, plan_file: str | Path, *, commit: bool = False, source_dir: str | Path | None = None,
                allow_downgrade: bool = False) -> dict:
     path = Path(db_path).resolve(strict=True)
@@ -62,8 +90,13 @@ def sync_plans(db_path: str | Path, plan_file: str | Path, *, commit: bool = Fal
         report = {"records": len(plans), "schema_missing": not repo.available(), "committed": commit, "would_store": 0, "stored": 0}
         if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='programs'").fetchone():
             raise ValueError("Existing program schema required")
+        rebuild = lacks_connect(conn)
+        if rebuild:
+            report["rebuilt_for_connect"] = True
         if commit:
             begin_schema_migration(conn, migration_sql())
+            if rebuild:
+                rebuild_for_connect(conn)
         # The whole file is checked before the first write, inside the write
         # transaction when committing, so a refusal lists every affected plan. Slots
         # are checked first, from the row columns exactly as store() does, so a

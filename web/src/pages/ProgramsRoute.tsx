@@ -176,17 +176,6 @@ function freshLoad(query: {
     : { status: 'ready', data: query.data };
 }
 
-function codeOf(
-  parsed: ReturnType<typeof parseCurriculum> | null,
-  courseId: string,
-) {
-  if (parsed?.kind !== 'ok') return null;
-  for (const group of parsed.data.semesters)
-    for (const course of group.courses)
-      if (course.course_id === courseId) return course.primary_code;
-  return null;
-}
-
 // A course's code in the draft's answer, for its page (the answer has one for every course it shows).
 function draftCode(answer: unknown, courseId: string) {
   const read = answer === null ? null : parseDraftAnswer(answer);
@@ -446,9 +435,6 @@ export function ProgramRoute() {
             exact: true,
           });
         }}
-        onViewCourse={(courseId) =>
-          openCourse(courseId, codeOf(parsed, courseId) ?? courseId)
-        }
         draft={draft}
         planRef={handOff}
         selectRef={handOff}

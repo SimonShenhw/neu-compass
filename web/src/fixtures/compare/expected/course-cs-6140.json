@@ -83,16 +83,6 @@
         "没有记录"
       ]
     ],
-    "在培养方案里的位置": [
-      [
-        "main",
-        "MS in Computer Science (synthetic) 选修池 · elective"
-      ],
-      [
-        "note",
-        "旧 seed 关系，未核验；不是正式方案，不判断注册或毕业资格。"
-      ]
-    ],
     "缺的数据": [
       [
         "main",
@@ -114,13 +104,6 @@
     "supervised learning",
     "neural networks",
     "reinforcement learning"
-  ],
-  "program_context": [
-    [
-      "MS in Computer Science (synthetic)",
-      "选修池 · elective",
-      null
-    ]
   ],
   "requisite_summary": [
     "已记录 Catalog 年份：2026-2027、2025-2026",

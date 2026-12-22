@@ -1,16 +1,18 @@
 import * as RadixSelect from '@radix-ui/react-select';
 import { Check, ChevronDown, ChevronUp } from 'lucide-react';
-import { useId } from 'react';
+import { useId, type Ref } from 'react';
 import styles from './Select.module.css';
 
 export type SelectOption = { value: string; label: string };
 export function Select({
+  ref,
   label,
   value,
   onChange,
   options,
   disabled = false,
 }: {
+  ref?: Ref<HTMLButtonElement>;
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -26,6 +28,7 @@ export function Select({
       disabled={disabled}
     >
       <RadixSelect.Trigger
+        ref={ref}
         className={styles.trigger}
         aria-labelledby={`${labelId} ${valueId}`}
       >

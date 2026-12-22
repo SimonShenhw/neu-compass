@@ -43,10 +43,8 @@ import {
 
 const BRIDGE = 'cs-ms-boston-2026-2027-bridge';
 const PLAN = '选择目录版本与路径';
-const STANDARD_PLAN =
-  'boston · Catalog 2026-2027 · 普通 MS · 共同部分／未限定 concentration';
-const ALIGN_PLAN =
-  'boston · Catalog 2026-2027 · Align · 共同部分／未限定 concentration';
+const STANDARD_PLAN = 'boston · Catalog 2026-2027 · 普通 · 未分方向';
+const ALIGN_PLAN = 'boston · Catalog 2026-2027 · Align · 未分方向';
 const NOT_FOUND = '找不到这个培养方案，可能已经下线。';
 const CURRICULUM = `/programs/${CS}`;
 const POLICIES = `/programs/${CS}/plans/${STANDARD}/policies`;
@@ -87,7 +85,7 @@ it('the list opens a program at an address of its own, titled as the program lis
   const api = world();
   page('/programs');
   await userEvent.click(
-    await screen.findByRole('button', { name: '查看课程表（CS）' }),
+    await screen.findByRole('button', { name: '查看方案（CS）' }),
   );
   expect(where()).toBe('/programs/cs-ms');
   expect(await opened()).toBeInTheDocument();
@@ -109,7 +107,7 @@ it('a list that cannot be read loads again, and focus goes to the list, without 
     await screen.findByRole('button', { name: '重新加载' }),
   );
   expect(
-    await screen.findByRole('button', { name: '查看课程表（CS）' }),
+    await screen.findByRole('button', { name: '查看方案（CS）' }),
   ).toBeInTheDocument();
   const list = screen.getByRole('region', { name: '培养方案列表' });
   expect(list).toHaveFocus();
@@ -201,7 +199,7 @@ it('the plan chosen in a program stays through a visit to the list and back', as
   await userEvent.click(screen.getByRole('button', { name: '所有培养方案' }));
   expect(where()).toBe('/programs');
   await userEvent.click(
-    await screen.findByRole('button', { name: '查看课程表（CS）' }),
+    await screen.findByRole('button', { name: '查看方案（CS）' }),
   );
   expect(await opened()).toHaveTextContent(STANDARD_PLAN);
 });
@@ -240,7 +238,7 @@ it('refreshing drops the program’s answer, so a failed read shows no older cur
   await userEvent.click(
     screen.getByRole('button', { name: '刷新方案及政策证据' }),
   );
-  expect(await screen.findByText(/^无法加载课程表。/)).toBeInTheDocument();
+  expect(await screen.findByText(/^无法加载项目方案。/)).toBeInTheDocument();
   expect(combobox(PLAN)).toBeNull();
   failing = false;
   await userEvent.click(
@@ -281,13 +279,28 @@ it('a plan list that changed under the choice clears it and says so once, where 
   );
 });
 
-it('a course row opens the course’s page with its ID', async () => {
+it('choosing a card selects the same plan, policies and draft as the picker', async () => {
+  world(policies);
+  page('/programs/cs-ms');
+  const picker = await opened();
+  await userEvent.click(
+    screen.getByRole('button', { name: `看这份方案（${STANDARD_PLAN}）` }),
+  );
+  expect(picker).toHaveFocus();
+  expect(picker).toHaveTextContent(STANDARD_PLAN);
+  expect(screen.queryByRole('button', { name: /^看这份方案/ })).toBeNull();
+  expect(await evidence()).not.toHaveLength(0);
+  expect(screen.getByRole('textbox', { name: /^课号/ })).toBeVisible();
+  await choose(PLAN, ALIGN_PLAN);
+  expect(picker).toHaveTextContent(ALIGN_PLAN);
+});
+it('a plan card opens the course by its code', async () => {
   world();
   page('/programs/cs-ms');
   await opened();
-  await userEvent.click(screen.getByRole('button', { name: '查看 CS 5010' }));
+  await userEvent.click(screen.getAllByRole('link', { name: 'CS 5010' })[0]!);
   expect(where()).toBe('/course/CS-5010');
-  expect(stateOf()).toEqual({ courseId: 'c-cs-5010' });
+  expect(stateOf()).toBeNull();
 });
 
 it.each(['CS-MS', '-cs', 'x'.repeat(65)])(
@@ -343,7 +356,7 @@ it('a /?program= ref that names no program opens the list and says so', async ()
   page('/?program=nope');
   await waitFor(() => expect(where()).toBe('/programs'));
   expect(
-    await screen.findByRole('button', { name: '查看课程表（CS）' }),
+    await screen.findByRole('button', { name: '查看方案（CS）' }),
   ).toBeInTheDocument();
   // The sentence comes with a second turn of the address, once the list has been read.
   await waitFor(() =>
@@ -433,7 +446,7 @@ it('what a plan link chose is said while it stays chosen: back from a course sti
   await waitFor(() =>
     expect(linkNotice()).toHaveTextContent(PLAN_LINK_NOTICES.ready),
   );
-  await userEvent.click(screen.getByRole('button', { name: '查看 CS 5010' }));
+  await userEvent.click(screen.getAllByRole('link', { name: 'CS 5010' })[0]!);
   await userEvent.click(screen.getByRole('button', { name: 'back' }));
   expect(await opened()).toHaveTextContent(STANDARD_PLAN);
   expect(linkNotice()).toHaveTextContent(PLAN_LINK_NOTICES.ready);
@@ -528,10 +541,7 @@ it.each([
   },
 );
 
-// Without another reader the read is cancelled as the page goes: React runs the page's unmount effects before the
-// next page's mount effects, so the landing, which reads cs-ms too, reads it anew after (recheck B33). Each row also
-// checks that the read went as its name says: stopped or not, and how many reads of the program there were (recheck 2,
-// B33).
+// Without another reader, leaving the page cancels the request. The landing reads only the list.
 it.each([
   [
     'the comparison page, the read cancelled as the page goes',
@@ -541,11 +551,11 @@ it.each([
     1,
   ],
   [
-    'the landing, the read cancelled as the page goes and the landing reading anew',
+    'the landing, the read cancelled as the page goes',
     '/',
     () => json(csBody()),
     false,
-    2,
+    1,
   ],
   [
     'the comparison page, the read kept going by another reader and answered',
@@ -896,8 +906,7 @@ it('the program’s earlier choice does not stand in for the plan a link shares'
 });
 
 // The course draft under a checked plan (R4b's PlanDraft, its answers from the API's check).
-const BRIDGE_PLAN =
-  'boston · Catalog 2026-2027 · Bridge · 共同部分／未限定 concentration';
+const BRIDGE_PLAN = 'boston · Catalog 2026-2027 · Bridge · 未分方向';
 const count = (n: number) => `已填 ${n}/20 门（不区分已修与打算修）`;
 const codes = () => screen.getByRole('textbox', { name: /^课号/ });
 const isDraft = (call: Call) =>
@@ -1393,7 +1402,7 @@ it.each([
     await waitFor(() => expect(combobox(PLAN)).toHaveFocus());
     read.answer(reread());
     await waitFor(() => expect(combobox(PLAN)).toBeNull());
-    expect(screen.getByRole('region', { name: '项目课程表' })).toHaveFocus();
+    expect(screen.getByRole('region', { name: '项目方案' })).toHaveFocus();
   },
 );
 
@@ -1411,7 +1420,7 @@ it('focus in the plan’s block when the selector goes too goes to the curriculu
   // Pressed by a script, so focus stays in the block: 刷新 takes the selector with the curriculum.
   act(() => screen.getByRole('button', { name: '刷新方案及政策证据' }).click());
   await waitFor(() => expect(combobox(PLAN)).toBeNull());
-  const curriculum = screen.getByRole('region', { name: '项目课程表' });
+  const curriculum = screen.getByRole('region', { name: '项目方案' });
   expect(curriculum).toHaveFocus();
   expect(focus.mock.calls[focus.mock.contexts.indexOf(curriculum)]).toEqual([
     { preventScroll: true },

@@ -11,7 +11,8 @@ import {
   UNKNOWN_FAILURE,
 } from './chatFailure';
 
-const { programZh, programEn, planEn, departmentEn, pathEn } = confirmations;
+const { programZh, programEn, planEn, departmentEn, pathEn, aaiPathZh } =
+  confirmations;
 const cs = programZh.candidates[0]!;
 const ds = programZh.candidates[1]!;
 const other = programEn.candidates[1]!;
@@ -60,6 +61,10 @@ it('rejects a whole group on any bad envelope, button or page marker', () => {
     { ...programEn, candidates: [cs, other, ds] },
     { ...programEn, candidates: [cs, departmentEn.candidates[0]] },
     { ...programEn, candidates: [cs, { ...other, id: 'other_plan' }] },
+    {
+      ...aaiPathZh,
+      candidates: [aaiPathZh.candidates[0], { ...other, id: 'other_plan' }],
+    },
     { ...programZh, candidates: departmentEn.candidates },
   ])
     expect(scopeConfirmation(body)).toBeNull();
@@ -83,6 +88,20 @@ it('rejects a whole group on any bad envelope, button or page marker', () => {
         candidates: [cs, { ...ds, ...broken }],
       }),
     ).toBeNull();
+});
+
+it.each([
+  'plan:AAI-',
+  'plan:XX-Connect',
+  'plan:AAI-Connect2',
+  'plan:AAI-Connect ',
+])('rejects the whole group for malformed path ID "%s"', (id) => {
+  expect(
+    scopeConfirmation({
+      ...aaiPathZh,
+      candidates: [{ ...aaiPathZh.candidates[0], id }, other],
+    }),
+  ).toBeNull();
 });
 
 it('requires a matching, complete plan only for an exact version', () => {

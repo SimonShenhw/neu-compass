@@ -6,29 +6,27 @@ const expected = {
   'curriculum-404.json':
     'c4c970851c01d908ec106bc30ffb6786ee523170133b657ef5b8665222ef1004',
   'curriculum-cs-ms-bad-plan.json':
-    '45f667517150e7e46b1bd1d85254f8bb28b0858fe00b006bac13655854237db6',
+    '76298bec75b9ef29cdf4fc215462217ffdb5ede91d47581e084392d731176874',
   'curriculum-cs-ms-duplicate-plan.json':
-    '0b2deedbbb526b85f09024aac2ae191255b496e5b1b910fc69987864e87d394d',
+    '1bf1bce3507280960177b7a81e765ac7e127e47eededfe7b378e365ffe0d1689',
   'curriculum-cs-ms-duplicate-scope.json':
-    '7ecc620a85fe16d0cbd7913c1f79cb59ded612f91d9dd27a877d7fd35c76cb13',
+    '767a2bcc4ac467f8f4f4372c19dd82175d1802bbcd701103ad203f638243f930',
   'curriculum-cs-ms-foreign-plan.json':
-    '9bbcbe4ea62deaa42433d1ffe79e739b73ebf4f4bb8cdcf86ca4e0cd129355a9',
+    '7e23a02347d691ee79c232910c4e2e46443b6240987ec29d2c9103d225f8d608',
   'curriculum-cs-ms-malformed.json':
-    '35e12ffe1dfb3fca7874bbbe3d7a3bef57fcaa62c25723436199467f6cc86c1b',
+    'ea0c9b1b090896a40f66984adf2a98c893eb618974b48f141b05fbb4e40ce40d',
   'curriculum-cs-ms-no-plan-table.json':
-    '0ad8b3979ff16d6a74eb46b3d0722b3f867d533ff5d52efe4659955d9ec810d6',
+    'b3b726886b19cac249fa040d117e8384a2104e14d3401fbb5a6617908d9ea42c',
   'curriculum-cs-ms-text-edge.json':
-    '34ac2cc860ed7ad309284daf04298b429e7985000d23136c498b4724eeac3f8c',
-  'curriculum-cs-ms-unknown-requirement.json':
-    '58f059e1bcfdbdb3cbff8139a634dd3b237f6ff796cc6df5c56c1c12292db04a',
+    'b4c57a3fdc20c48caa9721f6a3e8c5031d5a0af815f2740e12b61aac99397c43',
   'curriculum-cs-ms.json':
-    'd99fe2a8f491af833b54d4aa7696eeb2c7dded94fc12a2f99281c4673b786542',
+    'e188066834aae28fe410ee9beab6470cec21efc1a3b43cce84c541ee17be8569',
   'curriculum-ds-ms.json':
-    '2f1062a4d4768c4bdd2891506b220879383f3864d8216f21e6e92444adfba41d',
+    'e93346baa2744dd333b9435adb4e7990c47c67c124a3b154af4bbbc79ceb7db1',
   'curriculum-info-ms.json':
-    '4f5b30997161280444782b51f4e5b4ae0b9465d2634d8dd66ff3e162f2c7fc4e',
+    '3cca7a0627754f5e66be16fe00891b566e78290bae572be4f917f2bf5d37c790',
   'curriculum-pjm-ms.json':
-    'cbc10268832281261b297d4d6ef4c1a4e310c82684cb3e9091caca6de21902d1',
+    '46916bcde3b744b51e5859e390ef9e14cb09ed7f0ad890263c9e4b99551157ce',
   'failure-429.json':
     'c14ae52cd6484abd34d20e415bb960d5a1753cac65c22f40c4f1abf510fdca5c',
   'failure-502-unreadable.json':
@@ -68,93 +66,91 @@ const expected = {
   'programs-empty.json':
     'd1a8d213eb3138336be7aa7ac4b8e118449ce858883d2d1a31dc4d816315b1a1',
   'programs-malformed.json':
-    '54b5da5817cc42ee899a3be6195ea202d7719ece3f0a5374f47740674952b7ce',
+    'dbf3a5f023117c4b9cf1421e7e1dbce1e20b39770826f949f764ecdf413257ff',
   'programs-text-edge.json':
-    '3062062c174cd4fe082cb8d5c5f367922a52bfd3ecd278fd45646904bc91ab9f',
+    'ff337da9411ef7f7fbb26e376e053353f846034790ea3532c48c6efb883c4cbc',
   'programs.json':
-    '585425baca9be7ea402e0eb7edb63308f9e619443da78e309e636f55a593d58c',
+    'cc95acd337b50d75046d14e65c05281d893ea65b3a607611d38ed22882b53a2e',
   'expected/collapse-space-vectors.json':
     '23027444f430819b546d3200facc1055d04287d8219bda51da32a38ccefacafb',
   'expected/cs-2025-stale.json':
-    '990ee484f0e88db26829bf39662c48287e726a5a9a0e484f03a22de200abc478',
+    '9bce8d934f643251116c875f1ae6f8965fed0566114de750bc3b4f40c8ad343d',
   'expected/cs-404.json':
-    'c23045fefbb39ad68db12a867c4a6fad1df29311069b819c21ed3f94c7efc811',
+    '6b0c36db23b7420bef6ddf6c3eed0b1f5a10cebf3f7737649c56a0bc941f89d7',
   'expected/cs-503.json':
-    'b03797146e75abc90b18a9e1a4bc2f99531ab3053830bd2ce1429cd655165de3',
+    '00c53390b9b543b800cdc519c4a794e1dd13863a71a3440bed17c1c8f56a8245',
   'expected/cs-align-not-linked.json':
-    '6df0dad06769670b8e29031b2b9fefd17ed94a5b682ea5ba8d1a242dc73a553b',
+    '3df9179e12db0560cf4280f67d6914136132d88fbbc0cc6de1fee36230698dc5',
   'expected/cs-bad-plan.json':
-    'fd3dc05de96b75010f7f9579b5dc28fd5e359c28e9ffa13606ac88189f6c3313',
+    '8e413a523ec08dd3486a3bc20cd609251ec98eee638065b18410481442cc73a2',
   'expected/cs-bridge-draft.json':
-    '60ae95ecd71a1ac6c8724a7f600005e9a3d02d891e8301b86ceee5cb8c32bd3b',
+    '1c7c0980c6ef6a2c51ca86684bbd4f836f1b1b51560ecd36fbb43b029ee210da',
   'expected/cs-duplicate-plan.json':
-    '05b326783b764640cdf12601a2506699429b764e5441e807ca2b0a59303430fe',
+    '687a17c842a85e08dff62eecb4f21f15bdf4b292ed54f8a1c462690d4d0ee87d',
   'expected/cs-duplicate-scope.json':
-    'f5f389007784c8ac74d8487c5b2ce21e0a6b68193b2d7c058d2def1e80f01e72',
+    '6826c21dcab74ae07ca9985b94a31a820ff3a21290851887e2b3f97c5bcd4328',
   'expected/cs-foreign-plan.json':
-    '4cca5812f3928223f4b63a2207cda083414c700843de75bc62aa026b3b004227',
+    'b6ca9af05c50ca305db7e6358506ff5b21915f7ca481d110b6d020c2af4ccfc3',
   'expected/cs-malformed.json':
-    'caf1cbcdea0be717f3febe8bd4803dc41cad885e20d1a188bcbca0d64b4a90f0',
+    '3828bb38fcdc3f1d4aac26f1b96c7b6a0a4366097e8179f042a9e87b3e70f4e4',
   'expected/cs-no-plan-table.json':
-    '4f7bbf3b68847b950b7e7859a984d8e5214773e79fe8f7e5b0167ff142e5237f',
+    'fbe3907bd1b473512dec6bc9268cd13b70759062b34c406c3cf8683b60d56981',
   'expected/cs-nothing-selected.json':
-    'ef2fd4dd87cf648513663a8d31ca747193d96a838a35bb14c9563808feda60fa',
+    '00db8eebac896e4f396e2519804dd4987bfbab422ef53ad3311e2cfdf726af16',
   'expected/cs-plan-revised.json':
-    '60895866ed94b8153017628f3464838f355cf97df043523a3c4ff8bd8eef77c2',
+    '1a4a639fef9520911d3d5bee931a6d63b60f6b9ac3080ea258c0d3065ac743b9',
   'expected/cs-selected-plan-gone.json':
-    'ebc6123e23f85b37b057de14c10037054863d31a3fdf9e4fbe2d2f3017f4863b',
+    '7acf1f7c4541c39e9c7a85d135134af47bf9a67ce23084aaf9002d1bd9ab67de',
   'expected/cs-share-base-slashes.json':
-    '0e1ff87b7d5bf8ce14a456e69611ffa0b775ec740524f9a2ff656879e47c69c6',
+    'a9c1e6a57028b19803f4fcd0fc09dce9a71b9a9194c1116f3de0ff7d2268ad7a',
   'expected/cs-standard-policies-404.json':
-    'b2a9a13ce85ca370165c359a1c35434212019d3b7d6905e0b0007b349206ed8d',
+    'eef965885e998fe8df8366769a83050c83c16e8f08550a41e0c9c061bf228f53',
   'expected/cs-standard-policies-503.json':
-    '3a6e65f775efef43a7d81ed40b074e551b64dd648e76c92d79f8283fc36e52c6',
+    'd8dc1ca0de4091c3af370d3d4aa4624e08d9d6f5f48686abc9b1e2b25a0435d9',
   'expected/cs-standard-policies-foreign-link.json':
-    '1ad0fb10e56810daa98beea4e41ff5387a08eddabc6fd56301b1c5a9e8b41982',
+    '623b50586d282cb674655dd3df6ac2d1f7613433268cae3262659140f866e8c8',
   'expected/cs-standard-policies-other-plan.json':
-    '893e41f2a8908f147f8c7dbc76d3c1e398a09f7ac0f0c72a0e34891413c397d5',
+    '5e3e8d1d26f827ffd7ac4641eed2a99f9e411cc8ad2cf4d3d7f82df9e5431de9',
   'expected/cs-standard-policies-other-revision.json':
-    '128b2b687b0ba0be65bfac1302b097716e51a0882b5e33018149be6a8c470034',
+    '55f857f6e2bde103641dc630f7c4bfefeee8b13f6c5d5ea36170b789d5060b7a',
   'expected/cs-standard-policies-review-changed.json':
-    '30c0c215e889c5ce9b42a2e44d9e7054fbc2073cbeb12d5533617fac62a088d3',
+    'dd15f09d91d45fa939a42f27dd665b01322441875f9a388f6b45054333ef9e48',
   'expected/cs-standard-policies-without-link.json':
-    '40debb45ea02ac21018ed73b69b4eeab852a30f8748227b8598b819da3c0a38b',
+    '928031356ad4ad38d6194c83c456657f350718347c93f926568348dc06ad77be',
   'expected/cs-standard-ready.json':
-    '97bc2d06458dbd29677b84cd5b2082c0589203f16837879a0cba8ca3f71f1b64',
+    '39782380dcf0124ea27c8c3e383a3b9bdf910cb6a6b7b3931ead502036d350a4',
   'expected/cs-standard-revision-unknown.json':
-    'f97ed8fcc141554ec52975f0bac21dc4d51f829809394c3dc9cd109e22766189',
+    'e7cac5d1bce9c8f8d39c0a4200a4cf8401714b7e6740ca4be60b3546d63b3596',
   'expected/cs-standard-unavailable.json':
-    '8f920ff6a75d8972394537db0b9036d88faecf2345c738406d0973ebbc956c08',
+    'a706365a17544715485459e4bad83c9146bfc77fb3adb54a5921f2ffd943d86f',
   'expected/cs-standard-unusable.json':
-    '807f47c16b3cf48736754bcd2c3a3810fa8f874aaf88e0837929534ad15a62dc',
+    '4792395ce9b772140f3cee4cf7846a2467a1e2f5fd98a51ed21fcc7ec48fddaa',
   'expected/cs-text-edge.json':
-    '2a6d6219be00582c9ac553d7d1fdcaadeb2903183c5b470084d77b2eba558a6b',
-  'expected/cs-unknown-requirement.json':
-    '85c9de727e7b58853d57c6cbed4b0d391100db36fe8e81a4f6ac703fbf06a879',
+    '5b579dffef876cddc507a2665a666f0669d0669dbdc0420a6e12fea4255a84ec',
   'expected/ds-plan-selected.json':
-    '27182f098f169ac91021d0159a851aa128a145e7d33fe9fbb14d718fe2a0d48b',
+    'a0b52f8726d20bf4e54953ab8ba4f05eaeea81d42cb4d6d94ea03b00da32bd80',
   'expected/failure-vectors.json':
-    'b04892ca4494c2776e271b2a9e1dd2caaf71bf5b5198c850995bafb356e391de',
+    '09f0d4760f1074e335fdea1c2384568e3c2afcfa0ebc54e3d0dd609b3aebe41f',
   'expected/info-empty.json':
-    '63414d1686cf3f30b5a7ee8fafb0cdf1b98d26a02f275a4f13d73800b3624685',
+    '578149695490e1911c290f10a4f4a9387a08c66a7a31f065edf2182c8c323cd6',
   'expected/list-429.json':
-    '2feea980a0aef7765d76468da3ef6d1acc5cc6ccfa31416d35d2685986ba2e01',
+    '0953f19d06df133e0bcf27e76a102e000a48ce0f6318bcfc135c87fd448ae68f',
   'expected/list-503.json':
-    '594a4fd8f3d665182599de8ba11e16c5b74bd0e78c5466137925ed1e2ee71d62',
+    '2e8364f087d4e6d37eec1ae3e2618a8ab983f6c67fe53cc56d09fb87825c23ce',
   'expected/list-empty.json':
-    'b9ab7a1991d165f8d2cc4a6c9f068387700c624c342bb05bf803095376cb703b',
+    '91934adab87f62cd4ec392e9baa1ae589f2b3f9e08ac32ed0d3d1430c9be0ce1',
   'expected/list-malformed.json':
-    '5163a1d52410290612feccb308597b836721b94e23d5883d50055712a7eaf62e',
+    '4d21ec38ebeed537ed024910dcdf5652673956c923b0c4319071a5f2a8f1fa54',
   'expected/list-text-edge.json':
-    '983cd844971a5f701899887c8a4f08da1a3ada28cd52a44d2b64fd9b641010a2',
+    '0ba0735860c1bfd990c09a876da1de39729d7ca54684fbac9aabaa891cad98dd',
   'expected/list.json':
-    '9ba57b0486ac85da3dba9ba567178f577d569d99f2efb3f06dce4fa9c3e2b08e',
+    '6d1d6507ae28114b55321afb7130581f03f6d93762680301e93455fd98578349',
   'expected/pjm-no-plans.json':
-    '63190552994a5707d180615fa892189623d5ee5f6c785eb691c078343977ae39',
+    'ae320dc98b96622ec39f4818b3dff86bad77bca99637a46f5b489310e607b330',
   'expected/share-url-vectors.json':
     'dc77d165b7caedf7f82a8b82bfece0084090d1866dc65f7a89d5d7ebda8c13d8',
 };
-it('freezes all 75 program fixture names and original bytes', () => {
+it('freezes all 73 program fixture names and original bytes', () => {
   const root = resolve('src/fixtures/programs');
   const names = [
     ...readdirSync(root).filter((n) => n.endsWith('.json')),

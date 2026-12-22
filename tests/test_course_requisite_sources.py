@@ -173,10 +173,10 @@ def test_course_source_url_is_not_program_scope_or_arbitrary_link(tmp_path, url)
         CourseRequisiteSource.model_validate(data)
 
 
-def test_public_course_manifest_is_three_department_inputs_not_boston_eligibility():
+def test_public_course_manifest_is_four_department_inputs_not_boston_eligibility():
     data = json.loads((ROOT / "data/course_requisite_sources/catalog_2026_2027_manifest.json").read_text(encoding="utf-8"))
     metadata = [CourseRequisiteSource.model_validate(item) for item in data]
-    assert {item.url.rsplit("/", 2)[1] for item in metadata} == {"cs", "ds", "info"}
+    assert {item.url.rsplit("/", 2)[1] for item in metadata} == {"cs", "ds", "info", "aai"}
     assert all(item.catalog_year == "2026-2027" and item.captured_at.tzinfo for item in metadata)
     assert all("campus" not in item.model_dump() for item in metadata)
 

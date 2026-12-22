@@ -1,0 +1,129 @@
+[
+  {
+    "plan_id": "aai-ms-boston-2026-2027-standard", "program_id": "aai-ms",
+    "campus": "boston", "catalog_year": "2026-2027", "pathway": "standard",
+    "coverage": "partial", "review_status": "source_checked",
+    "checked_by": "claude-source-crosscheck", "checked_on": "2026-12-22",
+    "source_url": "https://catalog.northeastern.edu/graduate/professional-studies/masters-degree-programs/applied-ai-mps-bos/",
+    "source_title": "Applied AI, MPS (Boston), 2026-2027 Edition",
+    "source_catalog_year": "2026-2027", "captured_on": "2026-12-22",
+    "source_html_sha256": "ac7453f1426b878a4dc244f0fd79444cfd5c3b2195cd6d860c8ecf84fac4d361",
+    "source_excerpt": "AAI 6600\n…\nAAI 6630\nComplete six semester hours from the following:\n…\nAAI 6980\nA concentration is not required.\n…\n34 total semester hours required",
+    "notes": "Boston 的 Applied AI MPS 普通方案。方向不是必选，也可以用选修代替；选修代替时哪些课算数，本站核不了。不代表学期安排、个人减免或开课情况。",
+    "requirements": {"kind": "all_of", "label": "Applied AI 目录规则（不是完整的毕业审核）", "children": [
+      {"kind": "all_of", "label": "核心课，共 12 学分", "children": [
+        {"kind": "course", "label": "Applied Artificial Intelligence（3 学分）", "course_code": "AAI 6600"},
+        {"kind": "course", "label": "Applied Machine Learning（3 学分）", "course_code": "AAI 6610"},
+        {"kind": "course", "label": "Applied Natural Language Processing（3 学分）", "course_code": "AAI 6620"},
+        {"kind": "course", "label": "Applied Computer Vision（3 学分）", "course_code": "AAI 6630"}
+      ]},
+      {"kind": "select", "label": "Restricted Electives（限选课）", "min_credits": 6,
+        "course_codes": ["AAI 6640", "AAI 6650", "AAI 6655", "AAI 6665", "AAI 6740", "AAI 6790", "AAI 6850", "AAI 6900", "AAI 6983"]
+      },
+      {"kind": "course", "label": "毕业项目 Integrated Experiential Capstone（4 学分）", "course_code": "AAI 6980"},
+      {"kind": "any_of", "label": "方向或选修，共 12 学分（方向不是必选）", "children": [
+        {"kind": "all_of", "label": "AI for 3D Imaging 方向", "children": [
+          {"kind": "course", "label": "Graph Signal Processing（3 学分）", "course_code": "AAI 6710"},
+          {"kind": "course", "label": "Graph Neural Networks（3 学分）", "course_code": "AAI 6720"},
+          {"kind": "course", "label": "Deep Learning for 3D Point Cloud Analysis（3 学分）", "course_code": "AAI 6730"},
+          {"kind": "select", "label": "方向选修", "min_courses": 1, "min_credits": 3,
+            "course_codes": ["AAI 6640", "AAI 6650", "AAI 6665", "AAI 6740", "AAI 6790", "AAI 6850", "AAI 6900"]}
+        ]},
+        {"kind": "all_of", "label": "Conversational AI and Chatbots 方向", "children": [
+          {"kind": "course", "label": "Chatbot Architecture（3 学分）", "course_code": "AAI 6660"},
+          {"kind": "course", "label": "Chatbot Application（3 学分）", "course_code": "AAI 6670"},
+          {"kind": "select", "label": "方向选修", "min_courses": 2, "min_credits": 6,
+            "course_codes": ["AAI 6640", "AAI 6650", "AAI 6655", "AAI 6665", "AAI 6740", "AAI 6790", "AAI 6850", "AAI 6900"]}
+        ]},
+        {"kind": "all_of", "label": "Machine Learning for Cybersecurity 方向", "children": [
+          {"kind": "course", "label": "AI for Cybersecurity（3 学分）", "course_code": "AAI 6680"},
+          {"kind": "course", "label": "Machine Learning for Cyberdetection（3 学分）", "course_code": "AAI 6690"},
+          {"kind": "select", "label": "方向选修", "min_courses": 2, "min_credits": 6,
+            "course_codes": ["AAI 6640", "AAI 6650", "AAI 6665", "AAI 6740", "AAI 6790", "AAI 6850", "AAI 6900"]}
+        ]},
+        {"kind": "condition", "label": "Electives Option（选修代替方向）可以修任何 CPS 研究生课、本项目没用过的课，或两者组合，补足总学分；哪些课算数本站核不了，要问项目。"}
+      ]},
+      {"kind": "condition", "label": "总共 34 学分，GPA 至少 3.000；本站不计算个人学分和成绩。"},
+      {"kind": "optional", "label": "Co-op", "activate_when": "选 Co-op 且符合个人资格时；在本项目学分之外另加 1 学分（和学费）", "children": [
+        {"kind": "all_of", "label": "1 学分准备课，加一项工作经历", "children": [
+          {"kind": "course", "label": "Experiential Project Preparation（1 学分）", "course_code": "INT 6200"},
+          {"kind": "any_of", "label": "工作经历（0 学分）", "children": [
+            {"kind": "course", "label": "Co-op Work Experience—Full Time", "course_code": "COP 6945"},
+            {"kind": "course", "label": "Global Co-op Work Experience—Full Time", "course_code": "COP 6946"},
+            {"kind": "course", "label": "Co-op Work Experience - Half-Time", "course_code": "COP 6954"}
+          ]}
+        ]}
+      ]},
+      {"kind": "optional", "label": "Integrative Experiential Learning", "activate_when": "选这一项时；顶替 3 学分 Restricted Electives，不另加学分；限选已修完的，要另加 3 学分（和学费）", "children": [
+        {"kind": "course", "label": "Integrative Experiential Learning（3 学分）", "course_code": "INT 6943"}
+      ]},
+      {"kind": "unmodeled", "label": "学院政策、成绩要求、跨组重复计入、转学分和减免、真实先修、开课学期和个人资格都没有核验。"}
+    ]}
+  },
+  {
+    "plan_id": "aai-ms-boston-2026-2027-connect", "program_id": "aai-ms",
+    "campus": "boston", "catalog_year": "2026-2027", "pathway": "connect",
+    "coverage": "partial", "review_status": "source_checked",
+    "checked_by": "claude-source-crosscheck", "checked_on": "2026-12-22",
+    "source_url": "https://catalog.northeastern.edu/graduate/professional-studies/masters-degree-programs/applied-ai-connect-mps-bos/",
+    "source_title": "Applied AI—Connect, MPS (Boston), 2026-2027 Edition",
+    "source_catalog_year": "2026-2027", "captured_on": "2026-12-22",
+    "source_html_sha256": "4edba7bc2161dc840cc9b312c2888f99a1a10437d37e973d515f133ebb5a9f49",
+    "source_excerpt": "Connect Courses\nAAI 5015\nAAI 5025\nAAI 5035\nCore Courses\nAAI 6600\n…\n43 total semester hours required",
+    "notes": "Boston 的 Applied AI—Connect MPS，给没有工程、计算机或统计背景的学生，比普通方案多 9 学分 Connect 课。2026–2027 起归 CPS 管，适用哪套学院政策本站没有核对。不代表学期安排、个人减免或开课情况。",
+    "requirements": {"kind": "all_of", "label": "Applied AI—Connect 目录规则（不是完整的毕业审核）", "children": [
+      {"kind": "all_of", "label": "Connect 课，共 9 学分", "children": [
+        {"kind": "course", "label": "Mathematical Concepts（3 学分）", "course_code": "AAI 5015"},
+        {"kind": "course", "label": "Python（3 学分）", "course_code": "AAI 5025"},
+        {"kind": "course", "label": "Research Methods and Scientific Writing（3 学分）", "course_code": "AAI 5035"}
+      ]},
+      {"kind": "all_of", "label": "核心课，共 12 学分", "children": [
+        {"kind": "course", "label": "Applied Artificial Intelligence（3 学分）", "course_code": "AAI 6600"},
+        {"kind": "course", "label": "Applied Machine Learning（3 学分）", "course_code": "AAI 6610"},
+        {"kind": "course", "label": "Applied Natural Language Processing（3 学分）", "course_code": "AAI 6620"},
+        {"kind": "course", "label": "Applied Computer Vision（3 学分）", "course_code": "AAI 6630"}
+      ]},
+      {"kind": "select", "label": "Restricted Electives（限选课）", "min_credits": 6,
+        "course_codes": ["AAI 6640", "AAI 6650", "AAI 6655", "AAI 6665", "AAI 6740", "AAI 6790", "AAI 6850", "AAI 6900", "AAI 6983"]
+      },
+      {"kind": "course", "label": "毕业项目 Integrated Experiential Capstone（4 学分）", "course_code": "AAI 6980"},
+      {"kind": "any_of", "label": "方向或选修，共 12 学分（方向不是必选）", "children": [
+        {"kind": "all_of", "label": "AI for 3D Imaging 方向", "children": [
+          {"kind": "course", "label": "Graph Signal Processing（3 学分）", "course_code": "AAI 6710"},
+          {"kind": "course", "label": "Graph Neural Networks（3 学分）", "course_code": "AAI 6720"},
+          {"kind": "course", "label": "Deep Learning for 3D Point Cloud Analysis（3 学分）", "course_code": "AAI 6730"},
+          {"kind": "select", "label": "方向选修", "min_courses": 1, "min_credits": 3,
+            "course_codes": ["AAI 6640", "AAI 6650", "AAI 6665", "AAI 6740", "AAI 6790", "AAI 6850", "AAI 6900"]}
+        ]},
+        {"kind": "all_of", "label": "Conversational AI and Chatbots 方向", "children": [
+          {"kind": "course", "label": "Chatbot Architecture（3 学分）", "course_code": "AAI 6660"},
+          {"kind": "course", "label": "Chatbot Application（3 学分）", "course_code": "AAI 6670"},
+          {"kind": "select", "label": "方向选修", "min_courses": 2, "min_credits": 6,
+            "course_codes": ["AAI 6640", "AAI 6650", "AAI 6655", "AAI 6665", "AAI 6740", "AAI 6790", "AAI 6850", "AAI 6900"]}
+        ]},
+        {"kind": "all_of", "label": "Machine Learning for Cybersecurity 方向", "children": [
+          {"kind": "course", "label": "AI for Cybersecurity（3 学分）", "course_code": "AAI 6680"},
+          {"kind": "course", "label": "Machine Learning for Cyberdetection（3 学分）", "course_code": "AAI 6690"},
+          {"kind": "select", "label": "方向选修", "min_courses": 2, "min_credits": 6,
+            "course_codes": ["AAI 6640", "AAI 6650", "AAI 6665", "AAI 6740", "AAI 6790", "AAI 6850", "AAI 6900"]}
+        ]},
+        {"kind": "condition", "label": "Electives Option（选修代替方向）可以修任何 CPS 研究生课、本项目没用过的课，或两者组合，补足总学分；哪些课算数本站核不了，要问项目。"}
+      ]},
+      {"kind": "condition", "label": "总共 43 学分，GPA 至少 3.000；本站不计算个人学分和成绩。"},
+      {"kind": "optional", "label": "Co-op", "activate_when": "选 Co-op 且符合个人资格时；在本项目学分之外另加 1 学分（和学费）", "children": [
+        {"kind": "all_of", "label": "1 学分准备课，加一项工作经历", "children": [
+          {"kind": "course", "label": "Experiential Project Preparation（1 学分）", "course_code": "INT 6200"},
+          {"kind": "any_of", "label": "工作经历（0 学分）", "children": [
+            {"kind": "course", "label": "Co-op Work Experience—Full Time", "course_code": "COP 6945"},
+            {"kind": "course", "label": "Global Co-op Work Experience—Full Time", "course_code": "COP 6946"},
+            {"kind": "course", "label": "Co-op Work Experience - Half-Time", "course_code": "COP 6954"}
+          ]}
+        ]}
+      ]},
+      {"kind": "optional", "label": "Integrative Experiential Learning", "activate_when": "选这一项时；顶替 3 学分 Restricted Electives，不另加学分；限选已修完的，要另加 3 学分（和学费）", "children": [
+        {"kind": "course", "label": "Integrative Experiential Learning（3 学分）", "course_code": "INT 6943"}
+      ]},
+      {"kind": "unmodeled", "label": "学院政策（含合办期间适用哪套）、成绩要求、跨组重复计入、转学分和减免、真实先修、开课学期和个人资格都没有核验。"}
+    ]}
+  }
+]

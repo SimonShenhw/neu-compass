@@ -19,12 +19,6 @@ export interface CourseDetailProps {
   onOpenCourse: (code: string) => void;
 }
 export const INVALID_DETAIL = '课程详情的格式不对，没有显示。';
-const badges = new Map([
-  ['core', '核心 · core'],
-  ['foundation', '基础 · foundation'],
-  ['elective_pool', '选修池 · elective'],
-  ['capstone', '毕业项目 · capstone'],
-]);
 export function CourseDetail({
   course,
   compare,
@@ -109,25 +103,6 @@ export function CourseDetail({
       )}
       {b.professor.length > 0 && (
         <DetailLine label="任课老师" value={b.professor.join(', ')} />
-      )}
-      {b.program_context.length > 0 && (
-        <>
-          <DetailText kind="heading">在培养方案里的位置</DetailText>
-          {b.program_context.map((p, index) => (
-            <div key={index} data-kind="program_row" className={styles.program}>
-              <strong data-program-name>{oneLine(p.program_name)}</strong>
-              <span className={styles.pill} data-badge>
-                {badges.get(p.requirement_type) ?? '基础 · foundation'}
-              </span>
-              {p.semester_recommended !== null && (
-                <span
-                  className={styles.pill}
-                  data-semester
-                >{`第 ${p.semester_recommended} 学期推荐`}</span>
-              )}
-            </div>
-          ))}
-        </>
       )}
       {b.ai_policy && (
         <DetailDisclosure label="AI 使用政策">

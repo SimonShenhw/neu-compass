@@ -267,7 +267,7 @@ def get_program_plans(
     program_repo: Annotated[ProgramRepository, Depends(get_program_repo)],
     campus: Annotated[str | None, Query(pattern=r"^[a-z][a-z0-9-]{0,39}$")] = None,
     catalog_year: Annotated[str | None, Query(pattern=r"^\d{4}-\d{4}$")] = None,
-    pathway: Annotated[str | None, Query(pattern=r"^(standard|align|bridge)$")] = None,
+    pathway: Annotated[str | None, Query(pattern=r"^(standard|align|bridge|connect)$")] = None,
 ) -> ProgramPlansOut:
     try:
         program_repo.get_program(program_id)

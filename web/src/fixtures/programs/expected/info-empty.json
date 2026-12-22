@@ -1,6 +1,6 @@
 {
   "name": "info-empty",
-  "notes": "No plans and no courses.",
+  "notes": "No plans.",
   "props": {
     "view": "curriculum",
     "programId": "info-ms",
@@ -19,11 +19,6 @@
     },
     {
       "depth": 0,
-      "kind": "caption",
-      "value": "版本化规则与旧 seed 分开浏览；规则展示不是个人选课资格审核"
-    },
-    {
-      "depth": 0,
       "kind": "button",
       "value": "← 所有培养方案",
       "key": "prog-back"
@@ -38,16 +33,6 @@
       "depth": 0,
       "kind": "html",
       "value": "<div class=\"nc-card\"><span class=\"nc-card-code\" style=\"font-size:1.35rem;\">INFO</span><p class=\"nc-card-name\">MS in Information Systems (synthetic)</p></div>"
-    },
-    {
-      "depth": 0,
-      "kind": "caption",
-      "value": "尚无可用版本化方案；旧 seed 的校区、目录年度和路径未知。"
-    },
-    {
-      "depth": 0,
-      "kind": "caption",
-      "value": "以下是旧 seed 的课程分类与学期建议，未经官方核验；校区/年度/路径未知。"
     },
     {
       "depth": 0,
@@ -74,7 +59,7 @@
     {
       "depth": 0,
       "kind": "note",
-      "text": "版本化规则与旧课程表分开浏览；规则展示不是个人选课资格审核"
+      "text": "请按校区、目录年度和路径选择官方方案。本站不判断个人选课资格。"
     },
     {
       "depth": 0,
@@ -97,12 +82,7 @@
     {
       "depth": 0,
       "kind": "note",
-      "text": "尚无可用版本化方案；旧课程表的校区、目录年度和路径未知。"
-    },
-    {
-      "depth": 0,
-      "kind": "note",
-      "text": "以下是旧课程表的课程分类与学期建议，未经官方核验；校区/年度/路径未知。"
+      "text": "本站还没有收录这个项目的官方方案。"
     },
     {
       "depth": 0,
@@ -118,11 +98,6 @@
       "depth": 1,
       "kind": "note",
       "text": "这里只分享项目入口，不携带方案年度／路径；对方仍需明确选择版本。"
-    },
-    {
-      "depth": 0,
-      "kind": "info",
-      "text": "该培养方案还没有课程数据。"
     }
   ]
 }

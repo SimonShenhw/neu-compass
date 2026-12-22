@@ -124,30 +124,30 @@ it('scenario and speed changes reset the whole session and stale read results ca
   });
   await tick(300);
   expect(screen.getByText('暂时还没有可浏览的培养方案。')).toBeInTheDocument();
-  expect(screen.queryByLabelText('项目课程表')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('项目方案')).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('场景'), {
     target: { value: 'cs-standard-ready' },
   });
   await tick(300);
-  expect(document.querySelector('pre')).not.toBeNull();
+  expect(document.querySelector('ul[data-kind="text"]')).not.toBeNull();
   fireEvent.change(screen.getByLabelText('速度'), {
     target: { value: 'forever' },
   });
-  expect(document.querySelector('pre')).toBeNull();
-  expect(screen.getByText('正在加载课程表…')).toBeInTheDocument();
+  expect(document.querySelector('ul[data-kind="text"]')).toBeNull();
+  expect(screen.getByText('正在加载项目方案…')).toBeInTheDocument();
   await tick(5000);
-  expect(document.querySelector('pre')).toBeNull();
+  expect(document.querySelector('ul[data-kind="text"]')).toBeNull();
 });
 it('interactive list opens a project, policies follow selection, refresh clears and back restores the list', async () => {
   page('?speed=instant');
   await userEvent.click(
-    await screen.findByRole('button', { name: '查看课程表（CS）' }),
+    await screen.findByRole('button', { name: '查看方案（CS）' }),
   );
   await screen.findByRole('combobox', { name: /选择目录版本与路径/ });
   expect(
     screen.getByRole('combobox', { name: /选择目录版本与路径/ }),
   ).toHaveTextContent(PLAN_PLACEHOLDER);
-  await choose(/2026-2027 · 普通 MS/);
+  await choose(/2026-2027 · 普通/);
   expect(await screen.findAllByText('官方政策来源')).toHaveLength(2);
   await choose(/2026-2027 · Align/);
   expect(
@@ -160,20 +160,20 @@ it('interactive list opens a project, policies follow selection, refresh clears 
   expect(
     await screen.findByText('该方案尚未完成来源对照，未显示关联政策证据。'),
   ).toBeInTheDocument();
-  await choose(/2025-2026 · 普通 MS/);
+  await choose(/2025-2026 · 普通/);
   expect(
     await screen.findByText(
       '方案范围或内容版本已变化，政策关联须重新核对；未显示旧证据。',
     ),
   ).toBeInTheDocument();
   await choose(PLAN_PLACEHOLDER);
-  expect(document.querySelector('pre')).toBeNull();
-  await choose(/2026-2027 · 普通 MS/);
+  expect(document.querySelector('ul[data-kind="text"]')).toBeNull();
+  await choose(/2026-2027 · 普通/);
   await screen.findAllByText('官方政策来源');
-  await userEvent.click(screen.getByRole('button', { name: '查看 CS 5010' }));
-  expect(
-    screen.getByRole('status', { name: '培养方案演示结果' }).textContent,
-  ).toBe('演示：这里会打开 c-cs-5010');
+  expect(screen.getAllByRole('link', { name: 'CS 5010' })[0]).toHaveAttribute(
+    'href',
+    '/course/CS-5010',
+  );
   await userEvent.click(
     screen.getByRole('button', { name: '刷新方案及政策证据' }),
   );
@@ -181,16 +181,14 @@ it('interactive list opens a project, policies follow selection, refresh clears 
   expect(
     screen.getByRole('combobox', { name: /选择目录版本与路径/ }),
   ).toHaveTextContent(PLAN_PLACEHOLDER);
-  expect(document.querySelector('pre')).toBeNull();
+  expect(document.querySelector('ul[data-kind="text"]')).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: '所有培养方案' }));
   expect(
-    await screen.findAllByRole('button', { name: /^查看课程表（/ }),
+    await screen.findAllByRole('button', { name: /^查看方案（/ }),
   ).toHaveLength(4);
-  await userEvent.click(
-    screen.getByRole('button', { name: '查看课程表（DS）' }),
-  );
+  await userEvent.click(screen.getByRole('button', { name: '查看方案（DS）' }));
   await screen.findByRole('combobox', { name: /选择目录版本与路径/ });
-  await choose(/普通 MS/);
+  await choose(/普通/);
   expect(
     await screen.findByText(
       '该精确方案尚无政策证据关联；不能套用其他年度、方向或路径。',
@@ -208,7 +206,7 @@ it('a scenario-specific policy failure is replayed without silently substituting
   await screen.findByText(
     '该精确方案尚无政策证据关联；不能套用其他年度、方向或路径。',
   );
-  await choose(/2026-2027 · 普通 MS/);
+  await choose(/2026-2027 · 普通/);
   expect(
     await screen.findByText(
       '无法加载所选方案的政策证据；未使用旧缓存，方案规则仍可浏览。',
@@ -230,9 +228,9 @@ it('refresh replays the curriculum from its loading line', async () => {
   vi.useFakeTimers();
   page('?scenario=cs-standard-ready');
   await tick(300);
-  expect(document.querySelector('pre')).not.toBeNull();
+  expect(document.querySelector('ul[data-kind="text"]')).not.toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '刷新方案及政策证据' }));
-  expect(screen.getByText('正在加载课程表…')).toBeInTheDocument();
+  expect(screen.getByText('正在加载项目方案…')).toBeInTheDocument();
   await tick(300);
   expect(
     screen.getByRole('combobox', { name: /选择目录版本与路径/ }),
@@ -261,7 +259,7 @@ it('choosing the same plan again after the placeholder reads its policies again'
     await screen.findAllByText('官方政策来源', {}, { timeout: 5000 }),
   ).toHaveLength(2);
   await choose(PLAN_PLACEHOLDER);
-  await choose(/2026-2027 · 普通 MS/);
+  await choose(/2026-2027 · 普通/);
   expect(screen.getByText('正在加载政策证据…')).toBeInTheDocument();
   expect(
     await screen.findAllByText('官方政策来源', {}, { timeout: 5000 }),
@@ -269,17 +267,17 @@ it('choosing the same plan again after the placeholder reads its policies again'
 }, 20000);
 it('the first render takes no focus; opening a program and going back move it to the view now shown', async () => {
   page('?speed=instant');
-  const cs = await screen.findByRole('button', { name: '查看课程表（CS）' });
+  const cs = await screen.findByRole('button', { name: '查看方案（CS）' });
   expect(document.body).toHaveFocus();
   await userEvent.click(cs);
-  expect(screen.getByRole('region', { name: '项目课程表' })).toHaveFocus();
+  expect(screen.getByRole('region', { name: '项目方案' })).toHaveFocus();
   await userEvent.click(screen.getByRole('button', { name: '所有培养方案' }));
   expect(screen.getByRole('region', { name: '培养方案列表' })).toHaveFocus();
 });
 it('choosing a plan keeps focus on the select and the same curriculum; only the plan’s own disclosure starts closed', async () => {
   page('?scenario=cs-standard-ready&speed=instant');
   await screen.findAllByText('官方政策来源');
-  const region = screen.getByRole('region', { name: '项目课程表' });
+  const region = screen.getByRole('region', { name: '项目方案' });
   const disclosure = (title: string) =>
     screen.getByText(title).closest('details')!;
   const share = disclosure('分享这个培养方案');
@@ -289,7 +287,7 @@ it('choosing a plan keeps focus on the select and the same curriculum; only the 
   expect(
     screen.getByRole('combobox', { name: /选择目录版本与路径/ }),
   ).toHaveFocus();
-  expect(screen.getByRole('region', { name: '项目课程表' })).toBe(region);
+  expect(screen.getByRole('region', { name: '项目方案' })).toBe(region);
   expect(share.isConnected && share.open).toBe(true);
   expect(disclosure('来源摘录（非完整页面存档）').open).toBe(false);
 });
@@ -330,15 +328,15 @@ it('a failed list takes no focus on its first render, and after retry focus stay
 it('after opening a program from the list, choosing a plan, viewing a course and refreshing keep focus where it was', async () => {
   page('?speed=instant');
   await userEvent.click(
-    await screen.findByRole('button', { name: '查看课程表（CS）' }),
+    await screen.findByRole('button', { name: '查看方案（CS）' }),
   );
-  expect(screen.getByRole('region', { name: '项目课程表' })).toHaveFocus();
-  await choose(/2026-2027 · 普通 MS/);
+  expect(screen.getByRole('region', { name: '项目方案' })).toHaveFocus();
+  await choose(/2026-2027 · 普通/);
   expect(
     screen.getByRole('combobox', { name: /选择目录版本与路径/ }),
   ).toHaveFocus();
-  const course = screen.getByRole('button', { name: '查看 CS 5010' });
-  await userEvent.click(course);
+  const course = screen.getAllByRole('link', { name: 'CS 5010' })[0]!;
+  course.focus();
   expect(course).toHaveFocus();
   const refresh = screen.getByRole('button', { name: '刷新方案及政策证据' });
   await userEvent.click(refresh);
@@ -351,7 +349,7 @@ it('after opening a program from the list, choosing a plan, viewing a course and
 it('the list and the curriculum take focus from the demo but are not Tab stops of their own', async () => {
   page('?speed=instant');
   await userEvent.click(
-    await screen.findByRole('button', { name: '查看课程表（CS）' }),
+    await screen.findByRole('button', { name: '查看方案（CS）' }),
   );
   await userEvent.tab();
   expect(screen.getByRole('button', { name: '所有培养方案' })).toHaveFocus();
@@ -360,19 +358,17 @@ it('the list and the curriculum take focus from the demo but are not Tab stops o
   await userEvent.click(screen.getByRole('button', { name: '所有培养方案' }));
   expect(screen.getByRole('region', { name: '培养方案列表' })).toHaveFocus();
   await userEvent.tab();
-  expect(
-    screen.getByRole('button', { name: '查看课程表（CS）' }),
-  ).toHaveFocus();
+  expect(screen.getByRole('button', { name: '查看方案（CS）' })).toHaveFocus();
   await userEvent.tab({ shift: true });
   expect(screen.getByLabelText('速度')).toHaveFocus();
 });
 it('moving focus to the view now shown does not scroll the page', async () => {
   page('?speed=instant');
-  const cs = await screen.findByRole('button', { name: '查看课程表（CS）' });
+  const cs = await screen.findByRole('button', { name: '查看方案（CS）' });
   const focus = vi.spyOn(HTMLElement.prototype, 'focus');
   await userEvent.click(cs);
   expect(focus.mock.contexts.at(-1)).toBe(
-    screen.getByRole('region', { name: '项目课程表' }),
+    screen.getByRole('region', { name: '项目方案' }),
   );
   expect(focus.mock.lastCall).toEqual([{ preventScroll: true }]);
 });
@@ -383,7 +379,7 @@ it('after refresh, choosing the plan read before reads its policies again', asyn
     { name: /选择目录版本与路径/ },
     { timeout: 5000 },
   );
-  await choose(/2026-2027 · 普通 MS/);
+  await choose(/2026-2027 · 普通/);
   expect(
     await screen.findAllByText('官方政策来源', {}, { timeout: 5000 }),
   ).toHaveLength(2);
@@ -395,22 +391,12 @@ it('after refresh, choosing the plan read before reads its policies again', asyn
     { name: /选择目录版本与路径/ },
     { timeout: 5000 },
   );
-  await choose(/2026-2027 · 普通 MS/);
+  await choose(/2026-2027 · 普通/);
   expect(screen.getByText('正在加载政策证据…')).toBeInTheDocument();
   expect(
     await screen.findAllByText('官方政策来源', {}, { timeout: 5000 }),
   ).toHaveLength(2);
 }, 20000);
-it('going back to the list clears the status line', async () => {
-  page('?scenario=cs-standard-ready&speed=instant');
-  await userEvent.click(
-    await screen.findByRole('button', { name: '查看 CS 5010' }),
-  );
-  const status = screen.getByRole('status', { name: '培养方案演示结果' });
-  expect(status).toHaveTextContent('演示：这里会打开 c-cs-5010');
-  await userEvent.click(screen.getByRole('button', { name: '所有培养方案' }));
-  expect(status).toBeEmptyDOMElement();
-});
 it.each(['/programs-demo', '/PROGRAMS-DEMO/'])(
   'whole App at %s uses no API session requests or prefilled cache',
   async (path) => {
@@ -425,7 +411,7 @@ it.each(['/programs-demo', '/PROGRAMS-DEMO/'])(
       </StrictMode>,
     );
     expect(
-      await screen.findByRole('button', { name: '查看课程表（CS）' }),
+      await screen.findByRole('button', { name: '查看方案（CS）' }),
     ).toBeInTheDocument();
     expect(client.getQueryCache().getAll()).toEqual([]);
     expect(fetch).not.toHaveBeenCalled();

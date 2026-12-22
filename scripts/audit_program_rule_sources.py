@@ -7,9 +7,11 @@ Checks candidate sets and group amounts, NOT complete policies or eligibility.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 from bs4 import BeautifulSoup
@@ -112,6 +114,143 @@ def source_required_groups(rows: list[str]) -> list[tuple[str, ...]]:
     return [tuple(dict.fromkeys(row_codes(row))) for row in rows if row_codes(row)]
 
 
+AAI_PICK = re.compile(r"Complete (one|two|three) of the following:? (\d+)")
+
+
+def codes_in(rows: list[str]) -> list[str]:
+    return [code for row in rows for code in row_codes(row)]
+
+
+def shape(node) -> tuple:
+    """Everything the audit compares on a node except its wording. 中文：节点上除措辞外要比的全部字段。"""
+    return (node.kind, node.course_code, node.min_courses, node.min_credits, node.min_areas, tuple(node.course_codes),
+            tuple(node.subject_codes), tuple((r.start, r.end) for r in node.course_ranges),
+            tuple(node.excluded_course_codes), tuple((k, tuple(v)) for k, v in node.areas.items()),
+            tuple(shape(child) for child in node.children))
+
+
+def _node(kind, *children, code=None, count=None, credits=None, pool=()):
+    return (kind, code, count, credits, None, tuple(pool), (), (), (), (), children)
+
+
+def _credits(row: str) -> int | None:
+    found = re.search(r"\s(\d+)$", row)
+    return int(found[1]) if found and row_codes(row) and not row.startswith("or ") else None
+
+
+# The course tables a person last read, as a SHA-256 of their text. Any change stops the audit.
+# 中文：人最后看过的课表文字的指纹。有一个字不同就停，请人重看网页、改方案，再更新这里。
+AAI_TABLES_SHA256 = {"standard": "fdb6030e856d51436067d603d67571eea89781af1d3681d3fd2d4913a327b135",
+                     "connect": "3fc168270d52812c65e27d50fe2df94d7551d863febe92d1042b0540a8e8c604"}
+_AMOUNT = r"(\d+(?:\.\d+)?)\s*学分"  # The whole number: 1.3 is not 3. 中文：按整个数比，1.3 不能当成 3。
+
+
+class TablesChangedError(ValueError):
+    """Its message carries only the new fingerprint. 中文：报错里只带新指纹，命令行照样打出来。"""
+
+
+def tables_fingerprint(tables: dict) -> str:
+    return hashlib.sha256(json.dumps(tables, ensure_ascii=False).encode()).hexdigest()
+
+
+def audit_aai(plan: ProgramPlan, tables: dict, content: bytes) -> list[str]:
+    """Stop if the tables changed, then rebuild the whole tree the page implies and compare it, and the labels.
+    中文：课表文字变了就停；再从页面推出整棵树一次比完，核标签里写的学分和 GPA，防的是方案写错。
+    """
+    if (found := tables_fingerprint(tables)) != AAI_TABLES_SHA256[plan.pathway]:
+        raise TablesChangedError(f"AAI course tables changed ({plan.pathway}: {found}). "
+                         "中文：课表文字变了，请人重看网页、改方案，再更新指纹。")
+    concentrations = [name for name in tables if name.endswith(" Concentration")]
+    course = lambda code: _node("course", code=code)  # noqa: E731
+    rows = tables["Core Courses"]
+    restricted_at = next(i for i, row in enumerate(rows) if row.startswith("Restricted Electives"))
+    capstone_at = rows.index("Capstone")
+    # The amount is on the header (Connect) or on a "Complete six semester hours" line (standard).
+    # 中文：限选学分在 Connect 页写在标题行，普通页写在 "Complete six semester hours" 那行。
+    block = rows[restricted_at:capstone_at]
+    amounts = [int(m[1]) for row in block if not row_codes(row) and (m := re.search(r"\b(\d+)$", row))]
+    if len(amounts) != 1:
+        raise ValueError("AAI restricted electives need one amount")
+    directions = []
+    for heading in concentrations:
+        rows_c = tables[heading]
+        pick = next(i for i, row in enumerate(rows_c) if AAI_PICK.fullmatch(row))
+        count, hours = AAI_PICK.fullmatch(rows_c[pick]).groups()
+        directions.append(_node("all_of", *map(course, codes_in(rows_c[:pick])), _node(
+            "select", count={"one": 1, "two": 2, "three": 3}[count], credits=int(hours), pool=codes_in(rows_c[pick:]))))
+    extra = tables["Optional Experiential Learning Opportunities"]
+    iel_at = extra.index("Integrative Experiential Learning")
+    prep, *work = codes_in(extra[extra.index("Co-op"):iel_at])
+    expected = _node("all_of", *(
+        [_node("all_of", *map(course, codes_in(tables["Connect Courses"])))] if plan.pathway == "connect" else []),
+        _node("all_of", *map(course, codes_in(rows[:restricted_at]))),
+        _node("select", credits=amounts[0], pool=codes_in(block)),
+        *map(course, codes_in(rows[capstone_at:])),
+        _node("any_of", *directions, _node("condition")),
+        _node("condition"),
+        _node("optional", _node("all_of", course(prep), _node("any_of", *map(course, work)))),
+        _node("optional", *map(course, codes_in(extra[iel_at:]))),
+        _node("unmodeled"))
+    # The tree must read the page whole: every course once, choose-from rows only in directions, "or" only in Co-op.
+    # 中文：树要把页面读全：每个课号进树一次，「选几门」只在方向里，以 or 开头的只有工作经历的备选。
+    page_rows = [row for rows_t in tables.values() for row in rows_t]
+
+    def used(node) -> Counter:
+        return Counter([node[1]] if node[1] else []) + Counter(node[5]) + sum(map(used, node[10]), Counter())
+
+    assert_equal(used(expected), Counter(codes_in(page_rows)), "AAI courses on the page")
+    assert_equal(sum("of the following" in row for row in page_rows), len(concentrations), "AAI choose-from rows")
+    assert_equal([row for row in page_rows if row.startswith("or ")],
+                 [row for row in extra[extra.index("Co-op"):iel_at] if row_codes(row)][2:], "AAI Co-op alternatives")
+    assert_equal(shape(plan.requirements), expected, "AAI rule tree")
+    options = next(node for node in plan.requirements.children if node.kind == "any_of")
+    assert_equal([b.label for b in options.children[:-1]],
+                 [h.removesuffix("Concentration") + "方向" for h in concentrations], "AAI concentration names")
+    # Credits written in labels must be the page's. 中文：标签里写的学分要跟页面一致。
+    hours = {code: value for rows_t in tables.values() for row in rows_t
+             if (value := _credits(row)) is not None for code in row_codes(row)[:1]}
+
+    def worth(node) -> int:
+        if node.kind == "course":
+            return hours.get(node.course_code, 0)
+        if node.kind == "select":
+            return node.min_credits
+        values = {worth(child) for child in node.children if child.kind not in ("condition", "unmodeled", "optional")}
+        if node.kind == "any_of" and len(values) != 1:
+            raise ValueError("AAI alternatives differ in credits")
+        return values.pop() if node.kind == "any_of" else sum(worth(c) for c in node.children if c.kind != "optional")
+
+    text = " ".join(BeautifulSoup(content, "html.parser", from_encoding="utf-8").get_text(" ").split())
+    totals = re.findall(r"(\d+) total semester hours required", text)
+    gpas = re.findall(r"Minimum (\d\.\d+) GPA required", text)
+    stack = [plan.requirements]
+    while stack:
+        node = stack.pop()
+        stack.extend(node.children)
+        if re.search(r"(?:\d+|[一二两三四五六七八九十]+)\s*门", node.label):
+            raise ValueError(f"Course counts in labels are not checked: {node.label}")
+        stated = re.findall(_AMOUNT, node.label)
+        if node.kind == "course":
+            page_hours = hours.get(node.course_code)
+            assert_equal(stated, [str(page_hours)] if page_hours else [], node.course_code)
+        elif node.kind in ("all_of", "any_of", "select"):
+            assert_equal(set(stated), {str(worth(node))} if stated else set(), f"credits of {node.label}")
+        else:
+            # Only the total line may state credits elsewhere. 中文：别的标签里只有总学分那行能写学分。
+            assert_equal(stated, totals[:1] if node.label.startswith("总共") else [], f"credits of {node.label}")
+    for node, section in zip([n for n in plan.requirements.children if n.kind == "optional"],
+                             [extra[:iel_at], extra[iel_at:]], strict=True):
+        page = {n for row in section if not row_codes(row)
+                for n in re.findall(r"(\d+) (?:\w+ )?(?:semester )?hours?\b", row)}
+        assert_equal(set(re.findall(_AMOUNT, node.activate_when)), page, node.label)
+    if len(totals) != 1 or len(gpas) != 1 or not any(
+            n.kind == "condition" and re.search(rf"总共 {totals[0]} 学分.*GPA 至少 {re.escape(gpas[0])}(?![\d.])", n.label)
+            for n in plan.requirements.children):
+        raise ValueError("Source/curated mismatch: AAI total semester hours or GPA")
+    return ["whole rule tree: kinds, codes, amounts, pools and order", "credits and GPA written in labels",
+            f"total {totals[0]} semester hours, GPA {gpas[0]}"]
+
+
 def audit_plan(plan: ProgramPlan, source_dir: Path) -> dict:
     verify_archived_source(plan, source_dir)
     content = (source_dir / f"{plan.source_html_sha256}.html").read_bytes()
@@ -207,6 +346,8 @@ def audit_plan(plan: ProgramPlan, source_dir: Path) -> dict:
         assert_equal({group.children[0].course_code, *(node.course_code for node in work.children)},
                      {code for row in tables["Optional Co-op Experience"] for code in row_codes(row)}, "INFO Bridge optional Co-op")
         checks = ["Bridge core main/lab groups", "12-credit restricted and elective pools with exact exclusions", "optional Co-op preparation AND alternative experience"]
+    elif plan.program_id == "aai-ms" and plan.pathway in {"standard", "connect"} and plan.concentration is None:
+        checks = audit_aai(plan, tables, content)
     else:
         raise ValueError("No source-table audit adapter for this scope")
     return {"plan_id": plan.plan_id, "checks": checks, "coverage": plan.coverage,
@@ -225,7 +366,8 @@ def cli() -> int:
         results = [audit_plan(ProgramPlan.model_validate(item), args.source_dir) for item in data]
         print(json.dumps(results, ensure_ascii=False, indent=2))
     except (OSError, ValueError, KeyError, StopIteration) as exc:
-        print(f"Offline source-table audit failed ({type(exc).__name__}); no files or database changed.")
+        detail = f": {exc}" if isinstance(exc, TablesChangedError) else ""
+        print(f"Offline source-table audit failed ({type(exc).__name__}){detail}; no files or database changed.")
         return 1
     return 0
 

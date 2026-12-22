@@ -1,6 +1,6 @@
 {
   "case": "programs-reversed",
-  "notes": "The list in reverse order: the program buttons follow the list, the starter cards still follow the featured order (aai-ms, cs-ms, ds-ms).",
+  "notes": "Synthetic program counts in API order.",
   "request": {
     "method": "GET",
     "path": "/programs",
@@ -28,7 +28,7 @@
       "department": null,
       "college": null,
       "course_count": 3,
-      "plan_count": 0,
+      "plan_count": 1,
       "warnings": [
         "legacy_seed_unverified",
         "legacy_scope_unknown"
@@ -41,7 +41,7 @@
       "department": null,
       "college": null,
       "course_count": 6,
-      "plan_count": 0,
+      "plan_count": 4,
       "warnings": [
         "legacy_seed_unverified",
         "legacy_scope_unknown"
@@ -54,7 +54,7 @@
       "department": null,
       "college": null,
       "course_count": 4,
-      "plan_count": 0,
+      "plan_count": 2,
       "warnings": [
         "legacy_seed_unverified",
         "legacy_scope_unknown"
@@ -63,5 +63,5 @@
   ],
   "failure": null,
   "derived_from": "programs",
-  "edit": "The list in reverse order: the program buttons follow the list, the starter cards still follow the featured order (aai-ms, cs-ms, ds-ms)."
+  "edit": "The buttons follow the reversed program list."
 }

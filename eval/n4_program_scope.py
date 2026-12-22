@@ -19,7 +19,8 @@ PROGRAMS = {"CS", "DS", "INFO", "AAI"}
 CANDIDATES = (
     {f"program:{p}" for p in PROGRAMS}
     | {f"department:{p}" for p in KNOWN_PROGRAM_PREFIXES}
-    | {"other_program", "other_department", "plan:CS-standard", "plan:CS-Align"}
+    | {"other_program", "other_department"}
+    | {"plan:CS-standard", "plan:CS-Align", "plan:AAI-standard", "plan:AAI-Connect"}
 )
 CASE_KEYS = {
     "case_id", "rule", "category", "lang", "selected_program", "query", "status", "expected", "why",

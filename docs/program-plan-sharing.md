@@ -23,7 +23,7 @@
 | `plan` | 确切 `plan_id`；同 scope 的另一个 ID 不可替代 |
 | `campus` | 明确的小写校区标识，如 `boston` |
 | `catalog_year` | 连续学年的目录版次，如 `2026-2027`；不是 Spring／Fall 入学学期 |
-| `pathway` | `standard`、`align` 或 `bridge`；不能缺省或由家族推断 |
+| `pathway` | `standard`、`align`、`bridge` 或 `connect`；不能缺省或由家族推断 |
 | `concentration` | 非空 URL 值，承载一个 JSON 字符串或字面量 `null`；见下文 |
 | `plan_revision` | 当前策展文档 `content_hash` 的 64 位小写 SHA-256 |
 

@@ -11,39 +11,6 @@
     "full_name": "MS in Data Science (synthetic)",
     "prefix": "DS",
     "notes": null,
-    "semesters": [
-      {
-        "semester": 1,
-        "courses": [
-          {
-            "course_id": "c-ds-5110",
-            "primary_code": "DS 5110",
-            "primary_name": "Essentials of Data Science",
-            "requirement_type": "foundation",
-            "notes": null
-          }
-        ]
-      },
-      {
-        "semester": 2,
-        "courses": [
-          {
-            "course_id": "c-cs-6140",
-            "primary_code": "CS 6140",
-            "primary_name": "Machine Learning",
-            "requirement_type": "elective_pool",
-            "notes": null
-          },
-          {
-            "course_id": "c-ds-5220",
-            "primary_code": "DS 5220",
-            "primary_name": "Supervised Machine Learning and Learning Theory",
-            "requirement_type": "core",
-            "notes": null
-          }
-        ]
-      }
-    ],
     "plans": [
       {
         "plan_id": "ds-ms-boston-2026-2027-standard-ai",

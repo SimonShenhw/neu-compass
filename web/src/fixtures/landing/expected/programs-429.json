@@ -3,11 +3,6 @@
   "notes": "The program list was rate limited (transient): the same as a 503.",
   "sources": {
     "programs": "failure-429",
-    "curricula": {
-      "aai-ms": "curriculum-aai-ms",
-      "cs-ms": "curriculum-cs-ms",
-      "ds-ms": "curriculum-ds-ms"
-    },
     "coop": "coop-guest"
   },
   "requested": [
