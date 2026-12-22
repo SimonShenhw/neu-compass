@@ -6,19 +6,19 @@ const frozen = {
   'expected/cs-5800-identity-only.json':
     '9e931b0a906a9ca46a2311944a73b7332c405d12c5e7d097d267cd07571831d0',
   'expected/cs-6140-everything.json':
-    '358c384dbaf2c010ad8412ae197e35498684bfb415e1d63f64fbc8c0fa1c8585',
+    '19e3a37c5252baffb235608a2b6699885e7c26d4101d2e3cb25f183f5e789be3',
   'expected/derived-empty-strings.json':
-    'a92d0baceac9422ca46150662514f51bad1d92aa9c4fd7461439629cb62720b3',
+    'c2bcff122fe1f9ec9ad65ca22964fb82e11f1e11e4bde238bf8399a534729241',
   'expected/derived-foreign-catalog-link.json':
-    '4e0ffad33a2889ab154b7f7e6b168b514cc20b7072408f9d6ddacad46a2109a2',
+    '63aceadf9d182e72ffef355ea78c218dd243ce220934421088cff66596c5a10c',
   'expected/derived-malformed-snapshot-id.json':
-    '87a1efc4316bd95490bd48e2fd415a43d0b29f35aba175b90a1a76cb47c142ac',
+    '25cdbe54d3194abe105ee718246f281653de29ece8d2dee6dc7b266c91dd8e4e',
   'expected/derived-older-api-no-evidence.json':
-    '08877aa226142f908c9880b2d599e67dcb95c92d0a17607b5c1f732cc82c0e26',
+    '47a067f155d4ca60ce4c902dd3059efaeb432138b43f7e44aa80d329b18bd538',
   'expected/derived-unknown-codes.json':
-    'f5d97d937991ba06fdf0427c8c43c32a47e5393b0a332b3a33960ae3d7d18ffb',
+    '8c03539dd29feb4a72fde253a00d11f6b3b9840853d16e7e4aff2e75205b2a95',
   'expected/ds-5220-conflicts.json':
-    '647d5b64c19103e58b82faf452c341925b9ec6c43eec29e55c2dbcf81b2117b6',
+    '598d259cf4798f65fc28a168338d2c4c02b313b02f442c678c2a39425c0bd22d',
   'expected/synth-cs-9999-test-record.json':
     'e1d8f261e952d0d073ea27042151a8ae901b0295eb03c16c80988434d442fe26',
   'cs-5800-identity-only.json':

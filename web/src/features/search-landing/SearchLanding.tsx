@@ -1,5 +1,4 @@
 import { Button } from '../../components/Button';
-import { CourseCode } from '../../components/CourseCode';
 import type { Load } from '../../api/load';
 import { oneLine } from '../../models/courseDetailFormat';
 import {
@@ -12,16 +11,14 @@ import styles from './SearchLanding.module.css';
 
 export interface SearchLandingProps {
   programs: Load;
-  curricula: Readonly<Record<string, Load>>;
   coop: Load;
   onOpenProgram: (programId: string) => void;
-  onViewCourse: (courseId: string) => void;
   onOpenCoop: () => void;
   onAsk: (query: string) => void;
   onRetry: () => void;
 }
 export function SearchLanding(props: SearchLandingProps) {
-  const view = landingView(props.programs, props.curricula, props.coop);
+  const view = landingView(props.programs, props.coop);
   return (
     <section className={styles.landing} aria-label="搜索落地内容" data-landing>
       <h2 data-kind="title" className={styles.title}>
@@ -44,39 +41,8 @@ export function SearchLanding(props: SearchLandingProps) {
                   data-program-id={p.program_id}
                   onClick={() => props.onOpenProgram(p.program_id)}
                 >
-                  {oneLine(p.prefix)} · {p.course_count} 门课
+                  {oneLine(p.prefix)} · {p.plan_count} 份方案
                 </Button>
-              ))}
-            </div>
-          </section>
-        )}
-        {view.starters.length > 0 && (
-          <section className={styles.section}>
-            <h3 data-kind="heading">入门推荐</h3>
-            <div className={styles.starters}>
-              {view.starters.map(({ programId, prefix, course }) => (
-                <div key={programId} className={styles.card}>
-                  <div data-kind="starter" className={styles.starter}>
-                    <span data-code>
-                      <CourseCode>
-                        {landingText(course.primary_code)}
-                      </CourseCode>
-                    </span>
-                    <span data-prefix className={styles.pill}>
-                      {landingText(prefix)}
-                    </span>
-                    <p data-name>{landingText(course.primary_name)}</p>
-                  </div>
-                  <Button
-                    size="sm"
-                    data-kind="view"
-                    data-course-id={course.course_id}
-                    aria-label={`查看 ${oneLine(course.primary_code)}`}
-                    onClick={() => props.onViewCourse(course.course_id)}
-                  >
-                    查看
-                  </Button>
-                </div>
               ))}
             </div>
           </section>

@@ -1,4 +1,5 @@
-import { render, screen, within } from '@testing-library/react';
+import { renderWithRouter as render } from '../../test/renderWithRouter';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -122,7 +123,7 @@ it('the plan selector and the chosen plan’s line name its direction', async ()
   await choose(YEAR_LABEL, year('2026-2027'));
   await programDisclosure();
   const label =
-    'ms-cs-synthetic · boston · Catalog 2026-2027 · 普通 MS · 数据设计与可视化方向';
+    'ms-cs-synthetic · boston · Catalog 2026-2027 · 普通 · 数据设计与可视化方向';
   await choose(PLAN_LABEL, label);
   expect(screen.getByText(label, { selector: 'p' })).toBeVisible();
 });
@@ -440,7 +441,13 @@ it('all untrusted text is literal and only two vetted source anchors are rendere
   expect(
     screen.getByText(`未解析：${text}；保留整段，不展示部分成功树。`),
   ).toBeVisible();
-  const links = screen.getAllByRole('link');
+  const links = screen
+    .getAllByRole('link')
+    .filter((a) => !a.getAttribute('href')?.startsWith('/course/'));
+  expect(screen.getByRole('link', { name: 'CS 5800' })).toHaveAttribute(
+    'href',
+    '/course/CS-5800',
+  );
   expect(links).toHaveLength(2);
   expect(links.map((a) => a.getAttribute('href'))).toEqual([
     data.documents[0]!.source.url,
@@ -450,6 +457,17 @@ it('all untrusted text is literal and only two vetted source anchors are rendere
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   }
+});
+it('offers Connect in the course plan picker', async () => {
+  const data = listing();
+  data.program_contexts[0]!.plans[0]!.pathway = 'connect';
+  const { container } = render(
+    <CourseRequisites {...props()} requisites={data} />,
+  );
+  await choose(YEAR_LABEL, year('2026-2027'));
+  await expandAll(container);
+  await choose(PLAN_LABEL, planLabel(data.program_contexts[0]!.plans[0]!));
+  expect(screen.getByRole('combobox', { name: /Connect/ })).toBeVisible();
 });
 it('a plan without an HTML digest shows no digest line', async () => {
   const data = listing();

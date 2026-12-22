@@ -345,5 +345,18 @@ cases.push(
     test: 'src/models/searchValidation.test.ts',
     expected: 'feedback response rejects comma-containing own keys',
   },
+  {
+    id: 'S37',
+    label: 'plan confirmations accept paths beyond CS',
+    file: 'src/models/chatFailure.ts',
+    changes: [
+      [
+        'match(/plan:(AAI|CS|DS|INFO)-[A-Za-z]{1,20}/, v.id)',
+        "v.id === 'plan:CS-standard' || v.id === 'plan:CS-Align'",
+      ],
+    ],
+    test: 'src/models/chatFailure.test.ts',
+    expected: 'keeps only the checked fields for every supported page',
+  },
 );
 if (import.meta.main !== false) runSuite('search-mutations', cases);

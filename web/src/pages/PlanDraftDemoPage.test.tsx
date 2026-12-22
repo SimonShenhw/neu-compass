@@ -146,7 +146,7 @@ describe('a run of a scene', () => {
     expect(
       screen.getByRole('heading', {
         level: 2,
-        name: 'boston · Catalog 2026-2027 · 普通 MS · Synthetic AI concentration',
+        name: 'boston · Catalog 2026-2027 · 普通 · Synthetic AI concentration',
       }),
     ).toBeInTheDocument();
     cleanup();

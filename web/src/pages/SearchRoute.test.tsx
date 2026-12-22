@@ -51,18 +51,10 @@ import {
   world,
 } from './searchRouteTestUtils';
 
-const LANDING = [
-  'GET /coop',
-  'GET /privacy',
-  'GET /programs',
-  'GET /programs/aai-ms',
-  'GET /programs/cs-ms',
-  'GET /programs/ds-ms',
-];
+const LANDING = ['GET /coop', 'GET /privacy', 'GET /programs'];
 const CS_PROGRAM = 'MS in Computer Science (synthetic) · cs-ms';
-const COVERAGE_NOTE = '目前只有 AAI、CS、DS、PJM 有培养方案。';
-const ALIGN_PLAN =
-  'boston · Catalog 2026-2027 · Align · 共同部分／未限定 concentration';
+const COVERAGE_NOTE = '目前只有 AAI、CS、DS 有培养方案。';
+const ALIGN_PLAN = 'boston · Catalog 2026-2027 · Align · 未分方向';
 const GUEST_NOTE = /^游客也能搜课、看培养方案。/;
 const member: Member = {
   kind: 'member',
@@ -74,7 +66,7 @@ const member: Member = {
 // The landing has had its answers.
 const landed = async () => {
   expect(
-    await screen.findByRole('button', { name: '查看 CS 5010' }),
+    await screen.findByRole('button', { name: 'CS · 4 份方案' }),
   ).toBeInTheDocument();
   expect(
     await screen.findByRole('button', { name: '去看看' }),
@@ -95,37 +87,20 @@ const askWithButton = async (question: string) => {
   await user.click(screen.getByRole('button', { name: '发送问题' }));
 };
 
-it('the landing asks the program list, the featured programs it has, Co-op and the privacy words, once each', async () => {
+it('the landing asks the program list without curricula, Co-op and the privacy words, once each', async () => {
   const api = world();
   page('/');
   await landed();
   expect(api.calls.map(asked).sort()).toEqual(LANDING);
-  // Listed but not featured: shown, not asked.
-  expect(
-    screen.getByRole('button', { name: 'PJM · 1 门课' }),
-  ).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '查看 AAI 6600' })).toBeVisible();
-});
-
-it('查看 opens the course’s page with its ID, so the page does not look the code up', async () => {
-  const api = world();
-  page('/');
-  await landed();
-  await userEvent.click(screen.getByRole('button', { name: '查看 CS 5010' }));
-  expect(where()).toBe('/course/CS-5010');
-  expect(stateOf()).toEqual({ courseId: 'c-cs-5010' });
-  expect(
-    await screen.findByRole('heading', { name: 'Programming Design Paradigm' }),
-  ).toBeInTheDocument();
-  expect(api.count('GET', '/resolve/course')).toBe(0);
-  expect(api.count('GET', '/course/c-cs-5010')).toBe(1);
+  expect(screen.queryByRole('button', { name: /^PJM ·/ })).toBeNull();
+  expect(screen.queryByText('入门推荐')).toBeNull();
 });
 
 it('a program opens its page, and Co-op its own', async () => {
   world();
   page('/');
   await landed();
-  await userEvent.click(screen.getByRole('button', { name: 'CS · 6 门课' }));
+  await userEvent.click(screen.getByRole('button', { name: 'CS · 4 份方案' }));
   expect(where()).toBe('/programs/cs-ms');
   await userEvent.click(screen.getByRole('button', { name: 'back' }));
   await userEvent.click(await screen.findByRole('button', { name: '去看看' }));
@@ -141,22 +116,21 @@ it('a program’s ID goes into its page’s address encoded', async () => {
             program_id: 'x&y z',
             full_name: 'Synthetic X',
             prefix: 'XY',
-            course_count: 1,
-            plan_count: 0,
+            plan_count: 1,
           },
         ])
       : undefined,
   );
   page('/');
   await landed();
-  await userEvent.click(screen.getByRole('button', { name: 'XY · 1 门课' }));
+  await userEvent.click(screen.getByRole('button', { name: 'XY · 1 份方案' }));
   expect(where()).toBe('/programs/x%26y%20z');
 });
 
-it('the landing’s retry asks again only what failed: here a featured program and Co-op', async () => {
+it('the landing’s retry asks again only what failed: here Co-op', async () => {
   let down = true;
   const api = world((call) =>
-    down && (call.path === '/programs/cs-ms' || call.path === '/coop')
+    down && call.path === '/coop'
       ? apiError(503, 'service_unavailable', 'down')
       : undefined,
   );
@@ -165,15 +139,14 @@ it('the landing’s retry asks again only what failed: here a featured program a
     await screen.findByText('部分内容暂时没加载出来。'),
   ).toBeInTheDocument();
   expect(
-    screen.getByRole('button', { name: '查看 AAI 6600' }),
+    screen.getByRole('button', { name: 'AAI · 2 份方案' }),
   ).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: '查看 CS 5010' })).toBeNull();
   down = false;
   await userEvent.click(screen.getByRole('button', { name: '重新加载' }));
   await landed();
-  expect(api.count('GET', '/programs/cs-ms')).toBe(2);
+  expect(api.count('GET', '/programs/cs-ms')).toBe(0);
   expect(api.count('GET', '/coop')).toBe(2);
-  expect(api.count('GET', '/programs/aai-ms')).toBe(1);
+  expect(api.count('GET', '/programs/aai-ms')).toBe(0);
   expect(api.count('GET', '/programs')).toBe(1);
 });
 
@@ -484,7 +457,6 @@ it('shows no line under the choice when no listed program has a curriculum', asy
       ? json(
           programRows.map((row) => ({
             ...row,
-            course_count: 0,
             plan_count: 0,
           })),
         )
@@ -571,8 +543,8 @@ it('a question goes with the program and the exact plan chosen; the selector off
   ).toEqual([
     PLAN_PLACEHOLDER,
     ALIGN_PLAN,
-    'boston · Catalog 2026-2027 · 普通 MS · 共同部分／未限定 concentration',
-    'boston · Catalog 2025-2026 · 普通 MS · 共同部分／未限定 concentration',
+    'boston · Catalog 2026-2027 · 普通 · 未分方向',
+    'boston · Catalog 2025-2026 · 普通 · 未分方向',
   ]);
   await userEvent.click(screen.getByRole('option', { name: ALIGN_PLAN }));
   expect(combobox('方案')).toHaveTextContent(ALIGN_PLAN);
@@ -608,7 +580,7 @@ it('the selector names a plan’s direction, and the question carries its stored
   page('/');
   await landed();
   await choose('项目', CS_PROGRAM);
-  const label = 'boston · Catalog 2026-2027 · 普通 MS · 数据设计与可视化方向';
+  const label = 'boston · Catalog 2026-2027 · 普通 · 数据设计与可视化方向';
   await choose('方案', label);
   expect(combobox('方案')).toHaveTextContent(label);
   await ask('第一学期选什么？');
@@ -779,8 +751,11 @@ it('the program and plan chosen stay on a course page and after it (review B32)'
   await landed();
   await choose('项目', CS_PROGRAM);
   await choose('方案', ALIGN_PLAN);
-  await userEvent.click(screen.getByRole('button', { name: '查看 CS 5010' }));
-  await waitFor(() => expect(where()).toBe('/course/CS-5010'));
+  await ask('CS 6140 讲什么？');
+  await userEvent.click(
+    await screen.findByRole('button', { name: '查看 CS 6140' }),
+  );
+  await waitFor(() => expect(where()).toBe('/course/CS-6140'));
   expect(combobox('项目')).toHaveTextContent(CS_PROGRAM);
   expect(combobox('方案')).toHaveTextContent(ALIGN_PLAN);
   await userEvent.click(screen.getByRole('link', { name: '回到课程搜索' }));
@@ -1130,38 +1105,59 @@ it.each([
   },
 );
 
-it('hands focus to the conversation on a keyboard retry without a second question', async () => {
-  const replies = [json(confirmations.programZh, 409), stream(answers.zh)];
-  const api = world((call) =>
-    call.path === '/chat' ? replies.shift() : undefined,
-  );
-  page('/');
-  await landed();
-  await choose('项目', CS_PROGRAM);
-  await choose('方案', ALIGN_PLAN);
-  const query = 'DS 第一学期选什么？';
-  await ask(query);
-  const group = await screen.findByRole('group', { name: '按哪个项目回答？' });
-  expect(chats(api.calls)).toHaveLength(1);
-  expect(screen.getByRole('textbox', { name: '课程问题' })).toHaveFocus();
-  const button = within(group).getByRole('button', { name: '数据科学（DS）' });
-  button.focus();
-  await userEvent.setup().keyboard('{Enter}');
-  expect(await screen.findByText(answerText(answers.zh))).toBeVisible();
-  expect(screen.getByRole('group', { name: '对话' })).toHaveFocus();
-  expect(screen.getAllByText(query)).toHaveLength(1);
-  expect(group).not.toBeInTheDocument();
-  expect(combobox('项目')).toHaveTextContent(CS_PROGRAM);
-  expect(combobox('方案')).toHaveTextContent(ALIGN_PLAN);
-  const sent = chats(api.calls);
-  expect(sent).toHaveLength(2);
-  expect(sent[0]).not.toHaveProperty('scope_choices');
-  expect(sent[1]).toEqual({
-    ...(sent[0] as object),
-    scope_choices: [{ id: 'program:DS' }],
-  });
-  expect(api.count('POST', '/search')).toBe(0);
-});
+it.each([
+  {
+    body: confirmations.programZh,
+    query: 'DS 第一学期选什么？',
+    prompt: '按哪个项目回答？',
+    label: '数据科学（DS）',
+    id: 'program:DS',
+  },
+  {
+    body: confirmations.aaiPathZh,
+    query: 'AAI Connect 有哪些必修课？',
+    prompt: '按哪份方案解释？',
+    label: 'AAI Connect',
+    id: 'plan:AAI-Connect',
+  },
+])(
+  'hands focus to the conversation on a keyboard retry without a second question for $id',
+  async ({ body, query, prompt, label, id }) => {
+    const replies = [json(body, 409), stream(answers.zh)];
+    const api = world((call) =>
+      call.path === '/chat' ? replies.shift() : undefined,
+    );
+    page('/');
+    await landed();
+    await choose('项目', CS_PROGRAM);
+    await choose('方案', ALIGN_PLAN);
+    await ask(query);
+    const group = await screen.findByRole('group', { name: prompt });
+    for (const candidate of body.candidates)
+      expect(
+        within(group).getByRole('button', { name: candidate.label }),
+      ).toBeVisible();
+    expect(chats(api.calls)).toHaveLength(1);
+    expect(screen.getByRole('textbox', { name: '课程问题' })).toHaveFocus();
+    const button = within(group).getByRole('button', { name: label });
+    button.focus();
+    await userEvent.setup().keyboard('{Enter}');
+    expect(await screen.findByText(answerText(answers.zh))).toBeVisible();
+    expect(screen.getByRole('group', { name: '对话' })).toHaveFocus();
+    expect(screen.getAllByText(query)).toHaveLength(1);
+    expect(group).not.toBeInTheDocument();
+    expect(combobox('项目')).toHaveTextContent(CS_PROGRAM);
+    expect(combobox('方案')).toHaveTextContent(ALIGN_PLAN);
+    const sent = chats(api.calls);
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).not.toHaveProperty('scope_choices');
+    expect(sent[1]).toEqual({
+      ...(sent[0] as object),
+      scope_choices: [{ id }],
+    });
+    expect(api.count('POST', '/search')).toBe(0);
+  },
+);
 
 it.each(['legacy', 'bad', 'duplicate'] as const)(
   'uses only the old conflict advice for %s and leaves both selectors alone',

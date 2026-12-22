@@ -44,13 +44,6 @@ export function CourseFactCell({
   return (
     <div className={styles.cell}>
       {cell.topics && cell.topics.length > 0 && <Chips items={cell.topics} />}
-      {cell.programs?.map((p, index) => (
-        <div className={styles.placement} key={index}>
-          <strong>{p.name}</strong>
-          <span>{p.label}</span>
-          {p.semester && <span>{p.semester}</span>}
-        </div>
-      ))}
       {cell.lines.map((line, index) => (
         <p
           data-kind={line.kind}

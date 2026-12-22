@@ -1,8 +1,4 @@
-import type {
-  ProgramNode,
-  ProgramPlan,
-  RequisiteNode,
-} from '../api/requisites';
+import type { ProgramPlan, RequisiteNode } from '../api/requisites';
 import { scopeLabel } from './programFormat';
 
 export function leafSuffix(node: Extract<RequisiteNode, { kind: 'course' }>) {
@@ -50,50 +46,6 @@ export function ruleLines(node: RequisiteNode, depth = 0): string[] {
   return [
     prefix + groupTitle(node),
     ...groupChildren(node).flatMap((child) => ruleLines(child, depth + 1)),
-  ];
-}
-export function programRuleLines(node: ProgramNode, depth = 0): string[] {
-  const indent = '  '.repeat(depth);
-  if (node.kind === 'course')
-    return [`${indent}- ${node.course_code}：${node.label}`];
-  if (node.kind === 'condition' || node.kind === 'unmodeled')
-    return [
-      `${indent}- ${node.kind === 'condition' ? '条件（需核实，未自动判定）' : '尚未建模'}：${node.label}`,
-    ];
-  if (node.kind === 'select') {
-    const minima: string[] = [];
-    if (node.min_courses) minima.push(`至少 ${node.min_courses} 门`);
-    if (node.min_credits) minima.push(`至少 ${node.min_credits} 学分`);
-    if (node.min_areas) minima.push(`至少 ${node.min_areas} 个领域`);
-    const lines = [
-      `${indent}- 组选：${node.label}（${minima.join('；')}；不是所有候选均必修）`,
-    ];
-    if (node.course_codes.length)
-      lines.push(`${indent}  候选：${node.course_codes.join('、')}`);
-    if (node.subject_codes.length)
-      lines.push(
-        `${indent}  科目前缀：${node.subject_codes.join('、')}（仍需核实级别、先修与开课）`,
-      );
-    for (const range of node.course_ranges)
-      lines.push(
-        `${indent}  编号范围：${range.start}–${range.end}（不证明每个编号都有课程或当前开课）`,
-      );
-    if (node.excluded_course_codes.length)
-      lines.push(`${indent}  排除：${node.excluded_course_codes.join('、')}`);
-    for (const [name, codes] of Object.entries(node.areas))
-      lines.push(`${indent}  领域 ${name}：${codes.join('、')}`);
-    return lines;
-  }
-  if (node.kind === 'optional')
-    return [
-      `${indent}- 可选分支：${node.label}（${node.activate_when}；不是共同必修）`,
-      ...programRuleLines(node.children[0]!, depth + 1),
-    ];
-  const operator =
-    node.kind === 'all_of' ? '全部分支（AND）' : '任一分支（OR）';
-  return [
-    `${indent}- ${operator}：${node.label}`,
-    ...node.children.flatMap((child) => programRuleLines(child, depth + 1)),
   ];
 }
 export function planLabel(plan: ProgramPlan) {

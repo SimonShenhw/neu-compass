@@ -5,8 +5,6 @@ import {
   collapseSpace,
   curriculumCoverage,
   scopeLabel,
-  requirementLabel,
-  semesterHeading,
   capturedText,
 } from './programFormat';
 import type { SharePlan } from './programFormat';
@@ -25,19 +23,20 @@ const program = (prefix: string, course_count: number, plan_count: number) => ({
   course_count,
   plan_count,
 });
-it('lists course and plan prefixes once in list order, skipping programs with neither', () => {
+it('lists only plan prefixes once in list order even when other projects list courses', () => {
   expect(
     curriculumCoverage([
       program('DS', 0, 1),
       program('CS', 0, 0),
-      program('A\nAI', 1, 0),
+      program('A\nAI', 1, 1),
+      program('PJM', 1, 0),
       program('DS', 1, 1),
       program('A AI', 1, 0),
     ]),
   ).toBe('目前只有 DS、A AI 有培养方案。');
 });
 
-it('has no curriculum note without any courses or plans', () => {
+it('has no curriculum note without any plans', () => {
   expect(curriculumCoverage([])).toBeNull();
   expect(curriculumCoverage([program('CS', 0, 0)])).toBeNull();
 });
@@ -84,30 +83,7 @@ it('small formatting helpers preserve exact source semantics', () => {
       pathway: 'bridge',
       concentration: null,
     }),
-  ).toBe(
-    'boston · Catalog 2026-2027 · Bridge · 共同部分／未限定 concentration',
-  );
-  expect(
-    [
-      'core',
-      'foundation',
-      'elective_pool',
-      'capstone',
-      'unknown',
-      '__proto__',
-      'constructor',
-    ].map(requirementLabel),
-  ).toEqual([
-    '核心 · core',
-    '基础 · foundation',
-    '选修池 · elective',
-    '毕业项目 · capstone',
-    '基础 · foundation',
-    '基础 · foundation',
-    '基础 · foundation',
-  ]);
-  expect(semesterHeading(2)).toBe('旧课程表：第 2 学期建议（未核验）');
-  expect(semesterHeading(null)).toBe('未提供推荐学期（不等于任意学期都可修）');
+  ).toBe('boston · Catalog 2026-2027 · Bridge · 未分方向');
   expect(capturedText('2026-10-02T10:00:00.123456Z')).toBe(
     '2026-10-02T10:00:00.123456+00:00',
   );
@@ -120,7 +96,7 @@ it.each([
   ['constructor', 'constructor'],
   ['__proto__', '__proto__'],
   ['', ''],
-  [null, '共同部分／未限定 concentration'],
+  [null, '未分方向'],
 ])(
   'a plan’s scope shows the direction %s as %s: by its name, or by the stored code when it has none',
   (concentration, shown) =>
@@ -132,5 +108,5 @@ it.each([
         pathway: 'standard',
         concentration,
       }),
-    ).toBe(`boston · Catalog 2026-2027 · 普通 MS · ${shown}`),
+    ).toBe(`boston · Catalog 2026-2027 · 普通 · ${shown}`),
 );

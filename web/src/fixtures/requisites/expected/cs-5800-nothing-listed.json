@@ -164,7 +164,7 @@
           "value": "选择关联培养方案（不默认个人路径）",
           "options": [
             "请明确选择项目／校区／路径",
-            "ms-cs-synthetic · boston · Catalog 2026-2027 · 普通 MS · 共同部分／未限定 concentration"
+            "ms-cs-synthetic · boston · Catalog 2026-2027 · 普通 · 未分方向"
           ],
           "chosen": "请明确选择项目／校区／路径",
           "key": "course-requisites-c-cs-5800-program-2026-2027"
@@ -328,7 +328,7 @@
           "label": "选择关联培养方案（不默认个人路径）",
           "options": [
             "请明确选择项目／校区／路径",
-            "ms-cs-synthetic · boston · Catalog 2026-2027 · 普通 MS · 共同部分／未限定 concentration"
+            "ms-cs-synthetic · boston · Catalog 2026-2027 · 普通 · 未分方向"
           ],
           "chosen": "请明确选择项目／校区／路径"
         }
@@ -554,16 +554,16 @@
           "value": "选择关联培养方案（不默认个人路径）",
           "options": [
             "请明确选择项目／校区／路径",
-            "ms-cs-synthetic · boston · Catalog 2026-2027 · 普通 MS · 共同部分／未限定 concentration"
+            "ms-cs-synthetic · boston · Catalog 2026-2027 · 普通 · 未分方向"
           ],
-          "chosen": "ms-cs-synthetic · boston · Catalog 2026-2027 · 普通 MS · 共同部分／未限定 concentration",
+          "chosen": "ms-cs-synthetic · boston · Catalog 2026-2027 · 普通 · 未分方向",
           "key": "course-requisites-c-cs-5800-program-2026-2027"
         },
         {
           "part": "requisites",
           "depth": 1,
           "kind": "text",
-          "value": "ms-cs-synthetic · boston · Catalog 2026-2027 · 普通 MS · 共同部分／未限定 concentration"
+          "value": "ms-cs-synthetic · boston · Catalog 2026-2027 · 普通 · 未分方向"
         },
         {
           "part": "requisites",
@@ -784,15 +784,15 @@
           "label": "选择关联培养方案（不默认个人路径）",
           "options": [
             "请明确选择项目／校区／路径",
-            "ms-cs-synthetic · boston · Catalog 2026-2027 · 普通 MS · 共同部分／未限定 concentration"
+            "ms-cs-synthetic · boston · Catalog 2026-2027 · 普通 · 未分方向"
           ],
-          "chosen": "ms-cs-synthetic · boston · Catalog 2026-2027 · 普通 MS · 共同部分／未限定 concentration"
+          "chosen": "ms-cs-synthetic · boston · Catalog 2026-2027 · 普通 · 未分方向"
         },
         {
           "part": "requisites",
           "depth": 1,
           "kind": "text",
-          "text": "ms-cs-synthetic · boston · Catalog 2026-2027 · 普通 MS · 共同部分／未限定 concentration"
+          "text": "ms-cs-synthetic · boston · Catalog 2026-2027 · 普通 · 未分方向"
         },
         {
           "part": "requisites",
@@ -822,7 +822,7 @@
           "part": "requisites",
           "depth": 2,
           "kind": "text",
-          "text": "- 全部分支（AND）：Synthetic core and electives\n  - CS 5800：Algorithms core (synthetic)\n  - 组选：Synthetic elective pool（至少 2 门；不是所有候选均必修）\n    候选：CS 6140、CS 6220、CS 7800\n  - 组选：Synthetic breadth（至少 8 学分；不是所有候选均必修）\n    科目前缀：DS（仍需核实级别、先修与开课）\n    编号范围：CS 5000–CS 5999（不证明每个编号都有课程或当前开课）\n    排除：CS 5010\n  - 尚未建模：Further rules not modeled yet (synthetic)"
+          "text": "以下都要：Synthetic core and electivesCS 5800：Algorithms core (synthetic)从下面选：至少 2 门，不是每门都要修（Synthetic elective pool）候选：CS 6140、CS 6220、CS 7800从下面选：至少 8 学分，不是每门都要修（Synthetic breadth）科目前缀：DS（仍需核实级别、先修与开课）编号范围：CS 5000–CS 5999（不证明每个编号都有课程或当前开课）排除：CS 5010本站没有收录：Further rules not modeled yet (synthetic)"
         },
         {
           "part": "requisites",

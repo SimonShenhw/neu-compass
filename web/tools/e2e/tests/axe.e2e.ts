@@ -19,7 +19,7 @@ for (const [path, region] of [
   ['/', '搜索落地内容'],
   ['/course/CS-6140', '课程详情'],
   ['/programs', '培养方案列表'],
-  ['/programs/cs-ms', '项目课程表'],
+  ['/programs/cs-ms', '项目方案'],
   ['/compare', '课程对比内容'],
   ['/coop', 'Co-op 经历列表'],
 ] as const)

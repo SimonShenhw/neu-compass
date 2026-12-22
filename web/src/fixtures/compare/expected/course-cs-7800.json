@@ -71,12 +71,6 @@
         "没有记录"
       ]
     ],
-    "在培养方案里的位置": [
-      [
-        "main",
-        "没有记录；不表示不属于任何方案。"
-      ]
-    ],
     "缺的数据": [
       [
         "main",
@@ -98,7 +92,6 @@
     "approximation algorithms",
     "randomized algorithms"
   ],
-  "program_context": [],
   "requisite_summary": [
     "没有可用的年度规则；不表示没有先修或共修要求。"
   ]

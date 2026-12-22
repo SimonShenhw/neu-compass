@@ -779,7 +779,7 @@ it('has no DOM axe violations with a course open, the others offered and the sea
   );
   const { container } = page('/course/CS-6140');
   await heading('Machine Learning');
-  await screen.findByRole('button', { name: '查看 CS 5010' });
+  await screen.findByRole('button', { name: 'CS · 4 份方案' });
   const result = await axe(container, {
     rules: { 'color-contrast': { enabled: false } },
   });

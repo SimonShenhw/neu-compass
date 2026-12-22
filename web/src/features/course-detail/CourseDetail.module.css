@@ -31,8 +31,7 @@
   overflow-wrap: anywhere;
 }
 .metadata,
-.pills,
-.program {
+.pills {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -72,9 +71,6 @@
 .line > strong {
   font-weight: var(--weight-medium);
   color: var(--ink2);
-}
-.program > strong {
-  width: 100%;
 }
 .pill {
   max-width: 100%;

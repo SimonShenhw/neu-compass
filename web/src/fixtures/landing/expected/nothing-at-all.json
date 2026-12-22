@@ -3,11 +3,6 @@
   "notes": "No programs and no public Co-op rows: only the title and the samples, and no notice.",
   "sources": {
     "programs": "programs-empty",
-    "curricula": {
-      "aai-ms": "curriculum-aai-ms",
-      "cs-ms": "curriculum-cs-ms",
-      "ds-ms": "curriculum-ds-ms"
-    },
     "coop": "coop-empty"
   },
   "requested": [

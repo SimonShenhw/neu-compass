@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ProgramContext } from '../../api/requisites';
-import { planLabel, programRuleLines } from '../../models/requisiteRules';
+import { ProgramRules } from './ProgramRules';
+import { planLabel } from '../../models/requisiteRules';
 import { Disclosure, Line, PanelSelect, SourceLink } from './PanelPrimitives';
 
 export const PLAN_LABEL = '选择关联培养方案（不默认个人路径）';
@@ -22,9 +23,7 @@ export function ProgramContextPanel({
         仅关联显式列出本课程的已对照片段；开放前缀/编号范围不用于匹配。各方案条款不一定都约束本课，不代表你的适用路径。
       </Line>
       {!context || !context.schema_available ? (
-        <Line kind="note">
-          项目上下文未提供或存储尚不可用；不从旧 seed 猜条件。
-        </Line>
+        <Line kind="note">项目上下文未提供或存储尚不可用。</Line>
       ) : (
         <>
           {(context.unusable_records > 0 ||
@@ -68,9 +67,7 @@ export function ProgramContextPanel({
                   </Line>
                   <Line>{selected.notes}</Line>
                   <Disclosure label="完整关联方案片段（保留分组、可选分支与未知）">
-                    <Line>
-                      {programRuleLines(selected.requirements).join('\n')}
-                    </Line>
+                    <ProgramRules node={selected.requirements} />
                   </Disclosure>
                   <SourceLink href={selected.source_url}>
                     官方培养方案来源

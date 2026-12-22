@@ -2,8 +2,6 @@ import { expectTypeOf, it } from 'vitest';
 import type {
   ProgramSummary,
   ProgramCurriculum,
-  CurriculumSemester,
-  CurriculumCourse,
   ProgramPlanDoc,
   PolicyScope,
   PolicyLink,
@@ -14,31 +12,12 @@ import type {
 import type { Schemas } from './types';
 import type { Misfits } from '../test/misfits';
 
-it('program view types stay compatible with generated API fields including nested rows', () => {
+it('program view types stay compatible with generated API fields for lists and projects', () => {
   expectTypeOf<
     Misfits<ProgramSummary, Schemas['ProgramSummaryOut']>
   >().toBeNever();
   expectTypeOf<
     Misfits<ProgramCurriculum, Schemas['ProgramCurriculumOut']>
-  >().toBeNever();
-  expectTypeOf<
-    Misfits<CurriculumSemester, Schemas['CurriculumSemesterOut']>
-  >().toBeNever();
-  expectTypeOf<
-    Misfits<CurriculumCourse, Schemas['CurriculumCourseOut']>
-  >().toBeNever();
-  // Reached through the fields too, so a field pointed at another shape fails here (as course.types.test.ts does).
-  expectTypeOf<
-    Misfits<
-      ProgramCurriculum['semesters'][number],
-      Schemas['CurriculumSemesterOut']
-    >
-  >().toBeNever();
-  expectTypeOf<
-    Misfits<
-      ProgramCurriculum['semesters'][number]['courses'][number],
-      Schemas['CurriculumCourseOut']
-    >
   >().toBeNever();
 });
 

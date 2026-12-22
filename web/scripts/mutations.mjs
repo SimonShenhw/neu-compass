@@ -730,15 +730,6 @@ rows.push(
     'returning to a cleared demo',
   ],
   [
-    'M80',
-    'unknown requirement is not foundation',
-    'src/models/compare.ts',
-    'requirement[kind]! : kind',
-    "requirement[kind]! : '基础 · foundation'",
-    'src/models/compare.test.ts',
-    'unknown requirement types',
-  ],
-  [
     'M81',
     'course title remains literal text',
     'src/components/CourseFacts.tsx',
@@ -1150,10 +1141,10 @@ rows.push(
   [
     'M126',
     'program area minimum retained',
-    'src/models/requisiteRules.ts',
+    'src/features/requisites/ProgramRules.tsx',
     'if (node.min_areas)',
     'if (false)',
-    'src/models/requisiteRules.test.ts',
+    'src/features/requisites/ProgramRules.test.tsx',
     'all seven program kinds',
   ],
   [
@@ -1301,15 +1292,6 @@ rows.push(
     'if (body.term !== null)',
     'src/features/course-detail/CourseDetail.test.tsx',
     'zero credits and zero workload are shown',
-  ],
-  [
-    'M143',
-    'detail unknown placement has foundation fallback',
-    'src/features/course-detail/CourseDetail.tsx',
-    "badges.get(p.requirement_type) ?? '基础 · foundation'",
-    'badges.get(p.requirement_type) ?? p.requirement_type',
-    'src/features/course-detail/CourseDetail.test.tsx',
-    'all topics and skills remain visible beyond eight',
   ],
   [
     'M144',

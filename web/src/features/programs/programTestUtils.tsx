@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { renderWithRouter as render } from '../../test/renderWithRouter';
+import { fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ProgramScenario } from '../../fixtures/programsDemo';
 import { programLoad } from '../../fixtures/programsDemo';
@@ -35,7 +36,6 @@ export function curriculumProps(
     onBack: vi.fn(),
     onRefresh: vi.fn(),
     onSelectPlan: vi.fn(),
-    onViewCourse: vi.fn(),
   };
 }
 export function renderGolden(g: Golden) {
@@ -75,13 +75,6 @@ export async function readProgramDom(root: HTMLElement) {
       });
     else if (kind === 'header')
       Object.assign(item, { prefix: field('prefix'), name: field('name') });
-    else if (kind === 'course')
-      Object.assign(item, {
-        code: field('code'),
-        name: field('name'),
-        badge: field('badge'),
-        notes: field('notes'),
-      });
     else if (kind === 'select') {
       const trigger = node.querySelector('button')!;
       const spans = trigger.querySelectorAll(':scope > span');
@@ -98,7 +91,6 @@ export async function readProgramDom(root: HTMLElement) {
       if (kind === 'button') {
         if (node.dataset.action) item.action = node.dataset.action;
         if (node.dataset.programId) item.program_id = node.dataset.programId;
-        if (node.dataset.courseId) item.course_id = node.dataset.courseId;
       }
       if (kind === 'link') item.href = node.getAttribute('href');
     }

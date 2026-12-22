@@ -1,6 +1,6 @@
+import { renderWithRouter as render } from '../../test/renderWithRouter';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { render } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { requisitesFixture } from '../../fixtures/requisitesDemo';
 import { catalogPrereqCodes, evidence } from '../../models/courseDetail';

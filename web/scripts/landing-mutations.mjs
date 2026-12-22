@@ -2,9 +2,9 @@
 import { runSuite } from './mutation-runner.mjs';
 
 export const cases = [];
-function add(label, file, from, to, test, expected, mode) {
+function add(id, label, file, from, to, test, expected, mode) {
   cases.push({
-    id: 'L' + String(cases.length + 1).padStart(2, '0'),
+    id,
     label,
     file,
     changes: [[from, to]],
@@ -19,54 +19,7 @@ const model = 'src/models/landing.ts',
   view = 'src/features/search-landing/SearchLanding.test.tsx',
   demo = 'src/pages/SearchLandingDemoPage.test.tsx';
 add(
-  'only semester one',
-  model,
-  'group.semester !== 1',
-  'group.semester < 1',
-  core,
-  'semester1 reference',
-);
-add(
-  'core or foundation only',
-  model,
-  "c.requirement_type === 'foundation'",
-  "c.requirement_type === 'elective_pool'",
-  core,
-  'semester1 reference',
-);
-add(
-  'later semester-one groups still searched',
-  model,
-  'if (pick) return pick;',
-  'return pick ?? null;',
-  core,
-  'semester1 reference',
-);
-add(
-  'featured program order',
-  model,
-  "['aai-ms', 'cs-ms', 'ds-ms']",
-  "['cs-ms', 'aai-ms', 'ds-ms']",
-  view,
-  'landing golden',
-);
-add(
-  'featured program must be listed',
-  model,
-  'rows.some((p) => p.program_id === id)',
-  'true',
-  view,
-  'landing golden aai-not-listed',
-);
-add(
-  'curriculum prefix wins',
-  model,
-  'prefix: c.data.prefix',
-  'prefix: rows.find(p => p.program_id === id)!.prefix',
-  view,
-  'landing golden cs-curriculum-text-edge',
-);
-add(
+  'L07',
   'empty interview is missing',
   model,
   '!row.interview_summary',
@@ -75,6 +28,7 @@ add(
   'Co-op lock reference',
 );
 add(
+  'L08',
   'zero level never locks',
   model,
   'row.visibility_level === 1',
@@ -83,6 +37,7 @@ add(
   'Co-op lock reference',
 );
 add(
+  'L09',
   'only first two Co-op rows inspected',
   'src/models/coopPreview.ts',
   'value.slice(0, 2)',
@@ -91,6 +46,7 @@ add(
   'Co-op preview defaults optional strings',
 );
 add(
+  'L10',
   'plain failures are transient via adapter',
   'src/api/load.ts',
   'isTransientError(new ApiError(failure.status, failure))',
@@ -99,6 +55,7 @@ add(
   'transient reference',
 );
 add(
+  'L11',
   'definite failures do not retry',
   'src/api/load.ts',
   'isTransientError(new ApiError(failure.status, failure))',
@@ -107,6 +64,7 @@ add(
   'transient reference',
 );
 add(
+  'L12',
   'all temporary statuses included',
   'src/api/load.ts',
   'isTransientError(new ApiError(failure.status, failure))',
@@ -115,38 +73,16 @@ add(
   'transient reference',
 );
 add(
-  'starters wait for every relevant curriculum',
-  model,
-  "const starters = entries.some((e) => e.load.status === 'loading')",
-  'const starters = false',
-  view,
-  'loading',
-);
-add(
-  'missing curriculum stays loading',
-  model,
-  'curricula[id]! : loading',
-  "curricula[id]! : { status: 'ready' as const, data: null }",
-  view,
-  'a missing required curriculum',
-);
-add(
-  'program failure ignores dependent pending',
-  model,
-  "entries.some((e) => e.load.status === 'loading');",
-  "Object.values(curricula).some(e => e.status === 'loading');",
-  view,
-  'definite failure',
-);
-add(
+  'L16',
   'one retry notice for multiple failures',
   ui,
   '部分内容暂时没加载出来。',
   '部分内容暂时没加载出来。部分内容暂时没加载出来。',
   view,
-  'a missing required curriculum',
+  'failures and pending coexist once',
 );
 add(
+  'L17',
   'sample asks its own words',
   ui,
   'props.onAsk(q)',
@@ -155,6 +91,7 @@ add(
   'each landing button',
 );
 add(
+  'L18',
   'any existing turn hides landing',
   model,
   'turns.length === 0',
@@ -163,6 +100,7 @@ add(
   'landing visibility',
 );
 add(
+  'L19',
   'conversation receives focus',
   'src/features/search-landing/LandingDemoConversation.tsx',
   'if (hasConversation) region.current?.focus({ preventScroll: true });',
@@ -171,6 +109,7 @@ add(
   'sample',
 );
 add(
+  'L20',
   'read source delay remains 300ms',
   'src/features/search-landing/useLandingDemo.ts',
   'later(300, () => {',
@@ -179,6 +118,7 @@ add(
   'demo sources release',
 );
 add(
+  'L21',
   'unmount cancels every read timer',
   'src/features/search-landing/useLandingDemo.ts',
   'for (const timer of timers) clearTimeout(timer);',
@@ -187,6 +127,7 @@ add(
   'slow multiplies',
 );
 add(
+  'L22',
   'scenario changes rebuild the session',
   'src/pages/SearchLandingDemoPage.tsx',
   'key={`${options.scenario}:${options.speed}:${replay}`}',
@@ -195,6 +136,7 @@ add(
   'scenario and speed changes',
 );
 add(
+  'L23',
   'program duplicate IDs invalid',
   'src/models/programs.ts',
   'new Set(rows.map((r) => r.program_id)).size === rows.length',
@@ -203,30 +145,16 @@ add(
   'program list rejects duplicate IDs',
 );
 add(
+  'L24',
   'curriculum identity checked',
   'src/models/programs.ts',
   'value.program_id !== programId',
   'false',
   core,
-  'curriculum checks every',
+  'curriculum checks required project fields',
 );
 add(
-  'semester has upper bound eight',
-  'src/models/programs.ts',
-  'integer(v.semester, 1, 8)',
-  'integer(v.semester, 1, 9)',
-  core,
-  'curriculum checks every',
-);
-add(
-  'course IDs cannot be empty',
-  'src/models/programs.ts',
-  "v.course_id === ''",
-  'false',
-  core,
-  'curriculum checks every',
-);
-add(
+  'L27',
   'plain text drops CR only',
   model,
   "text.replaceAll('\\r', '')",
@@ -235,19 +163,11 @@ add(
   'landing plain text',
 );
 add(
+  'L28',
   'compile-time scalar schema drift',
   'src/api/programs.ts',
   'plan_count: number;',
   'plan_count: boolean;',
-  null,
-  'src/api/programs.types.test.ts',
-  'types',
-);
-add(
-  'compile-time nested course drift',
-  'src/api/programs.ts',
-  'primary_name: string;',
-  'primary_name: number;',
   null,
   'src/api/programs.types.test.ts',
   'types',

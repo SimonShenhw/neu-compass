@@ -210,7 +210,7 @@ function plan(v: unknown, catalogYear: string): v is ProgramPlan {
       'source_catalog_year',
     ]) &&
     v.catalog_year === catalogYear &&
-    oneOf(v.pathway, ['standard', 'align', 'bridge']) &&
+    oneOf(v.pathway, ['standard', 'align', 'bridge', 'connect']) &&
     nullableString(v.concentration) &&
     (v.coverage === 'partial' || v.coverage === 'complete') &&
     (v.source_html_sha256 === null || hash(v.source_html_sha256)) &&

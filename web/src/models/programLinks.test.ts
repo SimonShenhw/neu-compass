@@ -50,6 +50,10 @@ const plus = (key: string, value: string) => {
 describe('reading a plan link (read_plan_link)', () => {
   it('reads the eight keys as the share box writes them', () => {
     expect(readPlanLink(query())).toEqual(link);
+    expect(readPlanLink(query({ pathway: 'connect' }))).toEqual({
+      ...link,
+      pathway: 'connect',
+    });
   });
   it('reads a concentration given as a JSON string', () => {
     expect(
@@ -231,7 +235,6 @@ describe('matching a /?program= ref (match_program_ref)', () => {
     program_id: program_id!,
     prefix: prefix!,
     full_name: 'Synthetic',
-    course_count: 1,
     plan_count: 0,
   }));
   it.each([

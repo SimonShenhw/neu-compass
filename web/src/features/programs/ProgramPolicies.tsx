@@ -18,7 +18,7 @@ const statusText: Record<
   not_linked: '该精确方案尚无政策证据关联；不能套用其他年度、方向或路径。',
   draft: '该方案尚未完成来源对照，未显示关联政策证据。',
   stale: '方案范围或内容版本已变化，政策关联须重新核对；未显示旧证据。',
-  unavailable: '政策文件或来源存档不可用；未重新抓取或回退到旧课程表。',
+  unavailable: '政策文件或来源存档不可用；未重新抓取。',
   unusable: '政策证据或来源一致性校验未通过；未显示不完整的可信片段。',
 };
 export function ProgramPolicies({

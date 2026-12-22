@@ -1,6 +1,5 @@
 .header,
-.cell,
-.placement {
+.cell {
   display: grid;
   gap: var(--space-2);
   min-width: var(--space-0);
@@ -34,7 +33,4 @@
 .note svg {
   vertical-align: text-bottom;
   margin-right: var(--space-1);
-}
-.placement {
-  padding-bottom: var(--space-2);
 }

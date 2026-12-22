@@ -1,6 +1,6 @@
 {
   "case": "curriculum-info-ms",
-  "notes": "GET /programs/info-ms. No courses and no plans.",
+  "notes": "GET /programs/info-ms. No plans.",
   "request": {
     "method": "GET",
     "path": "/programs/info-ms"
@@ -11,7 +11,6 @@
     "full_name": "MS in Information Systems (synthetic)",
     "prefix": "INFO",
     "notes": null,
-    "semesters": [],
     "plans": [],
     "plan_schema_available": true,
     "warnings": [

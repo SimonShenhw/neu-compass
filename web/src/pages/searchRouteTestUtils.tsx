@@ -42,7 +42,7 @@ const curricula = new Map<string, unknown>([
   ['ds-ms', ds.body],
 ]);
 
-// The landing's cs-ms starter, derived from the identity-only fixture.
+// A draft course, derived from the identity-only fixture.
 const cs5010 = {
   ...cs5800.body,
   course_id: 'c-cs-5010',

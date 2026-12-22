@@ -42,7 +42,7 @@ const frozen = {
   'plan-ds-align.json':
     '218b3de625fcf146b6bf3ebf599a970abd13d0af5072b9d26e7b993abe3835ad',
   'program-aai-first-semester.json':
-    '3d1f47102fbc81833c164ee91fc17375413af7e0e95b1c42636442ef742f25f2',
+    'd31d477be2a3c98c9802544fa45e3bba59ce97f5a4649ca43abd7bd3246a0bdd',
   'refused-404-program.json':
     'bf836fb8990f4f6162303d8fe429b5d5c504035afa919d09920b3a69c4ba9bd0',
   'refused-409-plan-draft.json':
@@ -74,7 +74,7 @@ const frozen = {
   'expected/answer-markdown-edge.json':
     'dee4e395e8c72aea2e5e2b2d1041ce20f3c1a78bab92c2a9d66690980531f996',
   'expected/answer-text-vectors.json':
-    'a6f5b4817b04461c37258e106ae6774432c7b7d0f2daa7a96af7fd35ea3ccdb2',
+    '4ee4d61d035fd9b9eff905c75270047a1bdb1f195913c199b31874a1247de2f9',
   'expected/context-followup.json':
     '0f85ef50d74753b285ee030fd8821b60ec29f18713028acf0408050d7b028509',
   'expected/conversation-followup.json':
@@ -108,13 +108,13 @@ const frozen = {
   'expected/no-answer.json':
     '3a800f0001ff10a0654a1dda296c9cc33d2f6057fd487158a5c7e2da052dd598',
   'expected/plan-cs-2026.json':
-    '0c41e42d8269f0d72010ee362bd81cf29ac03c089f9525311269ce85d7b23204',
+    '47fa04e98758bdbd23a8de65ac36af7ddcf428bcb0c23ded6e8904ce82345117',
   'expected/plan-ds-2025-year-not-recorded.json':
-    'a452ebfece5d94ba72601a758c131c0dc433cc3482b73c24f5a88ec9010b6eff',
+    '3338200b273e8273529cd13600d7bce5597d5b7661ec99f3a9d754dedfd958b0',
   'expected/plan-ds-align.json':
     'f218cc6e55a44a1a4ad794a1e5a193023cc8d4d881d681ca8b31c9649a895803',
   'expected/program-aai-first-semester.json':
-    'd1e93462f47461096c7e38f29b67e11445e2ca5039b1cfaa996b4f0c4b6b1081',
+    '931427f35c1346955e12eb06241a30b7e807c8775281ea81b0d70dcedade6cab',
   'expected/refused-404-program.json':
     '77e8a13ad9ebffdb52053bad265ae6b176b6af09cb34442491379cedc3da3cc0',
   'expected/refused-409-plan-draft.json':

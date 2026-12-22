@@ -71,16 +71,6 @@
         "Homework 40% · Midterm 25% · Final exam 35%"
       ]
     ],
-    "在培养方案里的位置": [
-      [
-        "main",
-        "MS in Computer Science (synthetic) 核心 · core 第 1 学期推荐"
-      ],
-      [
-        "note",
-        "旧 seed 关系，未核验；不是正式方案，不判断注册或毕业资格。"
-      ]
-    ],
     "缺的数据": [
       [
         "main",
@@ -102,13 +92,6 @@
     "dynamic programming",
     "graph algorithms",
     "NP-completeness"
-  ],
-  "program_context": [
-    [
-      "MS in Computer Science (synthetic)",
-      "核心 · core",
-      "第 1 学期推荐"
-    ]
   ],
   "requisite_summary": [
     "结构化先修规则暂时不可用；不表示没有先修或共修要求。"

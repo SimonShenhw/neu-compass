@@ -33,7 +33,7 @@ export function scope(v: unknown): v is PolicyScope {
     nonblank(v.program_id, 64) &&
     match(/[a-z][a-z0-9-]{0,39}/, v.campus) &&
     year(v.catalog_year) &&
-    oneOf(v.pathway, ['standard', 'align', 'bridge']) &&
+    oneOf(v.pathway, ['standard', 'align', 'bridge', 'connect']) &&
     nullable(v.concentration, (c) => nonblank(c, 100))
   );
 }

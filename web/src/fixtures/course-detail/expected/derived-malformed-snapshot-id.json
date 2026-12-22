@@ -80,16 +80,6 @@
         },
         {
           "depth": 0,
-          "kind": "markdown",
-          "value": "**📋 在培养方案里的位置**"
-        },
-        {
-          "depth": 0,
-          "kind": "html",
-          "value": "<div class=\"nc-prog-row\"><div class=\"nc-prog-name\">🎓 MS in Artificial Intelligence (synthetic)</div><div class=\"nc-prog-meta\"><span class=\"nc-badge\" style=\"background:#E6F7EE;color:#18A058;\">选修池 · elective</span> </div></div><div class=\"nc-prog-row\"><div class=\"nc-prog-name\">🎓 MS in Computer Science (synthetic)</div><div class=\"nc-prog-meta\"><span class=\"nc-badge\" style=\"background:#FFF1E6;color:#E8731A;\">核心 · core</span> <span class=\"nc-pill\">第 2 学期推荐</span></div></div>"
-        },
-        {
-          "depth": 0,
           "kind": "expander",
           "value": "🤖 AI 使用政策"
         },
@@ -139,7 +129,7 @@
         {
           "depth": 1,
           "kind": "caption",
-          "value": "培养方案关系来自未核验 seed，不是正式 Plan of Study 或选课资格保证。",
+          "value": "课程与项目的关系尚未核实，请以官方方案为准。",
           "help": null
         },
         {
@@ -344,25 +334,6 @@
         },
         {
           "depth": 0,
-          "kind": "heading",
-          "text": "在培养方案里的位置"
-        },
-        {
-          "depth": 0,
-          "kind": "program_row",
-          "name": "MS in Artificial Intelligence (synthetic)",
-          "badge": "选修池 · elective",
-          "semester": null
-        },
-        {
-          "depth": 0,
-          "kind": "program_row",
-          "name": "MS in Computer Science (synthetic)",
-          "badge": "核心 · core",
-          "semester": "第 2 学期推荐"
-        },
-        {
-          "depth": 0,
           "kind": "disclosure",
           "text": "AI 使用政策"
         },
@@ -411,7 +382,7 @@
         {
           "depth": 1,
           "kind": "note",
-          "text": "培养方案关系来自未核验 seed，不是正式 Plan of Study 或选课资格保证。"
+          "text": "课程与项目的关系尚未核实，请以官方方案为准。"
         },
         {
           "depth": 1,

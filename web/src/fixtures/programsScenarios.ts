@@ -485,25 +485,6 @@ export const programScenarios = {
         '8d769db5672591d0980041ff4f77764b0a1ab3b9b9c24ee650e1c675438acf71',
     },
   },
-  'cs-unknown-requirement': {
-    view: 'curriculum',
-    programId: 'cs-ms',
-    curriculum: 'curriculum-cs-ms-unknown-requirement',
-    selectedPlanId: null,
-    policies: null,
-    planRevised: false,
-    publicBaseUrl: 'https://compass.example.test',
-    planRevisions: {
-      'cs-ms-boston-2026-2027-align':
-        'ee94cf9b6d017da2ab494585d62dd3a6d6be952d696e991503503ae96533e786',
-      'cs-ms-boston-2026-2027-bridge':
-        '974b3a8bb7d77e49c1e2933d78e2756d53097feeab8ac5c73c78b779de9376fd',
-      'cs-ms-boston-2026-2027-standard':
-        'd99a2ba098fc258afcf26c976b827d57b711da6a83b1b0ee5ebf65861c7c5c7e',
-      'cs-ms-boston-2025-2026-standard':
-        '8d769db5672591d0980041ff4f77764b0a1ab3b9b9c24ee650e1c675438acf71',
-    },
-  },
   'ds-plan-selected': {
     view: 'curriculum',
     programId: 'ds-ms',

@@ -8,7 +8,6 @@ export const rowLabels = [
   '先修／共修',
   '主题',
   '考核构成',
-  '在培养方案里的位置',
   '缺的数据',
 ] as const;
 export type DetailRow = (typeof rowLabels)[number];
@@ -24,15 +23,9 @@ export type DisplayLine = {
   notice?: boolean;
   catalogUrl?: string;
 };
-export type ProgramPlacement = {
-  name: string;
-  label: string;
-  semester: string | null;
-};
 export type DetailCell = {
   lines: DisplayLine[];
   topics?: string[];
-  programs?: ProgramPlacement[];
 };
 export type CourseHeaderView = {
   identity: Identity;
@@ -558,33 +551,6 @@ export function gradingText(value: unknown): string {
       .join(' · ') || '没有记录'
   );
 }
-const requirement: Readonly<Record<string, string>> = {
-  core: '核心 · core',
-  foundation: '基础 · foundation',
-  elective_pool: '选修池 · elective',
-  capstone: '毕业项目 · capstone',
-};
-function programs(body: JsonObject): DetailCell {
-  const placements = array(body.program_context).map((value) => {
-    const p = object(value),
-      kind = string(p.requirement_type);
-    string(p.program_id);
-    const semester = integer(p.semester_recommended, 0);
-    return {
-      name: string(p.program_name),
-      label: Object.hasOwn(requirement, kind) ? requirement[kind]! : kind,
-      semester: semester === null ? null : `第 ${semester} 学期推荐`,
-    };
-  });
-  return placements.length
-    ? {
-        programs: placements,
-        lines: [
-          note('旧 seed 关系，未核验；不是正式方案，不判断注册或毕业资格。'),
-        ],
-      }
-    : { lines: [main('没有记录；不表示不属于任何方案。')] };
-}
 export function detailCell(row: DetailRow, body: JsonObject): DetailCell {
   const value = guarded(() => {
     switch (row) {
@@ -612,8 +578,6 @@ export function detailCell(row: DetailRow, body: JsonObject): DetailCell {
       }
       case '考核构成':
         return { lines: [main(gradingText(body.grading_components))] };
-      case '在培养方案里的位置':
-        return programs(body);
       case '缺的数据': {
         const e = evidence(body);
         if (!e) return { lines: [main('缺失字段没有记录；不表示数据齐全。')] };

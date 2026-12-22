@@ -124,20 +124,6 @@ function grading(
     (v.weight === null || number(v.weight, 0, 1))
   );
 }
-type Placement = Omit<
-  CourseDetailBody['program_context'][number],
-  'program_id'
-> & {
-  program_id?: unknown;
-};
-function placement(v: unknown): v is Placement {
-  return (
-    object(v) &&
-    string(v.program_name) &&
-    string(v.requirement_type) &&
-    (v.semester_recommended === null || integer(v.semester_recommended, 1, 8))
-  );
-}
 function policy(v: unknown): CourseDetailBody['ai_policy'] {
   if (!object(v)) return null;
   const permitted = strings(v.permitted_tools),
@@ -201,9 +187,6 @@ export function parseCourseDetail(value: unknown): ParsedCourseDetail {
         ? value.difficulty_score
         : null,
       grading_components: list(value.grading_components, grading) ?? [],
-      program_context: (list(value.program_context, placement) ?? []).map(
-        (p) => ({ ...p, program_id: string(p.program_id) ? p.program_id : '' }),
-      ),
       ai_policy: policy(value.ai_policy),
       evidence_snippets: list(value.evidence_snippets, snippet) ?? [],
       answer_evidence: evidence(value.answer_evidence),

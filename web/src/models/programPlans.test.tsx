@@ -1,4 +1,5 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { renderWithRouter as render } from '../test/renderWithRouter';
+import { cleanup, screen } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import { parsePlan, availablePlans } from './programPlans';
 import { parsePolicyView } from './programPolicy';
@@ -75,7 +76,7 @@ describe('each invalid plan field is excluded without hiding the other valid ver
         screen.getByText('一份版本化规则格式/来源校验未通过，未显示。'),
       ).toBeInTheDocument();
       expect(screen.getByRole('combobox')).toBeInTheDocument();
-      expect(document.querySelector('pre')).toBeNull();
+      expect(document.querySelector('ul[data-kind="text"]')).toBeNull();
     },
   );
 });
@@ -225,7 +226,7 @@ describe('policy source and identity guards each stop evidence', () => {
         screen.getByText('政策响应格式／来源字段校验未通过，未显示证据。'),
       ).toBeInTheDocument();
       expect(screen.queryAllByText('官方政策来源')).toHaveLength(0);
-      expect(document.querySelector('pre')).not.toBeNull();
+      expect(document.querySelector('ul[data-kind="text"]')).not.toBeNull();
     },
   );
 });

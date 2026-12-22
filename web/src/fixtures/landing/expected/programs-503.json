@@ -3,11 +3,6 @@
   "notes": "The program list could not be fetched (transient): both program sections missing, the notice.",
   "sources": {
     "programs": "failure-503-transport",
-    "curricula": {
-      "aai-ms": "curriculum-aai-ms",
-      "cs-ms": "curriculum-cs-ms",
-      "ds-ms": "curriculum-ds-ms"
-    },
     "coop": "coop-guest"
   },
   "requested": [

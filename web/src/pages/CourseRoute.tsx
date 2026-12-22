@@ -24,9 +24,8 @@ import { codeFromPath, courseShareUrl, refLabel } from '../models/coursePath';
 import { SearchWorkspace, useOpenCourse } from './SearchRoute';
 import styles from './CourseRoute.module.css';
 
-// Streamlit's ?course= sentences (app/deep_links.py), without the emoji and the Markdown.
 export const notFound = (label: string) =>
-  `链接指向的课程「${label}」没找到：可能已经停开，或者链接被截断了。`;
+  `没有找到课程「${label}」：本站可能没有收录，也可能已经停开，或者链接不完整。`;
 export const SHARE_NOTE = '把链接发给同学，他们打开就直接看到这门课。';
 // Streamlit lists at most three other courses a code also names.
 const OTHERS = 3;

@@ -2370,14 +2370,14 @@
   },
   {
     "name": "program-aai-first-semester, after 1 of 2 tokens",
-    "text": "合成的 Applied AI 项目在旧 seed 里第一学期列了 **AAI 6600** 和 **CS 5100**。",
+    "text": "无法确认第一学期安排。以下课程仅供查询：**AAI 6600** 和 **CS 5100**。",
     "blocks": [
       {
         "type": "paragraph",
         "inlines": [
           {
             "t": "text",
-            "v": "合成的 Applied AI 项目在旧 seed 里第一学期列了 "
+            "v": "无法确认第一学期安排。以下课程仅供查询："
           },
           {
             "t": "strong",
@@ -2411,14 +2411,14 @@
   },
   {
     "name": "program-aai-first-semester, after 2 of 2 tokens",
-    "text": "合成的 Applied AI 项目在旧 seed 里第一学期列了 **AAI 6600** 和 **CS 5100**。这份关系没有核实，不是正式的 Plan of Study。",
+    "text": "无法确认第一学期安排。以下课程仅供查询：**AAI 6600** 和 **CS 5100**。这份关系没有核实，不是正式的 Plan of Study。",
     "blocks": [
       {
         "type": "paragraph",
         "inlines": [
           {
             "t": "text",
-            "v": "合成的 Applied AI 项目在旧 seed 里第一学期列了 "
+            "v": "无法确认第一学期安排。以下课程仅供查询："
           },
           {
             "t": "strong",

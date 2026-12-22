@@ -82,7 +82,7 @@ export interface ProgramPlan {
   program_id: string;
   campus: string;
   catalog_year: string;
-  pathway: 'standard' | 'align' | 'bridge';
+  pathway: 'standard' | 'align' | 'bridge' | 'connect';
   concentration: string | null;
   coverage: 'partial' | 'complete';
   checked_on: string;

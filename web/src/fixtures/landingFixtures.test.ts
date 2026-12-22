@@ -34,98 +34,76 @@ const frozen = {
     '7d73c7e99917195f31415a5624060353a8922a415c29e6788a82639410d877d3',
   'coop-third-row-malformed.json':
     'b98eb5964fdf987e3e8fcb1fe91af8f06337fa7e189ef25b4084266bc9826a1f',
-  'curriculum-404.json':
-    '6a2de6bdf129b64f7cad0faadafb736d229946af6e285f8b5695f013b851f4cf',
   'curriculum-aai-ms.json':
-    '6fde52db1a8d1dffe75fced593b099cd75c2916a3917bd3503a7b55056bf7f66',
-  'curriculum-cs-ms-malformed.json':
-    '5687235018384a54e358acf9760975247109d41a3eff72c851ddac5b9766da3c',
-  'curriculum-cs-ms-text-edge.json':
-    'dceb38b5f370958414a8b78d0e2b6e42456e11c482a1b2ded3a045d9a39c0dbe',
-  'curriculum-cs-ms.json':
-    'd7b5222ce4b8d907c9c5899c3683d64d6f9a8e5afff06fd3a71b760e9e3cdde3',
+    '977da0ff851d1f695f4db6898dfe2c0b46ab8d55037866de3b400fa3ca2d8ac0',
   'curriculum-ds-ms.json':
-    '1ec39fe5b57bd06d26cb957f380e7aa6ba9b48ad67cdefda8eda8171ccae3dfa',
+    '5450993c6853031e8ff3410180e6cdc4b9a250b5c3e9535c813f1138423d2444',
   'failure-429.json':
     '4734fd44a5b7e03ad5eb5fd1462f3f9eb2d57990f727fb0f0f5c82c32039344f',
   'failure-502-unreadable.json':
     '2129b5e8daa583e30602d1aa69595c1b42daa52eb0171170a66f95f7830f913b',
   'failure-503-transport.json':
     '381caecb5dd541c3b4ead3cc5167f8e394c31e217bd908a85ca156305fcd2d2c',
-  'failure-504-timeout.json':
-    '0d34970586106a14bc42b8c485b504af543f97de2f3b11d7b1b3b66fb18ba885',
   'programs-empty.json':
     '84636fd0fee55eaa8170fd0c2a535f9b1255c08c3d9f3733cce8aeaf7076f4e5',
   'programs-malformed.json':
-    '3ce1000532c7b7d868109dc765615a7c225d1071f9d564373b855f67e655c35c',
+    '3df8bf105b32bfe1b07d1c765aa086e1f9ddc7c23f03629b50f6adfd8dfc06f8',
   'programs-reversed.json':
-    '977d86e174fc7f2110a96f94dabce1b4dde3d9c4d6f2aaac8238f131ad8c4bc9',
+    '348f024f270ca1bdc57cd548ffcc08adaadf557f3367870e024da512b4f43cce',
   'programs-without-aai.json':
-    '3a38dba084879ff7864be9695de562fcc479cb92bee832f2e3b45a4a9854e956',
+    '56017e1e3352612d808db558d4bb0f49d4e106e7f36f7b620d7f8a947469b4e8',
   'programs.json':
-    'd1b89212e8ad3874c26b278e18cf443684d633fcbe15dcef36c3ff92d9aa4600',
+    '4f78e5123bdccc2ca62b42e6c2368eeb8279e88f45207d08a312dde836bdd897',
   'expected/aai-not-listed.json':
-    '4c9ae0077e2b26678003b7d3efad2d48cf392ee15d4b5930dc2c1bf17688cae4',
-  'expected/all-curricula-504.json':
-    'ece137ac50b855c0d87ee8b824cc65b0483157b8ac8dd04acaca4d1b654f720f',
+    'd62113640f989baf04bda51c44e54562d44aa76408552daf67fee65a22c9e579',
   'expected/coop-401.json':
-    'b87f98c740a39202318fbce6159dd9957edc491062cc276a8ce61bb449633e21',
+    'c0fbf7f7effe9920bf8c2a622fb69d528419c41daf56d4baee4f568b4b86bf8d',
   'expected/coop-502-unreadable.json':
-    'b45e2966cabc42baf1aaf5b3df07fc94e673fdad8e896325e9decbbce2e4bcbd',
+    'e5e1400ed1cb9ef74bb5cd323d8561bd9baf631d686e42e742c3ab61b42799c5',
   'expected/coop-503.json':
-    '5fbc8535305e0b57ed548db11598922524a00eeef74db25401d540fe45fafa86',
+    '874c67cddcc4ddb9835753938e32bd744596411c38106da993e5c8a7c9fb150a',
   'expected/coop-bad-level.json':
-    '7dd6b2f66a3c4c177c42331de138b55b1ae667f99a91f2e9ea9d822d5fee64a3',
+    'cdea3cc4c94f66e5f669183603547e7a2fbb73f2030d8f3cf8ca3bb6db273490',
   'expected/coop-empty-interview.json':
-    '6ccad5a6ffd37079fae5db745303f4bf77edc9321da5079c63c79c4e914a1786',
+    'd53c530be0ef5a1b6cb36951b1747694ca7c012a0f12e0df9949b90c48890900',
   'expected/coop-empty.json':
-    'a174807ab39e92951084551a106cbd18bee33ff195146391de88512b1e1a3809',
+    '3764128d62886c61187f04d28a38f3dec8da2a3d233091920c85b8dbc0b426a5',
   'expected/coop-malformed.json':
-    '58c17a1727cd51894c993d6b6c1199e7b1722e874386143e22f4b9ec9041d755',
+    '704a3d70df55fa9f2521edddd4747ba0ec21a381a885de5ce562232766e5ad27',
   'expected/coop-one-row.json':
-    '5cc59a98a785a9037c617313bac49a5331075ae807f6301fa24d92e375d01d2a',
+    '36b54dc9e351924a3b4dba26de3a9ca6c97d8a566b33093d934e19c0e18d5994',
   'expected/coop-text-edge.json':
-    '290aafc02fa91541eeb0ea7891dcc21e657bfd93a6054f5561329c93babdfc22',
+    '412dff4a804ac9b55be84ce188b4b394070e70bdbe23ce2794c8dbb6afba4597',
   'expected/coop-third-row-malformed.json':
-    'f2c00e1596de2bf89310af17522fb70a4e58125328eb8220c41b781f30d6e023',
-  'expected/cs-curriculum-404.json':
-    '092137d4c514c09e477bdf179b92c5c2df713b615e87cbf1c2b533218129c6a8',
-  'expected/cs-curriculum-503.json':
-    '604f7c9fb40353f8d5b43adab876f77cd990aa1508ae7a5c12938dab09717c7a',
-  'expected/cs-curriculum-malformed.json':
-    'f702ab823d3f20a986e0d30f1673344422ade1ef522abafde8ecb59d198c0b5e',
-  'expected/cs-curriculum-text-edge.json':
-    '15c102c347b3e32ae409f35b667873cae7584d59ab1b0eb0d87d2bba33218a7e',
+    'dd665b08cb6b45edbe530239b1672722317feac84286c5c1e3821cb3effcbe78',
   'expected/featured-order.json':
-    '6b5de66bafc3a06538e2b89d4e684c7b8196968ddd68dd800a2b13cc72decef0',
+    '12c3f31da1fd324cdf5320003acd8efe7179def80d821ccf59f8243c0d4e3a4f',
   'expected/guest.json':
-    'f8cef216119d127af144342c2da729b0f01db8d5be9689f81cb89b70bfc7794b',
+    '73f525e3ec470fa9b0ea444ea9c98f6f61c2a6dea184002bcb5d6c6d6d8ce7c5',
   'expected/lock-vectors.json':
     '81038b0bad0a5188de6d1349b59fa2b28d0fd9435d7c8f6ea24a1f032c5d8710',
   'expected/member-0.json':
-    '8c7b719fbda8fe08353daf48d7ff954be241f9325f7577a29e03e0e929a67816',
+    '5f08f37b106b544915bca242b022ee0c9cf76c871de6fc2ccfc14670063c2aa1',
   'expected/member-1.json':
-    '21f3ce30b1ca1a041decb2cf905f77d7286a15133abe9dd7aecfddd4809f7052',
+    'dec2dfaf6204cd8f53d84917b42e7ae396284fe07190a288139128ee794dcdc3',
   'expected/member-2.json':
-    'eef1529786e28aac0bc3952936ecaa0837c9444eb017d340fdb8a0b6e012702d',
+    'd9845f4bf305235b424433b5ef878360e388b900d2049b4c47de000ae1d96991',
   'expected/no-programs.json':
-    '1e2c2b5431a7cb1f176ede6d154aaca8f808825129a764296bd3cb075fd8ef40',
+    '5c73fe57299e689a0388e66b323ed97c58a07173db1ae8e3167bfcc5c05c4878',
   'expected/nothing-at-all.json':
-    'cb0e01c59cdecf12f0ee3d0c816662e91563131729b4ffdac0abe811ba99cb28',
+    '84795138de89d9ed947584516ae05a3dc38dae8eb257cac7768d149de1b1f381',
   'expected/programs-429.json':
-    '5bb227ac2b090d1edf16ab503737a4fe0be490ec67a43de6693380a02b476f97',
+    '677a8ed718e0148e12c772d1e1d2ff8f4898296acc9d6607796b84486899e7c2',
   'expected/programs-503.json':
-    'ad0b785692701db5271bb06b6179cfa075b3d01d960fbca859c8ec3098937822',
+    '1eace4e1942381a92487ac2570e68ad9d69afe83aa8eb4a0f3b0bbaa510919c7',
   'expected/programs-malformed.json':
-    '7fa84c46f175e83541e918b3ff1eb3e6973dc4b0c53ad87b3e86f5ee64f6cb39',
-  'expected/semester1-vectors.json':
-    '4fe17db966c5f532e251841199354af4fa5a0b0a7082ae33e1df319433e252de',
+    '5515fd65b48dd5c7896a624f4721a0e8c00614c44eb00618d93a497a88123217',
   'expected/transient-vectors.json':
     '26e80df4c83159fdceadcd5d36b534bb679a7e2563fc4f84454e6cfb8fbb6cc9',
   'expected/two-failures-one-notice.json':
-    '16010920a8714136b275bcaddb7ff559d4392e18b6c0ef58e21ca0b15fae1686',
+    'b3190b7df3acd17e2ebe72792eac3b35fd28eb10129e032e287dcadba50940d6',
 };
-it('freezes all 61 landing fixture names and original bytes', () => {
+it('freezes all 50 landing fixture names and original bytes', () => {
   const base = 'src/fixtures/landing/';
   const names = ['', 'expected/'].flatMap((dir) =>
     readdirSync(base + dir)
@@ -133,7 +111,7 @@ it('freezes all 61 landing fixture names and original bytes', () => {
       .map((f) => dir + f),
   );
   expect(names.sort()).toEqual(Object.keys(frozen).sort());
-  expect(names).toHaveLength(61);
+  expect(names).toHaveLength(50);
   for (const [name, hash] of Object.entries(frozen))
     expect(
       createHash('sha256')

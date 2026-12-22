@@ -55,16 +55,6 @@
         },
         {
           "depth": 0,
-          "kind": "markdown",
-          "value": "**📋 在培养方案里的位置**"
-        },
-        {
-          "depth": 0,
-          "kind": "html",
-          "value": "<div class=\"nc-prog-row\"><div class=\"nc-prog-name\">🎓 MS in Artificial Intelligence (synthetic)</div><div class=\"nc-prog-meta\"><span class=\"nc-badge\" style=\"background:#E8F1FF;color:#1677FF;\">基础 · foundation</span> <span class=\"nc-pill\">第 1 学期推荐</span></div></div>"
-        },
-        {
-          "depth": 0,
           "kind": "expander",
           "value": "📎 来源与说明（数据从哪来、缺了什么）"
         },
@@ -119,7 +109,7 @@
         {
           "depth": 1,
           "kind": "caption",
-          "value": "培养方案关系来自未核验 seed，不是正式 Plan of Study 或选课资格保证。",
+          "value": "课程与项目的关系尚未核实，请以官方方案为准。",
           "help": null
         },
         {
@@ -254,18 +244,6 @@
         },
         {
           "depth": 0,
-          "kind": "heading",
-          "text": "在培养方案里的位置"
-        },
-        {
-          "depth": 0,
-          "kind": "program_row",
-          "name": "MS in Artificial Intelligence (synthetic)",
-          "badge": "基础 · foundation",
-          "semester": "第 1 学期推荐"
-        },
-        {
-          "depth": 0,
           "kind": "disclosure",
           "text": "来源与说明（数据从哪来、缺了什么）"
         },
@@ -312,7 +290,7 @@
         {
           "depth": 1,
           "kind": "note",
-          "text": "培养方案关系来自未核验 seed，不是正式 Plan of Study 或选课资格保证。"
+          "text": "课程与项目的关系尚未核实，请以官方方案为准。"
         },
         {
           "depth": 1,

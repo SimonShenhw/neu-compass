@@ -136,7 +136,6 @@ it('single-line fields use Python splitlines while labelled values and AI notes 
   data.term = 'Fall\r\n2026\n';
   data.topics_covered = ['X\vY\n'];
   data.skill_tags = ['X\u2028Y\n'];
-  setDetail(data, 'program_context.0.program_name', 'P\x85Q\n');
   data.professor = ['A\r\nB'];
   data.career_relevance = ['C\rD'];
   setDetail(data, 'ai_policy.notes', 'E\r\nF\rG');
@@ -151,26 +150,21 @@ it('single-line fields use Python splitlines while labelled values and AI notes 
     ['X Y'],
     ['X Y'],
   ]);
-  expect(events.find((e) => e.kind === 'program_row')?.name).toBe('P Q');
   expect(events.find((e) => e.label === '任课老师')?.value).toBe('A\nB');
   expect(events.find((e) => e.label === '职业方向')?.value).toBe('CD');
   expect(events.some((e) => e.text === 'E\nFG')).toBe(true);
 });
-it('all topics and skills remain visible beyond eight, preserving duplicates and unknown placement fallback', () => {
+it('all topics and skills remain visible beyond eight, preserving duplicates', () => {
   const data = detailData();
   data.topics_covered = Array.from({ length: 10 }, (_, n) => `Topic ${n}`);
   data.skill_tags = ['same', 'same'];
-  setDetail(data, 'program_context.0.requirement_type', 'constructor');
-  setDetail(data, 'program_context.1.requirement_type', 'capstone');
   const { container } = render(<CourseDetail {...input()} course={data} />);
   const events = readDetail(container);
   expect(events.filter((e) => e.kind === 'pills').map((e) => e.items)).toEqual([
     data.topics_covered,
     ['same', 'same'],
   ]);
-  expect(
-    events.filter((e) => e.kind === 'program_row').map((e) => e.badge),
-  ).toEqual(['基础 · foundation', '毕业项目 · capstone']);
+  expect(screen.queryByText('在培养方案里的位置')).toBeNull();
 });
 it('malformed snapshot ID keeps valid description and official links but never gets a full-ID tooltip', async () => {
   const { container } = render(
@@ -199,7 +193,6 @@ it('untrusted fields remain literal in every display context and only vetted anc
   for (const path of [
     'answer_evidence.catalog.description',
     'grading_components.0.name',
-    'program_context.0.program_name',
     'ai_policy.notes',
     'evidence_snippets.0.quote',
     'evidence_snippets.0.source_id',
@@ -217,7 +210,6 @@ it('untrusted fields remain literal in every display context and only vetted anc
     `${text} 30%`,
   );
   expect(events.find((e) => e.label === '任课老师')?.value).toBe(text);
-  expect(events.find((e) => e.kind === 'program_row')?.name).toBe(text);
   expect(events.filter((e) => e.kind === 'pills').map((e) => e.items)).toEqual([
     [text],
     [text],

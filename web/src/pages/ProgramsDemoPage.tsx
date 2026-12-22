@@ -86,7 +86,6 @@ function DemoSession({
     pick: 0,
   });
   const [replay, setReplay] = useState(0);
-  const [notice, setNotice] = useState('');
   // Opening a program, going back and retrying take away the pressed button: focus goes to the view now shown.
   const view = useRef<HTMLElement>(null);
   const [moved, setMoved] = useState(0);
@@ -98,7 +97,6 @@ function DemoSession({
   const open = (id: string) => {
     const name = `curriculum-${id}`;
     select(null);
-    setNotice('');
     setSpec({
       view: 'curriculum',
       programId: id,
@@ -138,7 +136,6 @@ function DemoSession({
           onBack={() => {
             setSpec({ view: 'list', programs: 'programs' });
             select(null);
-            setNotice('');
             setMoved((n) => n + 1);
           }}
           onRefresh={() => {
@@ -146,12 +143,8 @@ function DemoSession({
             setSpec({ ...spec, planRevised: false });
             setReplay((n) => n + 1);
           }}
-          onViewCourse={(id) => setNotice(`演示：这里会打开 ${id}`)}
         />
       )}
-      <p role="status" aria-label="培养方案演示结果">
-        {notice}
-      </p>
     </>
   );
 }

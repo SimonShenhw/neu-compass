@@ -87,7 +87,7 @@ export function ComparePage({
           >
             <table className={styles.table} style={tableStyle}>
               <caption className="visually-hidden">
-                按七项已记录信息比较所选课程，不排名或判断资格
+                按六项已记录信息比较所选课程，不排名或判断资格
               </caption>
               <thead>
                 <tr>

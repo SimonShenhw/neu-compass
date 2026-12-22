@@ -21,8 +21,7 @@ import { WithApi, seededQueryClient } from '../test/withApi';
 // The shell's skip link under the router the site runs under (BrowserRouter), on jsdom's own history: an in-page link
 // there is a history entry of its own, with no state, and the router follows it (R4c recheck A33 R2-1, R6).
 const PLAN = '选择目录版本与路径';
-const STANDARD_PLAN =
-  'boston · Catalog 2026-2027 · 普通 MS · 共同部分／未限定 concentration';
+const STANDARD_PLAN = 'boston · Catalog 2026-2027 · 普通 · 未分方向';
 const CURRICULUM = `/programs/${CS}`;
 const POLICIES = `/programs/${CS}/plans/${STANDARD}/policies`;
 const policies = (call: Call) =>

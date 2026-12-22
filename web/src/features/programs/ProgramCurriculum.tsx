@@ -1,23 +1,21 @@
 import { ArrowLeft } from 'lucide-react';
-import type { ReactNode, Ref } from 'react';
+import { useRef, type ReactNode, type Ref } from 'react';
 import type { Load } from '../../api/load';
+import type { ProgramNode } from '../../api/requisites';
 import { Button } from '../../components/Button';
-import { CourseCode } from '../../components/CourseCode';
 import { Select } from '../../components/Select';
 import { parseCurriculum } from '../../models/programs';
 import { availablePlans } from '../../models/programPlans';
 import { hash } from '../../models/programGuard';
 import { oneLine } from '../../models/courseDetailFormat';
-import { programRuleLines } from '../../models/requisiteRules';
+import { CourseLinks, ProgramRules } from '../requisites/ProgramRules';
 import {
   apiErrorMessage,
   collapseSpace,
   PLAN_LABEL,
   PLAN_PLACEHOLDER,
   PROGRAM_INTRO,
-  requirementLabel,
   scopeLabel,
-  semesterHeading,
   shareUrl,
 } from '../../models/programFormat';
 import { Disclosure, Line, SourceLink } from './ProgramParts';
@@ -35,7 +33,6 @@ export interface ProgramCurriculumProps {
   publicBaseUrl: string;
   onBack: () => void;
   onRefresh: () => void;
-  onViewCourse: (courseId: string) => void;
   // R4b: the course draft for the selected plan, shown as given right after that plan's block (R4a spec 6.9);
   // nothing when no plan is selected or none is passed.
   draft?: ReactNode;
@@ -45,6 +42,11 @@ export interface ProgramCurriculumProps {
   selectRef?: Ref<HTMLDivElement>;
   ref?: Ref<HTMLElement>;
 }
+function requiredCodes(node: ProgramNode): string[] {
+  if (node.kind === 'course') return [node.course_code!];
+  return node.kind === 'all_of' ? node.children.flatMap(requiredCodes) : [];
+}
+
 // The refs come out first: the React Compiler takes a prop named like a ref for one, and every later props.x for
 // reading it during render.
 function CurriculumBody({
@@ -52,20 +54,21 @@ function CurriculumBody({
   selectRef,
   ...props
 }: ProgramCurriculumProps) {
+  const picker = useRef<HTMLButtonElement>(null);
   const { curriculum, programId } = props;
   if (curriculum.status === 'loading')
-    return <p role="status">正在加载课程表…</p>;
+    return <p role="status">正在加载项目方案…</p>;
   if (curriculum.status === 'failed')
     return (
       <Line kind="warning">
         {curriculum.failure.status === 404
           ? '找不到这个培养方案，可能已经下线。'
-          : `无法加载课程表。${apiErrorMessage(curriculum.failure)}`}
+          : `无法加载项目方案。${apiErrorMessage(curriculum.failure)}`}
       </Line>
     );
   const parsed = parseCurriculum(curriculum.data, programId);
   if (parsed.kind === 'invalid')
-    return <Line kind="warning">课程表的格式不对，没有显示。</Line>;
+    return <Line kind="warning">项目方案的格式不对，没有显示。</Line>;
   const data = parsed.data;
   const { plans, notes } = availablePlans(data.plans, programId);
   const plan = plans.find((p) => p.plan_id === props.selectedPlanId);
@@ -83,8 +86,6 @@ function CurriculumBody({
         <h2 data-prefix>{oneLine(data.prefix)}</h2>
         <p data-name>{oneLine(data.full_name)}</p>
       </header>
-      {/* Program and semester course notes are for seed maintainers. The warning above the semesters stays visible.
-          中文：项目和学期课程的备注供种子数据维护者使用，学期列表上方仍保留未核验提示。 */}
       {props.planRevised && (
         <Line kind="info">
           这个项目的版本化方案有更新，之前选的目录版本与路径已清除，请重新选择。
@@ -96,21 +97,62 @@ function CurriculumBody({
         </Line>
       ))}
       {plans.length === 0 ? (
-        <Line kind="note">
-          尚无可用版本化方案；旧课程表的校区、目录年度和路径未知。
-        </Line>
+        <Line kind="note">本站还没有收录这个项目的官方方案。</Line>
       ) : (
-        <div data-kind="select" ref={selectRef}>
-          <Select
-            label={PLAN_LABEL}
-            value={plan?.plan_id ?? '__none__'}
-            onChange={(id) => props.onSelectPlan(id === '__none__' ? null : id)}
-            options={[
-              { value: '__none__', label: PLAN_PLACEHOLDER },
-              ...plans.map((p) => ({ value: p.plan_id, label: scopeLabel(p) })),
-            ]}
-          />
-        </div>
+        <>
+          <div data-kind="select" ref={selectRef}>
+            <Select
+              ref={picker}
+              label={PLAN_LABEL}
+              value={plan?.plan_id ?? '__none__'}
+              onChange={(id) =>
+                props.onSelectPlan(id === '__none__' ? null : id)
+              }
+              options={[
+                { value: '__none__', label: PLAN_PLACEHOLDER },
+                ...plans.map((p) => ({
+                  value: p.plan_id,
+                  label: scopeLabel(p),
+                })),
+              ]}
+            />
+          </div>
+          {!plan && (
+            <>
+              <Line kind="note">
+                下面只列每个人都要修的课；要选的课、学分和例外情况，点开方案再看。
+              </Line>
+              <div className={styles.cards}>
+                {plans.map((p) => {
+                  const label = scopeLabel(p);
+                  const codes = [...new Set(requiredCodes(p.requirements))];
+                  return (
+                    <article key={p.plan_id} className={styles.card}>
+                      <h3>{label}</h3>
+                      <p>
+                        必修：
+                        {codes.length ? (
+                          <CourseLinks codes={codes} />
+                        ) : (
+                          '方案中未单独列出'
+                        )}
+                      </p>
+                      <Button
+                        aria-label={`看这份方案（${label}）`}
+                        onClick={() => {
+                          picker.current?.focus({ preventScroll: true });
+                          props.onSelectPlan(p.plan_id);
+                        }}
+                      >
+                        看这份方案
+                      </Button>
+                    </article>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </>
       )}
       {plan && (
         <section
@@ -134,9 +176,7 @@ function CurriculumBody({
           </Line>
           <Line kind="note">{`${plan.coverage === 'partial' ? '仅规则片段，不是完整培养方案' : '完整性由导入方声明，仍非个人资格审核'} · ${plan.review_status === 'source_checked' ? '来源片段已对照' : '尚未完成来源对照'}`}</Line>
           <Line>{plan.notes}</Line>
-          <pre data-kind="text" className={styles.rules}>
-            {programRuleLines(plan.requirements).join('\n')}
-          </pre>
+          <ProgramRules node={plan.requirements} />
           <SourceLink href={plan.source_url}>官方目录来源</SourceLink>
           <Line kind="note">{`来源版次 ${plan.source_catalog_year} · 摘录日期 ${plan.captured_on} · 不证明当前班次开课`}</Line>
           {plan.source_html_sha256 !== null && (
@@ -156,9 +196,6 @@ function CurriculumBody({
         </section>
       )}
       {plan && props.draft}
-      <Line kind="note">
-        以下是旧课程表的课程分类与学期建议，未经官方核验；校区/年度/路径未知。
-      </Line>
       <Disclosure title="分享这个培养方案">
         <Line kind="share_url">
           {shareUrl(props.publicBaseUrl, programId, share)}
@@ -169,38 +206,6 @@ function CurriculumBody({
             : '这里只分享项目入口，不携带方案年度／路径；对方仍需明确选择版本。'}
         </Line>
       </Disclosure>
-      {data.semesters.length === 0 && (
-        <Line kind="info">该培养方案还没有课程数据。</Line>
-      )}
-      {data.semesters.map((s, i) => (
-        <section className={styles.semester} key={i}>
-          <h2 data-kind="heading">{semesterHeading(s.semester)}</h2>
-          {s.courses.map((c, j) => (
-            <div key={j} className={styles.courseRow}>
-              <div data-kind="course" className={styles.course}>
-                <span data-code>
-                  <CourseCode>{oneLine(c.primary_code)}</CourseCode>
-                </span>
-                <h3 data-name>{oneLine(c.primary_name)}</h3>
-                <span
-                  data-badge
-                  className={`${styles.badge} ${['core', 'foundation', 'elective_pool', 'capstone'].includes(c.requirement_type) ? styles[c.requirement_type] : styles.foundation}`}
-                >
-                  {requirementLabel(c.requirement_type)}
-                </span>
-              </div>
-              <Button
-                data-kind="button"
-                data-course-id={c.course_id}
-                aria-label={`查看 ${oneLine(c.primary_code)}`}
-                onClick={() => props.onViewCourse(c.course_id)}
-              >
-                查看
-              </Button>
-            </div>
-          ))}
-        </section>
-      ))}
     </>
   );
 }
@@ -210,7 +215,7 @@ export function ProgramCurriculum({ ref, ...props }: ProgramCurriculumProps) {
       ref={ref}
       tabIndex={-1}
       className={styles.page}
-      aria-label="项目课程表"
+      aria-label="项目方案"
     >
       <Line kind="note">{PROGRAM_INTRO}</Line>
       <div className={styles.actions}>

@@ -245,6 +245,12 @@ export function planInput() {
     ids: (meta.results as { course_id: string }[]).map((r) => r.course_id),
   };
 }
+it('accepts Connect in the plan returned with a search answer', () => {
+  const { plan, ids } = planInput();
+  expect(parsePlanContext({ ...plan, pathway: 'connect' }, ids)?.pathway).toBe(
+    'connect',
+  );
+});
 const firstEntry = (plan: Record<string, unknown>) =>
   Object.keys(plan.placements as object).find(
     (k) => ((plan.placements as Record<string, unknown[]>)[k]?.length ?? 0) > 0,

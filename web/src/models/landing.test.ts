@@ -1,13 +1,11 @@
 import { expect, it } from 'vitest';
-import type { ProgramCurriculum } from '../api/programs';
 import { isTransient } from '../api/load';
 import { ApiError } from '../api/client';
 import { parseProgramList, parseCurriculum } from './programs';
 import { parseCoopPreview } from './coopPreview';
-import { coopLock, semester1Pick, showLanding, landingText } from './landing';
+import { coopLock, showLanding, landingText } from './landing';
 import { newTurn } from './chatTurn';
 import { landingFixture } from '../fixtures/landingDemo';
-import picks from '../fixtures/landing/expected/semester1-vectors.json';
 import locks from '../fixtures/landing/expected/lock-vectors.json';
 import transient from '../fixtures/landing/expected/transient-vectors.json';
 
@@ -24,11 +22,6 @@ function edited(
   at[path.at(-1)!] = bad;
   return copy;
 }
-it.each(picks)('semester1 reference $name', (v) => {
-  expect(
-    semester1Pick(v as Pick<ProgramCurriculum, 'semesters'>)?.course_id ?? null,
-  ).toBe(v.pick);
-});
 it.each(locks.map((v, index) => ({ ...v, index })))(
   'Co-op lock reference $index',
   (v) => {
@@ -76,10 +69,6 @@ it.each([
   [['0', 'program_id'], 1],
   [['0', 'prefix'], null],
   [['0', 'full_name'], 1],
-  [['0', 'course_count'], -1],
-  [['0', 'course_count'], true],
-  [['0', 'course_count'], 1.5],
-  [['0', 'course_count'], Infinity],
   [['0', 'plan_count'], -1],
   [['0', 'plan_count'], '1'],
 ] as [string[], unknown][])(
@@ -106,24 +95,10 @@ it.each([
   [['prefix'], null],
   [['full_name'], 1],
   [['notes'], {}],
-  [['semesters'], null],
-  [['semesters', 0], null],
-  [['semesters', 0, 'semester'], true],
-  [['semesters', 0, 'semester'], 0],
-  [['semesters', 0, 'semester'], 9],
-  [['semesters', 0, 'semester'], 1.5],
-  [['semesters', 0, 'courses'], null],
-  [['semesters', 0, 'courses', 0], []],
-  [['semesters', 0, 'courses', 0, 'course_id'], ''],
-  [['semesters', 0, 'courses', 0, 'course_id'], 2],
-  [['semesters', 0, 'courses', 0, 'primary_code'], null],
-  [['semesters', 0, 'courses', 0, 'primary_name'], {}],
-  [['semesters', 0, 'courses', 0, 'requirement_type'], 1],
-  [['semesters', 0, 'courses', 0, 'notes'], true],
   [['plans'], {}],
   [['plan_schema_available'], 1],
 ] as [(string | number)[], unknown][])(
-  'curriculum checks every root semester and course field %#',
+  'curriculum checks required project fields %#',
   (path, bad) => {
     const valid = body('curriculum-aai-ms');
     expect(parseCurriculum(valid, 'aai-ms').kind).toBe('ok');
@@ -135,35 +110,27 @@ it.each([
 it.each([null, [], 1, 'x'])('curriculum requires an object %#', (v) =>
   expect(parseCurriculum(v, 'aai-ms').kind).toBe('invalid'),
 );
-it('the documented edges are accepted: a course count of 0 and semester 8', () => {
+it('ignores stale course counts and semester lists', () => {
   expect(
-    parseProgramList(edited(body('programs'), [0, 'course_count'], 0)).kind,
+    parseProgramList(edited(body('programs'), [0, 'course_count'], 'bad')).kind,
   ).toBe('ok');
   expect(
     parseCurriculum(
-      edited(body('curriculum-aai-ms'), ['semesters', 1, 'semester'], 8),
+      edited(body('curriculum-aai-ms'), ['semesters'], {}),
       'aai-ms',
     ).kind,
   ).toBe('ok');
 });
-it('curriculum defaults optional fields, checks all groups and keeps unvalidated plans for R4a', () => {
+it('curriculum defaults optional fields and keeps unvalidated plans for R4a', () => {
   const valid = body('curriculum-aai-ms') as Record<string, unknown>;
   delete valid.notes;
   valid.extra = true;
   valid.plans = [null, 'not R3d concern'];
-  const groups = valid.semesters as Record<string, unknown>[];
-  delete groups[0]!.semester;
-  const courses = groups[0]!.courses as Record<string, unknown>[];
-  delete courses[0]!.notes;
   const result = parseCurriculum(valid, 'aai-ms');
   expect(result.kind).toBe('ok');
   if (result.kind !== 'ok') throw Error('valid defaults');
   expect(result.data.notes).toBeNull();
-  expect(result.data.semesters[0]!.semester).toBeNull();
-  expect(result.data.semesters[0]!.courses[0]!.notes).toBeNull();
   expect(result.data.plans).toEqual(valid.plans);
-  groups[1]!.courses = [null];
-  expect(parseCurriculum(valid, 'aai-ms').kind).toBe('invalid');
 });
 it.each([
   ['company', null],

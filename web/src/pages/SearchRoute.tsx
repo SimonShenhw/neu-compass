@@ -1,7 +1,7 @@
 // The search page on the live API (R3e): the program and plan a question is asked under, R3d's landing until the
 // first question, then R3c's conversation, with what it needs from the shell's search state (layout/SearchContext).
 // A course page (CourseRoute) shows the same column beside the course.
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Info } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
@@ -10,7 +10,7 @@ import { coopListQuery } from '../api/coop';
 import { sendFeedback } from '../api/feedback';
 import { loadOf } from '../api/load';
 import { isLoginReturn } from '../api/login';
-import { curriculumQuery, programListQuery } from '../api/programs';
+import { programListQuery } from '../api/programs';
 import { shownData } from '../api/queries';
 import { Select } from '../components/Select';
 import { SearchConversation } from '../features/search-answer/SearchConversation';
@@ -20,7 +20,7 @@ import { focusLost } from '../layout/mainContent';
 import { showsNewestQuestion, useSearch } from '../layout/SearchContext';
 import { oneLine } from '../models/courseDetailFormat';
 import { coursePath } from '../models/coursePath';
-import { FEATURED_PROGRAM_IDS, showLanding } from '../models/landing';
+import { showLanding } from '../models/landing';
 import {
   curriculumCoverage,
   PLAN_PLACEHOLDER,
@@ -32,7 +32,7 @@ import {
   PLAN_LINK_NOTICES,
   readPlanLink,
 } from '../models/programLinks';
-import { parseCurriculum, parseProgramList } from '../models/programs';
+import { parseProgramList } from '../models/programs';
 import styles from './SearchPage.module.css';
 
 const NONE = '__none__';
@@ -144,20 +144,6 @@ function SearchColumn() {
   const openCourse = useOpenCourse();
   const landing = showLanding(search.turns);
   const programs = usePrograms();
-  const listed = (() => {
-    const body = shownData(programs);
-    const parsed = body === undefined ? null : parseProgramList(body);
-    return parsed?.kind === 'ok' ? parsed.data : [];
-  })();
-  // Only the featured programs the list has, and only while the landing shows (R3d spec 2).
-  const featured = landing
-    ? FEATURED_PROGRAM_IDS.filter((id) =>
-        listed.some((row) => row.program_id === id),
-      )
-    : [];
-  const curricula = useQueries({
-    queries: featured.map((id) => curriculumQuery(id)),
-  });
   const scope = viewerScope(account);
   const coop = useQuery({
     ...coopListQuery(scope ?? 'pending'),
@@ -203,35 +189,15 @@ function SearchColumn() {
   }, [location, navigate]);
 
   if (landing) {
-    const loads = Object.fromEntries(
-      featured.map((id, index) => [id, loadOf(curricula[index]!)]),
-    );
-    const codeOf = (courseId: string) => {
-      for (const [id, load] of Object.entries(loads)) {
-        if (load.status !== 'ready') continue;
-        const parsed = parseCurriculum(load.data, id);
-        if (parsed.kind !== 'ok') continue;
-        for (const group of parsed.data.semesters)
-          for (const course of group.courses)
-            if (course.course_id === courseId) return course.primary_code;
-      }
-      return null;
-    };
     return (
       <SearchLanding
         programs={loadOf(programs)}
-        curricula={loads}
         coop={loadOf(coop)}
         onOpenProgram={(id) => void navigate(programPath(id))}
-        onViewCourse={(courseId) =>
-          openCourse(courseId, codeOf(courseId) ?? courseId)
-        }
         onOpenCoop={() => void navigate('/coop')}
         onAsk={askFromButton}
         onRetry={() => {
           if (programs.isError) void programs.refetch();
-          for (const query of curricula)
-            if (query.isError) void query.refetch();
           if (coop.isError) void coop.refetch();
         }}
       />
