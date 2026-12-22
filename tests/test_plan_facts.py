@@ -35,11 +35,13 @@ STILL_SEARCH = [
     "Recommend some electives about NLP", "Which courses have a final project?",
     # A course project, a price and admission are not plan facts. 中文：课里的项目、学费、录取都不是方案里的事。
     "CS哪门选修课要做项目？", "How much is a credit for MSCS?", "What is the minimum GPA to get in the CS program?",
-    "How much does a credit cost in the AAI program?",
+    "How much does a credit cost in the AAI program?", "How much for a credit in the DS program?", "DS哪些选修课有项目要做啊",
+    "CS的选修课能拿A吗",
 ]
 # Two programs named: plain search, as before. 中文：点到两个以上有方案的项目，照旧搜课。
 TWO_PROGRAMS = ["AAI、CS 和 DS 的选修课要修几门，我拿不准", "我是MSDS，CS track的选修有哪些",
-                "Which tracks does DS have? Is CS one of them?", "AAI 和 DS 的选修课要修几门，我拿不准"]
+                "Which tracks does DS have? Is CS one of them?", "AAI 和 DS 的选修课要修几门，我拿不准",
+                "DS和Align方向的毕业学分一样吗"]
 CROSS = "DS 整个硕士读完要几学分呀，听同学说是32"
 
 
@@ -117,6 +119,11 @@ def test_no_program_named_asks_which_with_search_on_the_last_page(query, page):
     ("AAI", MAYBE, ("plan", (), True)),
     (None, "AI 项目整个硕士读完要几学分呀，听同学说是34", ("clarify", ("program:AAI", SEARCH), True)),
     ("CS", CROSS, ("clarify", ("program:CS", "program:DS", SEARCH), True)),
+    # Perhaps about one course: its usual credits, or the lowest grade. 中文：也可能在问一门课：一般几学分、最低多少分。
+    (None, "AAI的选修课一般是几学分", ("plan", (), True)), (None, "DS选修课最低要多少分", ("plan", (), True)),
+    # The same words about the whole program stay sure. 中文：同样的词说整个项目，照样看得准。
+    (None, "AAI毕业一般要多少学分", ("plan", (), False)), (None, "DS分方向吗", ("plan", (), False)),
+    (None, "Do I need a thesis in the DS program?", ("plan", (), False)),
 ])
 def test_unsure_questions_offer_the_search_instead_of_other(page, query, expected):
     d = resolve_scope(query, selected_program=page)

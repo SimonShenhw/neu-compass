@@ -127,7 +127,7 @@ def _intent(text: str, *, has_provider: bool) -> Intent | None:
 _PLAN_FACTS = tuple(tuple(re.compile(part, re.I | re.ASCII) for part in row) for row in (
     # A price is not a plan fact. 中文：问钱的不算。
     (r"学分|\b(?:(?:credit|semester) hours?|credits?)\b",
-     r"^(?!.*\b(?:how much (?:is|are)|costs?|per credit|tuition)\b).*?(?:毕业|总学分|一共|总共|整个|全部|读完|读下来|"
+     r"^(?!.*\b(?:how much (?:is|are|for)|costs?|per credit|tuition)\b).*?(?:毕业|总学分|一共|总共|整个|全部|读完|读下来|"
      r"[修读]满|修完|要修|项目|专业|学位|硕士|\b(?:degree|graduat\w*|master['’]?s?|ms|mps|programs?|earn|whole|total)\b)",
      r"#"),
     # A counted or chosen direction, not a topic: 「数据库方向的课」 stays a search. 中文：数得出、选得了的方向才算，主题词后面的不算。
@@ -152,14 +152,14 @@ _PLAN_REST = re.compile(
     r"(?:这|本|该)个?(?=\s*(?:项目|专业|学位|硕士))|\bthis(?= (?:program|degree|major|master))|"
     r"你好|您好|请问|想问|问一下|想知道|知道|告诉我|帮我|麻烦|谢谢|查一下|看一下|一下|我们|我|你们|你|"
     r"有没有|是不是|能不能|可不可以|要不要|需不需要|哪几个|哪几门|哪些|哪个|哪门|哪几|哪|什么|啥|多少|几个|几门|几|是否|"
-    r"一共|总共|共|总|全部|整个|至少|最低|最少|一般|都|才能|才|就|还|再|和|以及|及|跟|对|在|里面|里|从|"
-    r"需要|要求|必须|应该|可以|要|得|能|会|有|是|算|分|"
+    r"一共|总共|共|总|全部|整个|至少|最低|最少|一般(?!是|几|多少)|都|才能|才|就|还|再|和|以及|及|跟|对|在|里面|里|从|"
+    r"需要|要求|必须|应该|可以|要|得|能|会|有|是|算|(?<!多少)(?<!几)分|"
     r"修满|修完|读完|达到|拿到|选择|修|选|上|读|学|拿|满|完|写|做|到|"
-    # 「做项目」 is a project inside a course. 中文：「做项目」说的是课里的项目，留下来。
-    r"毕业|(?<!做)(?<!做[个的])项目|专业|学位|硕士|研究生|培养方案|方案|课程|课|学生|的话|的|了|吗|呢|啊|呀|么|嘛|吧|个|门|种|"
-    r"\b(?:hi|hello|hey|please|pls|thanks|thank you|tell|know|i['’]?m|i|we|you|my|our|me|a|an|the|and|or|if|so|"
+    # 「做项目」 and 「有项目」 are projects inside a course. 中文：「做项目」「有项目」说的是课里的项目，留下来。
+    r"毕业|(?<![做有])(?<!做[个的])项目|专业|学位|硕士|研究生|培养方案|方案|课程|课|学生|的话|的|了|吗|呢|啊|呀|么|嘛|吧|个|门|种|"
+    r"\b(?:hi|hello|hey|please|pls|thanks|thank you|tell|know|i['’]?m|i|we|you|my|our|me|(?-i:a)|an|the|and|or|if|so|"
     r"is|are|was|be|do|does|did|can|could|should|would|will|must|have to|have|has|get|there|any|all|"
-    r"how|many|much(?! (?:is|are)\b)|what|what['’]?s|which|where|to|for|of|in|from|at|with|by|"
+    r"how|many|much(?! (?:is|are|for)\b)|what|what['’]?s|which|where|to|for|of|in|from|at|with|by|"
     r"needs?|needed|required?|requires|requirements?|take|taking|choose|pick|offered|offers?|available|options?|list|"
     r"graduat\w+|finish|complete|completing|earn|total|overall|minimum|min|at least|"
     r"programs?|degree|master['’]?s|masters?|ms|mps|major|students?|courses?|class(?:es)?|plan)\b|"
@@ -766,8 +766,12 @@ def _normalized_query(query: str) -> str:
 
 def _plan_fact(text: str, roles: list[tuple[_Group, _Role]]) -> Literal["sure", "maybe"] | None:
     """Is this about something the plan records? 中文：问的是不是方案里写着的东西：看得准、看不准、不是。"""
-    # Two programs with plans named: which one is unclear, so stay a search. 中文：点到两个以上有方案的项目，问的是哪个说不准，照旧搜课。
-    if len({name for g, _ in roles for name in g.names if name in PLAN_PROGRAMS}) > 1:
+    # Two programs with plans named (Align is CS): which one is unclear, so stay a search.
+    # 中文：点到两个以上有方案的项目（Align 算 CS），问的是哪个说不准，照旧搜课。
+    named = {name for g, _ in roles for name in g.names if name in PLAN_PROGRAMS}
+    if any(m[0].lower() == "align" for m in _NAME_RE.finditer(text)):
+        named.add("CS")
+    if len(named) > 1:
         return None
     if _ANSWER_CODE_RE.search(text) or any(
             role not in ("target", "identity") or set(g.names) - {*PLAN_PROGRAMS, "align"}
