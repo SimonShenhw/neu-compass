@@ -201,16 +201,30 @@ _REQUIRED_SUBJECT = re.compile(
 )
 
 
-def _primary_codes(conn: sqlite3.Connection, ids: list[str]) -> tuple[str, ...]:
-    """Only project identifiers before version confirmation. 中文：版本判断前只读编号映射，不取证据。"""
-    codes = {}
+def _codes_by_id(conn: sqlite3.Connection, ids: list[str]) -> dict[str, str]:
+    """The stored code of each course. 中文：每门课记录里的课号。"""
+    codes: dict[str, str] = {}
     for start in range(0, len(ids), 400):
         batch = ids[start:start + 400]
         placeholders = ",".join("?" for _ in batch)
         codes.update(conn.execute(
             f"SELECT course_id, primary_code FROM courses WHERE course_id IN ({placeholders})", batch,
         ))
+    return codes
+
+
+def _primary_codes(conn: sqlite3.Connection, ids: list[str]) -> tuple[str, ...]:
+    """Only project identifiers before version confirmation. 中文：版本判断前只读编号映射，不取证据。"""
+    codes = _codes_by_id(conn, ids)
     return tuple(dict.fromkeys(codes[cid] for cid in ids if cid in codes))
+
+
+def _graduate_first(conn: sqlite3.Connection, ids: list[str]) -> list[str]:
+    """Courses numbered 5000 and above, then the rest, each in code order. The number is the stored code's: an
+    internal ID promises no order. 中文：课号 5000 以上的在前，其余在后，两组各按课号排。课号取自课程记录，内部编号不保证顺序。
+    """
+    codes = _codes_by_id(conn, ids)
+    return sorted(codes, key=lambda cid: (codes[cid].partition(" ")[2] < "5000", codes[cid], cid))
 
 
 def _requested_codes(
@@ -445,8 +459,10 @@ def program_shortcut(
     if d.missing_plan_for:
         # This is a department listing, not a semantic recommendation. No embedder,
         # reranker, expansion or generation. Refuse to substitute when filters leave no rows.
+        # The site serves graduate students, so the undergraduate courses come after theirs.
         # 中文：参考课按院系列出，不用向量、重排、扩写或生成模型。筛空不另找替代课程。
-        ids = sorted(filter_course_ids(conn, filters))
+        # 网站是给研究生用的，本科课排在研究生课后面。
+        ids = _graduate_first(conn, filter_course_ids(conn, filters))
         via = "department"
     elif d.action != "plan":
         return None

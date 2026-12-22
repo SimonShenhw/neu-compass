@@ -518,6 +518,31 @@ def test_reference_and_notice_only_do_not_invoke_models(world, number, code, mon
     assert world.conn.execute("SELECT count(*) FROM chat_answers").fetchone()[0] == 0
 
 
+@pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize("query", ["EECE 必修课，给点参考", "EECE required courses, suggestions are fine"])
+@pytest.mark.parametrize("numbers,k,listed", [
+    (["2140", "2150", "4999", "5000", "5115", "7200"], 3, ["5000", "5115", "7200"]),
+    (["2140", "2150", "4999", "5000", "5115", "5115A", "7200"], 6, ["5000", "5115", "5115A", "7200", "2140", "2150"]),
+    (["5000", "6100", "8986"], 10, ["5000", "6100", "8986"]),
+    (["1000", "2140", "4992"], 2, ["1000", "2140"]),
+], ids=["graduate courses fill the list", "both kinds are listed", "graduate only", "undergraduate only"])
+def test_reference_courses_list_graduate_numbers_first(world, route, query, numbers, k, listed):
+    # The IDs run against the numbers, so an order taken from them would show. EECE 5001 has other credits than
+    # the ones asked for: it must not take one of the k places.
+    # 中文：内部编号跟课号反着排，照编号排就会露出来。EECE 5001 学分不符，不能占掉 k 门里的一个位置。
+    repo = CourseRepository(world.conn)
+    for index, (number, credits) in enumerate([("5001", 3), *((number, 4) for number in reversed(numbers))]):
+        repo.insert(Course(course_id=f"ref-{index}", primary_code=f"EECE {number}", primary_name="Reference",
+                           credits=credits))
+        repo.mark_indexed(f"ref-{index}")
+    result = _post(world, route, {"query": query, "k": k, "credits": 4})
+    assert result["notices"] == ["no_plan_reference"]
+    assert result["scope"].get("omitted", 0) == len(numbers) - len(listed)
+    assert _codes(result) == [f"EECE {number}" for number in listed]
+    if route == "/chat":
+        assert [frame["text"] for frame in world.frames[3:-1]] == [f"\n- EECE {number}" for number in listed]
+
+
 def test_feedback_binds_only_effective_program_and_revision(world, monkeypatch):
     monkeypatch.setattr(settings, "answer_feedback_enabled", True)
     page = _plan(world, "page", program="cs")
