@@ -207,7 +207,7 @@ If schema drifts again, refresh `tests/fixtures/rmp/teacher_search.json` via `sc
 ### 3.1 ADR-0013: SQLite is the source of truth
 
 - All data writes go to SQLite first.
-- FAISS is a derived index; lose FAISS → run `rebuild_faiss.py --all` (or `--status pending` after fresh ingest).
+- FAISS is a derived index; lose FAISS → run `rebuild_faiss.py --all` (to add new courses: `--all --incremental`; `--status pending` is refused once any course is indexed, because the index would then hold only pending courses).
 - After rebuild, run `mark_pending_indexed.py` to flip `status='pending'` → `'indexed'` so retriever sees the rows.
 - `courses.status` state machine: `pending → indexed | failed`.
 - **Retriever filters `WHERE status='indexed'`** so pending courses cannot leak.

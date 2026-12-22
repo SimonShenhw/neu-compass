@@ -18,8 +18,9 @@ index itself cannot be loaded (missing files, checksum mismatch, torn set),
 nothing is flipped at all and the script exits 1.
 
 Run:
-    uv run python scripts/rebuild_faiss.py --status pending
+    uv run python scripts/rebuild_faiss.py --all --incremental
     uv run python scripts/mark_pending_indexed.py
+(also right after a fresh ingest where every course is pending)
 
 Idempotent: rows that cannot be verified stay 'pending'; rows already
 'indexed' / 'failed' / any other status are never touched. The index

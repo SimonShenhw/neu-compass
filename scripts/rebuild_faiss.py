@@ -29,7 +29,8 @@ Usage:
     python scripts/rebuild_faiss.py
     python scripts/rebuild_faiss.py --incremental
     python scripts/rebuild_faiss.py --db-path /tmp/x.db --index-path /tmp/idx
-    python scripts/rebuild_faiss.py --status pending  # also embed pending
+    python scripts/rebuild_faiss.py --all --incremental  # add pending courses, keep indexed ones
+    (then scripts/mark_pending_indexed.py; --status pending alone is refused once any course is indexed)
 """
 
 from __future__ import annotations
@@ -48,6 +49,11 @@ if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
 from db.connection import connect  # noqa: E402
 from rag.embedder import BGEM3Embedder, EmbedderProtocol  # noqa: E402
 from rag.index import FaissIndex, text_fingerprint  # noqa: E402
+
+
+class StatusFilterDropsIndexedError(ValueError):
+    """A status filter other than 'indexed' would leave indexed courses out of the index.
+    中文：除 indexed 以外的状态筛选会把已建索引的课排除在外。"""
 
 
 def _load_for_incremental(index_path: Path, model_name: str) -> tuple[FaissIndex | None, str | None]:
@@ -94,6 +100,19 @@ def rebuild(
         sql += " ORDER BY course_id"
 
         rows = conn.execute(sql, params).fetchall()
+        # The index holds only the filtered rows, so a non-indexed filter would drop every indexed course.
+        # 中文：索引只含筛出的课，筛 indexed 以外的状态会把已建好的课全丢掉。
+        if status_filter and status_filter != "indexed":
+            dropped = conn.execute(
+                "SELECT COUNT(*) FROM courses WHERE status = 'indexed' AND raw_text IS NOT NULL AND raw_text != ''"
+            ).fetchone()[0]
+            if dropped:
+                raise StatusFilterDropsIndexedError(
+                    f"--status {status_filter} would drop {dropped} already-indexed course(s) from the index. "
+                    "To add new courses run --all --incremental, then scripts/mark_pending_indexed.py.\n"
+                    f"中文：--status {status_filter} 会让 {dropped} 门已建好索引的课掉出索引。"
+                    "要加新课请用 --all --incremental，再跑 scripts/mark_pending_indexed.py。"
+                )
     finally:
         conn.close()
 
@@ -184,7 +203,8 @@ def cli() -> int:
     parser.add_argument("--index-path", default=None, help="Override settings.faiss_index_path")
     parser.add_argument(
         "--status", default="indexed",
-        help="Embed only rows with this status (default: indexed)",
+        help="Embed only rows with this status (default: indexed). Any other status is refused while "
+             "indexed courses exist; use --all --incremental to add pending courses",
     )
     parser.add_argument("--all", action="store_true",
                         help="Ignore status filter (embed every row with raw_text)")
@@ -213,13 +233,17 @@ def cli() -> int:
     print(f"   filter: status={status if status else 'ANY'}")
     print(f"   model:  {args.model_name}")
 
-    counts = rebuild(
-        db_path=db_path,
-        index_path=index_path,
-        status_filter=status,
-        model_name=args.model_name,
-        incremental=args.incremental,
-    )
+    try:
+        counts = rebuild(
+            db_path=db_path,
+            index_path=index_path,
+            status_filter=status,
+            model_name=args.model_name,
+            incremental=args.incremental,
+        )
+    except StatusFilterDropsIndexedError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     print(f"=> embedded     : {counts['embedded']}")
     if args.incremental:
         print(f"   re-embedded (raw_text changed): {counts['reembedded_changed']}")
