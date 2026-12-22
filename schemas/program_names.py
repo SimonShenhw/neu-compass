@@ -47,6 +47,16 @@ PROGRAM_NAMES = {
     "IE": ProgramName("工业工程", "Industrial Engineering"),
 }
 
+# Display names for the direction codes stored in plans. A code without a row is shown as it is.
+# "general" is our own tag for the ordinary MSIS, not an official concentration.
+# 中文：方案里方向代号的显示名，没登记的照代号显示。general 是本地标识，不是官方方向名。
+DIRECTION_NAMES = {
+    "computer-science": ProgramName("计算机科学方向", "Computer Science"),
+    "data-design-visualization": ProgramName("数据设计与可视化方向", "Data Design and Visualization"),
+    "engineering-theory-modeling": ProgramName("工程理论与建模方向", "Engineering Theory and Modeling"),
+    "general": ProgramName("通用方向", "General"),
+}
+
 KNOWN_PROGRAM_PREFIXES: frozenset[str] = frozenset(PROGRAM_NAMES)
 PLAN_PROGRAMS = tuple(code for code, row in PROGRAM_NAMES.items() if row.degrees)
 

@@ -2,6 +2,8 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
+import { INVALID_DETAIL } from '../features/course-detail/CourseDetail';
+import { FALLBACK_NOTICE } from '../layout/AppShell';
 import { addToCompare, getCompareList } from '../models/compareList';
 import { apiError, asked, held, json } from '../test/fakeApi';
 import type { Call } from '../test/fakeApi';
@@ -75,6 +77,204 @@ it.each([
     page({ pathname: '/course/CS-6140', state });
     expect(await heading('Machine Learning')).toBeInTheDocument();
     expect(own(api.calls)[0]).toBe('GET /resolve/course?ref=CS-6140');
+  },
+);
+
+// The browser's title, so that the tabs of several courses tell them apart. The heading inside the page stays the search
+// page's.
+it.each([
+  ['its code', 'CS-6140'],
+  ['its code spelled another way', 'cs6140'],
+  ['a short name', 'ML'],
+  ['its internal ID', 'c-cs-6140'],
+  ['another code that opens it', 'DS-6140'],
+])(
+  'the browser calls the page by the course that opened, when the address gives %s',
+  async (_name, segment) => {
+    world((call) =>
+      call.path === '/resolve/course'
+        ? json({ ref: segment, matches: [identity(courses[0]!)] })
+        : undefined,
+    );
+    page(`/course/${segment}`);
+    expect(document.title).toBe('课程搜索 · NEU-Compass');
+    await heading('Machine Learning');
+    expect(document.title).toBe('CS 6140 · NEU-Compass');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      '课程搜索',
+    );
+  },
+);
+
+const goBack = () =>
+  userEvent.click(screen.getByRole('button', { name: 'back' }));
+
+it('the browser title goes along from course to course, and back to the search page', async () => {
+  world();
+  page(['/', '/course/CS-7800']);
+  await heading('Advanced Algorithms');
+  expect(document.title).toBe('CS 7800 · NEU-Compass');
+  await userEvent.click(
+    screen
+      .getAllByRole('button', { name: '查看 CS 5800' })
+      .find((button) => button.dataset.part === 'legacy')!,
+  );
+  await heading('Algorithms');
+  expect(document.title).toBe('CS 5800 · NEU-Compass');
+  // Read before, so the course is there at once, in the same render as the new address.
+  await goBack();
+  expect(
+    screen.getByRole('heading', { name: 'Advanced Algorithms' }),
+  ).toBeInTheDocument();
+  expect(document.title).toBe('CS 7800 · NEU-Compass');
+  await goBack();
+  expect(where()).toBe('/');
+  expect(document.title).toBe('课程搜索 · NEU-Compass');
+});
+
+it('the browser title stays with a course whose address only gains a slash', async () => {
+  world();
+  page(['/course/CS-6140/', '/course/CS-6140']);
+  await heading('Machine Learning');
+  await goBack();
+  expect(where()).toBe('/course/CS-6140/');
+  expect(document.title).toBe('CS 6140 · NEU-Compass');
+});
+
+it('another course under the same address has its own browser title, once it has loaded', async () => {
+  // A code can name two courses. The other one opens at this same address, with its ID in the history entry.
+  const later = held();
+  world((call) =>
+    call.path === '/resolve/course'
+      ? json({
+          ref: 'DS-5220',
+          matches: [courses[0]!, courses[2]!].map(identity),
+        })
+      : call.path === '/course/c-ds-5220'
+        ? later.response
+        : undefined,
+  );
+  page('/course/DS-5220');
+  await heading('Machine Learning');
+  expect(document.title).toBe('CS 6140 · NEU-Compass');
+  await userEvent.click(
+    within(
+      screen.getByRole('group', { name: '同一个课号的其他课程' }),
+    ).getByRole('button'),
+  );
+  expect(where()).toBe('/course/DS-5220');
+  expect(stateOf()).toEqual({ courseId: 'c-ds-5220' });
+  expect(screen.getByText('正在加载课程详情…')).toBeInTheDocument();
+  expect(document.title).toBe('课程搜索 · NEU-Compass');
+  later.answer(json(courses[2]));
+  await heading('Supervised Machine Learning and Learning Theory');
+  expect(document.title).toBe('DS 5220 · NEU-Compass');
+  await goBack();
+  expect(stateOf()).toBeNull();
+  expect(
+    screen.getByRole('heading', { name: 'Machine Learning' }),
+  ).toBeInTheDocument();
+  expect(document.title).toBe('CS 6140 · NEU-Compass');
+});
+
+it.each([
+  [
+    'its code names no course any more',
+    '/resolve/course',
+    404,
+    notFound('CS 6140'),
+    '课程搜索 · NEU-Compass',
+  ],
+  [
+    'its detail is gone',
+    '/course/c-cs-6140',
+    404,
+    '找不到这门课的详情，可能已经下线。',
+    '课程搜索 · NEU-Compass',
+  ],
+  // The page keeps showing the course it had, and says so.
+  [
+    'its detail fails for a moment',
+    '/course/c-cs-6140',
+    503,
+    FALLBACK_NOTICE,
+    'CS 6140 · NEU-Compass',
+  ],
+])(
+  'the browser title names a course only while the page shows it: after 刷新页面内容, %s',
+  async (_name, path, status, text, title) => {
+    let failing = false;
+    world((call) =>
+      call.path === path && failing
+        ? apiError(status, 'failed', 'failed')
+        : undefined,
+    );
+    const refresh = () =>
+      userEvent.click(screen.getByRole('button', { name: '刷新页面内容' }));
+    page('/course/CS-6140');
+    await heading('Machine Learning');
+    failing = true;
+    await refresh();
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(document.title).toBe(title);
+    failing = false;
+    await refresh();
+    await waitFor(() =>
+      expect(screen.queryByText(text)).not.toBeInTheDocument(),
+    );
+    await heading('Machine Learning');
+    expect(document.title).toBe('CS 6140 · NEU-Compass');
+  },
+);
+
+it('a page opened from a course keeps its own browser title', async () => {
+  world();
+  page(['/compare', '/course/CS-6140']);
+  await heading('Machine Learning');
+  await goBack();
+  expect(where()).toBe('/compare');
+  expect(document.title).toBe('课程对比 · NEU-Compass');
+});
+
+it.each([
+  ['an address that names no course', '/course/CS-9999', notFound('CS 9999')],
+  [
+    'a course whose detail is gone',
+    '/course/CS-5800',
+    '找不到这门课的详情，可能已经下线。',
+  ],
+])(
+  '%s has the search page’s browser title, not the last course’s',
+  async (_name, address, text) => {
+    world((call) =>
+      call.path === '/course/c-cs-5800'
+        ? apiError(404, 'not_found', 'Course not found')
+        : undefined,
+    );
+    page([address, '/course/CS-6140']);
+    await heading('Machine Learning');
+    expect(document.title).toBe('CS 6140 · NEU-Compass');
+    await goBack();
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(document.title).toBe('课程搜索 · NEU-Compass');
+  },
+);
+
+it.each([
+  ['missing', undefined],
+  ['empty', ''],
+  ['not text', 5],
+])(
+  'a detail whose code is %s leaves the browser title alone',
+  async (_name, code) => {
+    world((call) =>
+      call.path === '/course/c-cs-6140'
+        ? json({ ...courses[0], primary_code: code })
+        : undefined,
+    );
+    page('/course/CS-6140');
+    expect(await screen.findByText(INVALID_DETAIL)).toBeInTheDocument();
+    expect(document.title).toBe('课程搜索 · NEU-Compass');
   },
 );
 
