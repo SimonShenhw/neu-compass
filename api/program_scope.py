@@ -123,7 +123,9 @@ def _name_candidate(key: str, zh: bool) -> ScopeCandidate:
         return ScopeCandidate(id=key, type="other", label=labels[0 if zh else 1])
     kind, code = key.split(":", 1)
     if kind == "plan":
-        label = "CS Align" if code == "CS-Align" else ("普通 MSCS" if zh else "Standard MSCS")
+        labels = {"CS-Align": ("CS Align",) * 2, "AAI-Connect": ("AAI Connect",) * 2,
+                  "AAI-standard": ("普通 AAI", "Standard AAI")}.get(code, ("普通 MSCS", "Standard MSCS"))
+        label = labels[0 if zh else 1]
     else:
         row = PROGRAM_NAMES[code]
         label = f"{row.zh}（{code}）" if zh else f"{row.en} ({code})"
@@ -177,7 +179,7 @@ def _version_id(selection: PlanSelection) -> str:
 def _versions(plans: list[ProgramPlan], zh: bool) -> list[ScopeCandidate]:
     # Use just enough scope to distinguish repeated direction names.
     # 中文：优先显示方向名，只在重名时逐步补上年度、校区、路径。
-    names = {"standard": "普通方向" if zh else "Standard", "align": "Align", "bridge": "Bridge"}
+    names = {"standard": "普通方向" if zh else "Standard", "align": "Align", "bridge": "Bridge", "connect": "Connect"}
     directions = {code: row.zh if zh else row.en for code, row in DIRECTION_NAMES.items()}
     labels = [directions.get(p.concentration, p.concentration) or names[p.pathway] for p in plans]
     for parts in ([p.catalog_year for p in plans], [p.campus for p in plans], [names[p.pathway] for p in plans]):
@@ -318,9 +320,9 @@ def _identify(req: RequestBody, prefix: str | None, page_plan: ProgramPlan | Non
             return decision
         # A verified selection already answers a same-family path question.
         # 中文：页面精确方案可以直接解决同一项目的路径问题。
-        if (page_plan and prefix == "CS"
-                and all(key.startswith("plan:CS-") or key == "other_program" for key in decision.candidates)
-                and f"plan:CS-{page_plan.pathway}".lower() in {key.lower() for key in decision.candidates}):
+        if (page_plan and prefix
+                and all(key.startswith(f"plan:{prefix}-") or key == "other_program" for key in decision.candidates)
+                and f"plan:{prefix}-{page_plan.pathway}".lower() in {key.lower() for key in decision.candidates}):
             return replace(decision, action="plan", program=prefix, pathway=page_plan.pathway,
                            program_from_page=True,
                            reason=None, candidates=())

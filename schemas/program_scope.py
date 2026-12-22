@@ -121,7 +121,7 @@ def _intent(text: str, *, has_provider: bool) -> Intent | None:
 # 中文：方向词只有承担项目、路径或开课方角色时才需要消歧。
 _TOPICS = {
     "ai": "ai", "人工智能": "ai", "artificial intelligence": "ai",
-    "机器学习": "ml", "machine learning": "ml", "align": "align",
+    "机器学习": "ml", "machine learning": "ml", "align": "align", "connect": "connect",
     "计算机": "computing", "computing": "computing",
 }
 _NAMES = {
@@ -250,13 +250,46 @@ class _Group:
     @property
     def need_target(self) -> bool:
         return bool(
-            (self.codes or _PROGRAM.match(self.right))
+            (self.codes or "connect" in self.names or _PROGRAM.match(self.right))
             and (_NEED_BEFORE.search(self.left) or _NEED_AFTER.match(self.right))
         )
 
     @property
     def codes(self) -> tuple[str, ...]:
         return tuple(name for name in self.names if name in KNOWN_PROGRAM_PREFIXES)
+
+
+# "connect" is also an ordinary verb. Decide each occurrence from its neighbours; a verb is simply not seen.
+# 中文：connect 也是普通动词。按前后的词逐个判断，当动词的就当没看见，结果跟以前一样。
+_AAI_JOINER = re.compile(r"\s*(?:[-–—]|的)?\s*")
+_CONNECT_VERB = re.compile(r"\s*(?:起来|到|上|着|了|在一起|一下)|\s+(?:with|to|together)\b")
+_CONNECT_NOUN = re.compile(
+    r"\s*(?:的|路径|路线|方向|项目|学生|版|专业|方案|必修|(?i:program|pathway|track|path|plan|required|requirements?"
+    r"|core|courses?|classes|curriculum|degree|electives?|students?|first|mps)\b)"
+)
+_CONNECT_AFTER = re.compile(r"(?:\b(?i:in|for|of|from|at|about|into|the|a|an)|是|在|读|选|和|还是)\s*$")
+_QUESTION_START = re.compile(r"\s*(?i:how|do|does|did|can|could|should|would|will|why)\b")
+_FOR_AAI = re.compile(r"\bfor\s+(?:aai|applied\s+(?:ai|artificial\s+intelligence))\s*[-–—]?\s*$", re.I)
+
+
+def _connect_is_name(clause: str, match: re.Match[str], after_aai: bool) -> bool:
+    """First rule that applies wins. 中文：从上往下，先中的算数。"""
+    word, before, after = match[0], clause[:match.start()], clause[match.end():]
+    if _CONNECT_VERB.match(after):
+        return False
+    if after_aai:
+        # "How do the core courses in AAI connect?" ends a question with the verb; "... for aai connect?" names it.
+        # 中文：小写、在句尾、整句是 How/Do 这类问句开头时，紧跟 AAI 的也是动词；AAI 前面紧挨 for 的仍是路径名。
+        return not (word.islower() and not after.strip() and _QUESTION_START.match(clause)
+                    and not _FOR_AAI.search(before))
+    if _CONNECT_NOUN.match(after):
+        return True
+    # Opening a clause and followed by Chinese, as in 「Connect 有哪些必修课」. 中文：分句开头、后面紧跟汉字的是路径名。
+    if not before.strip() and re.match(r"\s*[\u3400-\u9fff]", after):
+        return True
+    if word[0].isupper() and not word.isupper() and before.strip():
+        return True
+    return bool(_CONNECT_AFTER.search(before))
 
 
 def _unique(items: Iterable[str]) -> tuple[str, ...]:
@@ -281,16 +314,21 @@ def _groups(text: str) -> list[_Group]:
                 if ("\u3400" <= before <= "\u9fff" and before not in _SHORT_BOUNDARIES
                         and not clause[0][:match.start()].endswith(("计入", "算入", "算不算"))):
                     continue
-            # Keep an attributive topic inside the modifier, not a separate provider.
-            # 中文：「机器学习方向的」修饰后面的课，不单独切出一个开课方。
-            if match[0].lower() in _TOPICS and clause[0][match.end():].lstrip().startswith("方向的"):
+            # Keep an attributive topic inside the modifier, not a separate provider. Pathway names are not topics.
+            # 中文：「机器学习方向的」修饰后面的课，不单独切出一个开课方；路径名不算主题词。
+            if (_TOPICS.get(match[0].lower()) in ("ai", "ml", "computing")
+                    and clause[0][match.end():].lstrip().startswith("方向的")):
                 continue
             # Keep a named pathway attached to its target in both languages.
-            # 中文：CS Align 共用同一组左右谓词，不能只留下 CS。
+            # 中文：CS Align、AAI Connect 共用同一组左右谓词，不能只留下 CS 或 AAI。
             previous = chains[-1][-1] if chains else None
             gap = clause[0][previous.end():match.start()] if previous else ""
-            pathway = (previous and _NAMES.get(previous[0].lower()) == "CS"
-                       and gap.isspace() and match[0].lower() == "align")
+            after_aai = bool(previous and _NAMES.get(previous[0].lower()) == "AAI" and _AAI_JOINER.fullmatch(gap))
+            if match[0].lower() == "connect" and not _connect_is_name(clause[0], match, after_aai):
+                continue
+            pathway = previous and (
+                (_NAMES.get(previous[0].lower()) == "CS" and gap.isspace() and match[0].lower() == "align")
+                or (after_aai and match[0].lower() == "connect"))
             if not pathway and not _JOIN.fullmatch(gap):
                 chains.append([])
             chains[-1].append(match)
@@ -408,6 +446,16 @@ def _plan(
         if "CS" in programs and (_UNSURE.search(text) or re.search(r"普通|standard", text, re.I)):
             return _clarify(("plan:CS-standard", "plan:CS-Align"), intent)
         return _clarify(("plan:CS-Align", "other_program"), intent)
+    # Connect is AAI's pathway. Another program named too wins as before; another program's page asks, like Align.
+    # 中文：Connect 是 AAI 的路径。句子里还有别的项目时照旧；别的项目页上问 Connect，跟 Align 一样给按钮。
+    if "connect" in names and set(programs) <= {"AAI"}:
+        aai = "AAI" in programs or selected == "AAI"
+        if aai and (_UNSURE.search(text) or re.search(r"普通|standard", text, re.I)):
+            return _clarify(("plan:AAI-standard", "plan:AAI-Connect"), intent)
+        if aai and selected in (None, "AAI"):
+            return ScopeDecision("plan", program="AAI", intent=intent, pathway="connect", course_focus=focus,
+                                 program_from_page="AAI" not in programs)
+        return _clarify(("plan:AAI-Connect", "other_program"), intent)
     if len(programs) > 1 and _UNSURE.search(text):
         return _clarify((f"program:{p}" for p in programs), intent)
 
@@ -577,6 +625,11 @@ def resolve_scope(
     # 中文：过去的学习经历只记背景，不参与开课方、当前项目和冲突判断。
     background = _unique(code for g, role in roles if role in ("background", "identity") for code in g.codes)
     intent = _intent(text, has_provider=any(role in ("provider", "exclude") for _, role in roles))
+    # A department named with its pathway asks about that plan, not just its courses (「AAI Connect 的课程里哪些必修」).
+    # 中文：院系名带着路径名，在问方案的句子里就是问那份方案，不只是那个院系的课；只搜课时照旧按院系。
+    if intent:
+        roles = [(g, "target" if role == "provider" and {"align", "connect"} & set(g.names) else role)
+                 for g, role in roles]
     decision = _decide(text, roles, selected_program, intent)
     seen: set[str] = set()
     for choice in choices:
