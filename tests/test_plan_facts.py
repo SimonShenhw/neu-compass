@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from llm.prompts.chat_v4 import _NO_PLAN_NOTE
 from schemas.program_names import PLAN_PROGRAMS
 from schemas.program_scope import resolve_scope
 from tests import test_retrieval_decision_parity as parity
@@ -213,6 +214,10 @@ def test_search_button_is_the_same_as_a_plain_search(world, monkeypatch, route, 
     assert seen == pages
     monkeypatch.setattr(api_scope, "resolve_scope", _plain_search)
     *plain, _ = _what_the_model_gets(world, route, payload, [])
+    if plain[2] is not None:
+        # 4.10: read as a search without the click, the no-plan note goes above the answer and its section into the
+        # prompt. 中文：4.10 起没点「搜课」直接判成搜课时，回答前面有那句，提示词多那一节。
+        plain[2] = plain[2].replace(_NO_PLAN_NOTE, "")
     assert clicked == plain
 
 
@@ -353,6 +358,27 @@ def test_note_only_when_a_plan_question_ends_as_a_plain_search(world, query, not
     # 4. Nothing found. 中文：没搜到课。
     world.hybrid.ids = []
     assert _answer(world, {"query": query}) == "fixed answer"
+
+
+@pytest.mark.parametrize("payload,clicks,shown", [
+    ({"query": "Business Analytics 的核心课有哪些？"}, [], True),
+    ({"query": "What are the core courses in Business Analytics?"}, [], True),
+    ({"query": "数据库方向的课"}, [], False),
+    ({"query": MAYBE, "program_id": "aai-ms", "plan": "standard"}, [], False),
+    ({"query": "MS in Business Analytics 的核心课有哪些？"}, [], False),
+    ({"query": MAYBE, "program_id": "aai-ms"}, [{"id": SEARCH}], False),
+    ({"query": "毕业一共要多少学分"}, [{"id": "other_program"}, {"id": SEARCH}], False),
+    ({"query": "这几门课里哪些是核心课", "context_course_ids": ["c-aai-6600"]}, [], False),
+])
+def test_the_model_is_told_about_the_note_only_when_it_is_shown(world, payload, clicks, shown):
+    """4.10: the prompt gets its no-plan section exactly when the answer starts with the note. 中文：回答前面加了那句，
+    提示词里才有那一节；附了方案、点了「搜课」、没收录的项目、接着上一轮问的，都没有。"""
+    if "plan" in payload:
+        payload = {**payload, "plan": _page_plan(world, "aai-ms", payload["plan"])}
+    world.prompts.clear()
+    answer = _answer(world, payload, clicks)
+    assert len(world.prompts) == 1 and answer.startswith((NOTE_ZH, NOTE_EN)) is shown
+    assert world.prompts[0].splitlines().count("# No program plan used (instructions)") == int(shown)
 
 
 @pytest.mark.parametrize("name,payload,clicks", [
