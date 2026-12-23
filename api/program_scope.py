@@ -408,10 +408,11 @@ def prepare_scope(
     if (d.action == "plan" and d.intent == "credit" and _CATALOG_HOURS.search(req.query)
             and course_code_candidates(unicodedata.normalize("NFKC", req.query))):
         d = _as_search(d, req.query)
-    # Unsure questions stay searches when the page plan already rides along or they follow up on the last courses.
-    # 中文：看不准的句子，页面选好的方案本来就随搜课带上；接着问上一轮的课也不改。
+    # Unsure questions stay searches when the page plan already rides along or they follow up on the last courses
+    # (only if there are any). 中文：看不准的句子，页面选好的方案本来就随搜课带上；接着问上一轮的课（得真有上一轮）也不改。
     if d.tentative and d.action == "plan" and (
-            page_plan and prefix == d.program or isinstance(req, ChatRequest) and is_followup_query(req.query)):
+            page_plan and prefix == d.program
+            or isinstance(req, ChatRequest) and req.context_course_ids and is_followup_query(req.query)):
         d = _as_search(d, req.query)
     scope = RequestScope(d, page, page_plan)
     if d.missing_plan_for:

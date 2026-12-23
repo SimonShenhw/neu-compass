@@ -321,6 +321,69 @@ def test_an_unsure_follow_up_stays_on_the_last_courses(world):
     assert body["matched_via"] == "context" and "plan_context" not in body
 
 
+# What these read as before the fix, by page: a search, on the last courses when there are any.
+# 中文：修之前的结果：搜课，有上一轮就接着上一轮的课。
+UNCHANGED = {page: [("hybrid", plan), ("context", plan)]
+             for page, plan in (("none", None), ("CS", None), ("CS+standard", "cs-ms-boston-2026-2027-standard"))}
+LAST_TURN = {"context_course_ids": ["c-aai-6600"]}
+PAGES = {"none": {}, "CS": {"program_id": "cs-ms"}, "CS+standard": {"program_id": "cs-ms"}}
+
+
+def _seen(state, page, query, context):
+    """Buttons, or how the chat answered. 中文：给的按钮，或者聊天怎么答的。"""
+    payload = {"query": query, **PAGES[page], **(LAST_TURN if context else {})}
+    if page == "CS+standard":
+        payload["plan"] = _page_plan(state, "cs-ms", "standard")
+    response = state.client.post("/chat", json=payload)
+    if response.status_code == 409:
+        return tuple(item["label"] for item in response.json()["candidates"])
+    meta = _post(state, "/chat", payload)
+    return meta["matched_via"], (meta.get("plan_context") or {}).get("plan_id")
+
+
+@pytest.mark.parametrize("context", [False, True])
+@pytest.mark.parametrize("page", PAGES)
+@pytest.mark.parametrize("query", ["How many credits does it take to graduate?",
+                                   "How many credits does it take to graduate from the CS program?",
+                                   "How many electives does it take to finish the MSCS?",
+                                   "How many credits does it take in total to finish my masters?",
+                                   "Can you tell me how many credits it takes to graduate?"])
+def test_does_it_take_reads_like_do_i_need(world, query, page, context):
+    # The "it" in "does it take" points at nothing, first turn or not. 中文：「does it take」的 it 不指任何东西，有没有上一轮都一样。
+    assert _seen(world, page, query, context) == _seen(world, page, query.replace("does it take", "do I need").replace(
+        "it takes", "I need"), context)
+
+
+@pytest.mark.parametrize("query", ["How many credits is the INFO bridge program, is it 36?",
+                                   "Is it required to do a capstone in the CS program?"])
+def test_an_unsure_it_is_a_follow_up_only_after_a_last_turn(world, query):
+    first = _seen(world, "none", query, False)
+    assert isinstance(first, tuple) and first[-1] == "Not a plan question, search courses"
+    assert _seen(world, "none", query, True) == ("context", None)
+
+
+@pytest.mark.parametrize("page", PAGES)
+@pytest.mark.parametrize("query", ["does it have a capstone", "how long does it take to finish the homework",
+                                   "这门课几个学分"])
+def test_other_its_read_as_before(world, query, page):
+    assert [_seen(world, page, query, context) for context in (False, True)] == UNCHANGED[page]
+
+
+@pytest.mark.parametrize("page", PAGES)
+@pytest.mark.parametrize("query", ["What does it take to earn credit for the course?",
+                                   "For the course, what does it take to earn credit in my program?",
+                                   "What does it take to earn credit in my program for the courses?"])
+def test_credit_for_the_last_course_is_a_follow_up(world, query, page):
+    # This "it takes" is about that course. 中文：这个「it takes」问的是上一门课。
+    assert _seen(world, page, query, True) == UNCHANGED[page][1]
+
+
+def test_its_total_asks_for_the_plan_only_without_a_last_turn(world):
+    # On a CS page with no last turn there is nothing for 它 to point at. 中文：选着 CS、没有上一轮时，「它」无所指。
+    assert _seen(world, "CS", "它一共多少学分", False) == ("Align", "普通方向", "不是问方案，搜课")
+    assert _seen(world, "CS", "它一共多少学分", True) == ("context", None)
+
+
 def _answer(state, payload, clicks=()):
     _post(state, "/chat", {**payload, "scope_choices": list(clicks)})
     return "".join(frame.get("text", "") for frame in state.frames[1:-1])
