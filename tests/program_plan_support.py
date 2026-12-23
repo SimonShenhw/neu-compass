@@ -15,3 +15,8 @@ def plans():
     return [ProgramPlan.model_validate(p)
         for name in ['boston_2026_2027_extended_rules.json', 'boston_2026_2027_pathway_rules.json']
         for p in json.loads((ROOT / 'data/program_plan_seed' / name).read_text())]
+
+
+def align_plan():
+    """The CS Align plan, by name: a new plan in a seed file must not shift it. 中文：按路径找，种子文件里加方案不会错位。"""
+    return next(plan for plan in plans() if plan.pathway == 'align')

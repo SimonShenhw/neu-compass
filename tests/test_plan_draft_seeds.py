@@ -43,7 +43,7 @@ def walk(node):
 def test_ten_seed_snapshots_byte_identical_and_all_partial_roots_non_met():
     assert snapshot_text() == SNAPSHOT.read_text(encoding="utf-8")
     records = json.loads(snapshot_text())
-    assert len(records) == 10 and len({(r["seed"], r["plan_id"]) for r in records}) == 10
+    assert len(records) == 11 and len({(r["seed"], r["plan_id"]) for r in records}) == 11
     assert all(r["result"]["root"]["status"] != "met" for r in records)
     assert all(p.coverage == "partial" and p.review_status == "source_checked" for _, p in seed_documents())
     assert any("align" in r["plan_id"] for r in records)

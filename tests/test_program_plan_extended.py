@@ -78,10 +78,10 @@ def test_extended_bundle_remains_partial_standard_and_has_scoped_concentrations(
     from schemas.program_plan import ProgramPlan
     from schemas.program_source import SourceCapture
     plans = [ProgramPlan.model_validate(item) for item in extended_plans()]
-    assert len(plans) == len({plan.scope_key() for plan in plans}) == 5
+    assert len(plans) == len({plan.scope_key() for plan in plans}) == 6
     assert all(plan.coverage == "partial" and plan.pathway == "standard" for plan in plans)
     assert {plan.concentration for plan in plans if plan.program_id == "ds-ms"} == {
-        "computer-science", "data-design-visualization", "engineering-theory-modeling"}
+        None, "computer-science", "data-design-visualization", "engineering-theory-modeling"}
     manifest = [SourceCapture.model_validate(item) for item in json.loads((ROOT / "data/program_plan_seed/boston_2026_2027_source_manifest.json").read_text())]
     assert len(manifest) == 3
     by_hash = {item.sha256: item for item in manifest}
@@ -99,7 +99,14 @@ def test_real_breadth_and_exit_semantics_are_not_flattened():
     assert len(breadth.course_codes) == 25 and len(breadth.areas) == 3
     assert "CS 5500" not in [leaf.course_code for leaf in cs.requirements.children[0].children]
     ds_groups = [[node.min_credits for node in plan.requirements.children if node.kind == "select"] for plan in plans if plan.program_id == "ds-ms"]
-    assert ds_groups == [[16], [8, 8], [4, 12]]
+    assert ds_groups == [[16], [8, 8], [4, 12], []]
+    # The audit checks the plain plan's core against the page; the three concentrations carry the same core.
+    # 中文：核对脚本拿页面核普通那份的 core；三个具体方向的 core 跟它一样。
+    *concentrations, plain = (plan.requirements.children for plan in plans if plan.program_id == "ds-ms")
+    core = [(node.kind, node.course_code, [leaf.course_code for leaf in node.children]) for node in plain[:4]]
+    for children in concentrations:
+        assert children[0].kind == "all_of"
+        assert [(n.kind, n.course_code, [leaf.course_code for leaf in n.children]) for n in children[0].children] == core
     info = plans[-1]
     exits = info.requirements.children[1]
     assert exits.kind == "any_of" and len(exits.children) == 3
@@ -108,4 +115,7 @@ def test_real_breadth_and_exit_semantics_are_not_flattened():
     for plan in plans:
         assert plan.requirements.children[-1].kind == "unmodeled"
         optional = [node for node in plan.requirements.children if node.kind == "optional"]
-        assert optional and all(node.activate_when for node in optional)
+        # The plain DS plan keeps the core-only shape: Co-op lives in each concentration's plan.
+        # 中文：普通 DS 那份只有共享 core，Co-op 在各方向的方案里。
+        has_optional = plan.concentration is not None or plan.program_id != "ds-ms"
+        assert bool(optional) == has_optional and all(node.activate_when for node in optional)

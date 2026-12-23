@@ -14,7 +14,7 @@ from schemas.program_plan import ProgramPlan
 from tests.test_chat_plan_core import selection_data, stored
 from tests.test_chat_structured_requisites import document, seeded
 from tests.test_program_plan_contract import chat_meta, stub_chat
-from tests.program_plan_support import plans
+from tests.program_plan_support import align_plan
 
 
 @pytest.mark.parametrize("selected,expected,other,omitted", [
@@ -83,7 +83,7 @@ def test_selected_year_projection_and_context_are_bounded_and_only_for_retrieved
 
 def test_prompt_45_adds_a_separate_bounded_url_free_data_block_without_breaking_existing_blocks():
     from llm.prompts.chat_v4 import PROMPT_VERSION, build_prompt, format_plan_block
-    plan = plans()[5]
+    plan = align_plan()
     projected = format_plan_block(plan)
     data = json.loads(projected)
     assert data["catalog_year"] == plan.catalog_year and data["coverage"] == "partial" and "rules" in data
@@ -102,7 +102,7 @@ def test_prompt_45_adds_a_separate_bounded_url_free_data_block_without_breaking_
 
 def test_plan_labels_are_cut_and_an_over_budget_tree_is_omitted_not_sliced():
     from llm.prompts.chat_v4 import format_plan_block
-    raw = plans()[5].model_dump()
+    raw = align_plan().model_dump()
     raw["requirements"] = {"kind": "all_of", "label": "x" * 1000, "children": [
         {"kind": "course", "label": "y" * 1000, "course_code": "CS 5800"},
         {"kind": "course", "label": "z", "course_code": "CS 5001"}]}

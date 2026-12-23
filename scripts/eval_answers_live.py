@@ -78,11 +78,11 @@ DEFAULT_QUESTIONS = [
 
 
 # The questions that ask about a selected program plan: a group of their own, asked only with --plan-questions.
-# Pin the reviewed versions after the core, extended and pathway imports (P1 extended, P2 core, P3 Align).
+# Pin the reviewed versions after the core, extended and pathway imports (P1 extended, P2 extended, P3 Align).
 # Each selection has the same plan_id and scope as its seed document, and
 # plan_content_sha256 = db.program_plan_repository.content_hash(ProgramPlan.model_validate(<that plan>)).
 # 中文：带所选培养方案的问题：它们自成一组，只有 --plan-questions 才会问。每个问题都指名 data/program_plan_seed
-# 按核心、扩展、路径依次导入后的已核对方案（P1 扩展、P2 共享核心、P3 Align）。plan_id 和范围相同，摘要取该版本的 content_hash。
+# 按核心、扩展、路径依次导入后的已核对方案（P1 扩展、P2 扩展、P3 Align）。plan_id 和范围相同，摘要取该版本的 content_hash。
 PLAN_QUESTIONS = [
     {"qid": "P1", "lang": "zh", "query": "按我选的培养方案，CS 5800 算在哪一组要求里？",
      "course_ids": ["neu-cs-5800"], "route": "alias", "notices": [],
@@ -94,7 +94,7 @@ PLAN_QUESTIONS = [
      "course_ids": ["neu-cs-5800", "neu-cs-6140"], "route": "alias", "notices": [],
      "plan": {"program_id": "ds-ms", "plan_id": "ds-ms-boston-2026-2027-standard", "campus": "boston",
               "catalog_year": "2026-2027", "pathway": "standard", "concentration": None,
-              "plan_content_sha256": "7bd103fa8c1922254d60c0a7bea352787908d856fd42fdb516294d8bd3ff83e4"}},
+              "plan_content_sha256": "8503b657ba83ad5ddaa4f2d68dc7479cae1bf45f2643988c47216999dcb8b200"}},
     {"qid": "P3", "lang": "zh", "query": "按我选的 Align 方案，CS 5002 和 CS 5800 各自算在哪一部分要求里？",
      "course_ids": ["neu-cs-5002", "neu-cs-5800"], "route": "alias", "notices": [],
      "plan": {"program_id": "cs-ms", "plan_id": "cs-ms-boston-2026-2027-align", "campus": "boston",

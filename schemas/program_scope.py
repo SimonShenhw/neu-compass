@@ -790,21 +790,52 @@ def _plan_fact(text: str, roles: list[tuple[_Group, _Role]]) -> Literal["sure", 
     return "sure" if asked and not _PLAN_REST.sub("", bare) else "maybe" if cued else None
 
 
-def resolve_scope(
-    query: str, *, selected_program: str | None = None, lang: str | None = None,
-    choices: Sequence[str] = (),
-) -> ScopeDecision:
-    """Use a verified family prefix and ordered choice IDs. Versions belong to the caller.
+# "INFO Bridge" is INFO plus a pathway. 中文：「INFO Bridge」就是 INFO 外加一条路径。
+_BRIDGE = re.compile(r"(?<![a-z])bridge(?![a-z])", re.I)
+_AFTER_NAME = re.compile(r"\s*(?:的|项目的?|[-–—(（])?\s*")
+# Not, compared with, or unsure about Bridge: read as before. 中文：不是、比较、拿不准的，照旧。
+_BRIDGE_NOT = re.compile(
+    r"(?<!是)不是|[不没][读走选上报进修]|要不要[读走选]|普通|常规|区别|差别|不同|一样|不确定|拿不准|不清楚|"
+    r"除外|以外|之外|"
+    r"\b(?:not|non|standard|regular|vs|versus|than|compared?|difference|whether|unsure)\b", re.I)
+# Negated or excluded earlier in its clause; 是不是, 有没有 and the like only ask.
+# 中文：同一小句里前面有否定或除外；「是不是」「有没有」这类只是在问。
+_ASKS_WHETHER = re.compile(r"([是能会算可用有])[不没]\1")
+_BRIDGE_WITHOUT = re.compile(
+    r"[不没]|非(?!常)|无需|免|除|n['’]t\b|"
+    r"\b(?:no|without|skip\w*|exempt\w*|except|exclud\w*|besides|instead|apart)\b", re.I)
+_BRIDGE_VERB = re.compile(
+    r"\s*(?:一下|起来|到(?!底|毕业))|"
+    r"\s+(?:the|a|an|between|from|into|over|my|your|our|their|these|those|pattern|loan|this\s+gap)\b", re.I)
 
-    中文：输入已核对的项目前缀和依次点过的编号，具体方案版本留给调用方。
+
+def _bridge(text: str, roles: list[tuple[_Group, _Role]], selected: str | None) -> tuple[int, int, bool] | None:
+    """Where a Bridge names INFO's pathway, and whether it follows INFO's name.
+
+    中文：说 INFO 路径的 Bridge 在哪，是不是紧跟在 INFO 的名字后面。
     """
-    if selected_program is not None and selected_program not in PLAN_PROGRAMS:
-        raise ValueError("unknown selected program")
-    text = _normalized_query(query)
+    if _BRIDGE_NOT.search(text):
+        return None
+    info = [g for g, _ in roles if "INFO" in g.codes]
+    # Alone it counts on an INFO page when the sentence names no program, past study aside.
+    # 中文：单独的，要页面是 INFO、句中没点任何项目才算；以前学的不管。
+    alone = selected == "INFO" and not _OTHER_NAME.search(text) and all(
+        role == "background" or not (g.codes or "align" in g.names) for g, role in roles)
+    for clause in re.finditer(r"[^,;。.!?；！？\n\r]+", text):
+        for m in _BRIDGE.finditer(clause[0]):
+            start, end = clause.start() + m.start(), clause.start() + m.end()
+            before, after = clause[0][:m.start()], clause[0][m.end():]
+            if _BRIDGE_WITHOUT.search(_ASKS_WHETHER.sub("", before)) or _BRIDGE_VERB.match(after):
+                continue
+            # The re-read drops what is not a plan question. 中文：重判出来不是问方案的，本来就照旧。
+            named = any(g.end <= start and _AFTER_NAME.fullmatch(text[g.end:start]) for g in info)
+            if named or alone and not _CONNECT_SUBJECT.search(before):
+                return start, end, named
+    return None
+
+
+def _read(text: str, selected_program: str | None) -> tuple[ScopeDecision, list[tuple[_Group, _Role]], Intent | None]:
     roles = [(group, _role(group)) for group in _groups(text)]
-    # Past study is useful context but cannot supply a current program or provider.
-    # 中文：过去的学习经历只记背景，不参与开课方、当前项目和冲突判断。
-    background = _unique(code for g, role in roles if role in ("background", "identity") for code in g.codes)
     intent = _intent(text, has_provider=any(role in ("provider", "exclude") for _, role in roles))
     decision = _with_connect(_decide(text, roles, selected_program, intent), text, roles, selected_program, intent)
     # Only a question that is a plain search today can change. 中文：只看现在判成普通搜课的，已经认得出的一律不动。
@@ -830,15 +861,43 @@ def resolve_scope(
             # Never more than three buttons; otherwise stay a search. 中文：按钮最多 3 个，放不下就照旧搜课。
             if len(options) <= 3:
                 decision = replace(found, candidates=options, tentative=True)
+    return decision, roles, intent
+
+
+def resolve_scope(
+    query: str, *, selected_program: str | None = None, lang: str | None = None,
+    choices: Sequence[str] = (),
+) -> ScopeDecision:
+    """Use a verified family prefix and ordered choice IDs. Versions belong to the caller.
+
+    中文：输入已核对的项目前缀和依次点过的编号，具体方案版本留给调用方。
+    """
+    if selected_program is not None and selected_program not in PLAN_PROGRAMS:
+        raise ValueError("unknown selected program")
+    text = _normalized_query(query)
+    decision, roles, intent = _read(text, selected_program)
+    # Read again without Bridge, same length so positions hold; keep that only if it answers from INFO's plan or
+    # offers INFO as a choice. 中文：去掉 Bridge（等长，位置不变）再判一遍；照 INFO 的方案答，或者按钮里有 INFO，才用。
+    bridge = _bridge(text, roles, selected_program)
+    if bridge:
+        start, end, named = bridge
+        again = _read(text[:start] + ("" if named else "INFO").ljust(end - start) + text[end:], selected_program)
+        if again[0].action == "plan" and again[0].program == "INFO" or "program:INFO" in again[0].candidates:
+            decision, roles, intent = again
+    # Past study is useful context but cannot supply a current program or provider.
+    # 中文：过去的学习经历只记背景，不参与开课方、当前项目和冲突判断。
+    background = _unique(code for g, role in roles if role in ("background", "identity") for code in g.codes)
     # A clicked program settles it: `_choose` returns a plan that is no longer tentative.
     # 中文：点了项目就算认定是问方案，`_choose` 给出的结果不再带「看不准」。
     seen: set[str] = set()
     for choice in choices:
         decision = _choose(decision, choice, seen)
+    if bridge and decision.action == "plan" and decision.program == "INFO" and not decision.pathway:
+        decision = replace(decision, pathway="bridge")
     # Only annotate the final decision. Topic-only groups leave degree names such as MS in AI free.
-    # 中文：点选重放完才加注记。单独的方向词不占位，保留 MS in AI 这样的学位写法。Connect 也占位。
+    # 中文：点选重放完才加注记。单独的方向词不占位，保留 MS in AI 这样的学位写法。Connect、Bridge 也占位。
     occupied = [*(span for group, _ in roles for span in group.known_spans),
-                *((start, end) for _, _, _, start, end in _connect_words(text))]
+                *((start, end) for _, _, _, start, end in _connect_words(text)), *([bridge[:2]] if bridge else [])]
     # A verified page plan can settle a path choice without replay. Clicks recompute this guard.
     # 中文：页面已核验的方案可以直接确认路径。点候选时会用本问最终项目重算。
     program = selected_program if decision.action == "clarify" else decision.program
