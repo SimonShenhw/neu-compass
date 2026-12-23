@@ -6,7 +6,7 @@ Pipeline (PLAN_v2.0 §4.1 Q2=B path):
                                              │     ↓ format_sources
                                              │   <source>...</source> XML
                                              │     ↓ build_prompt (extract_v1)
-                                             │   Gemini 2.5 Flash
+                                             │   Gemini (GEMINI_MODEL)
                                              │     ↓ structured output (Course)
                                              └─→ Course with new evidence_snippets
 

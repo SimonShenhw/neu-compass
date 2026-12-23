@@ -178,7 +178,7 @@ HTTP API (FastAPI)  · Public:  https://api.neu-compass.me
                 ↓
           llm/extract_v1.py / chat_v1.py prompts
                 ↓
-          Gemini 2.5 Flash (structured output OR streaming)
+          Gemini 3.5 Flash-Lite (structured output) / 3.8 Flash (streamed answers)
                 ↓
           CourseRepository.upsert() → status='pending'
                 ↓
