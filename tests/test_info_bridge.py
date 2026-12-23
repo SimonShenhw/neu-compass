@@ -115,8 +115,9 @@ def test_bridge_of_info_reads_as_the_bridge_plan(world, route, query, expected):
     ("我是普通 INFO 的，不走 Bridge，要修多少学分", [V[:-1] + "|不是问方案，搜课]"] * 2 + ["s+G", "s+B", TWO[:-1] + "|不是问方案，搜课]"]),
     ("CS Align 的 bridge 课程必修吗", ["[CS Align|其他项目]"] * 5),
     ("INFO Bridge 机器学习方向的课能不能计入 DS 的毕业学分", ["[信息系统（INFO）|数据科学（DS）]"] * 5),
-    ("INFO 的 bridge courses 有哪些", ["s", "s", "s+G", "s+B", "s+C"]),
-    ("INFO Bridge 的课", ["s", "s", "s+G", "s+B", "s+C"]),
+    # 4.11: a search naming INFO Bridge carries the Bridge plan instead of the page's. 中文：点名 INFO Bridge 的搜课带 Bridge 方案。
+    ("INFO 的 bridge courses 有哪些", ["s", "s", "s+B", "s+B", "s+B"]),
+    ("INFO Bridge 的课", ["s", "s", "s+B", "s+B", "s+B"]),
     ("有没有讲 bridge pattern 的课", ["s", "s", "s+G", "s+B", "s+C"]),
     ("Which courses help bridge the gap for non-CS students?", ["s", "s", "s+G", "s+B", "s+C"]),
     ("桥接课必修吗", ["s", V, "G", "B", "C"]),
@@ -179,6 +180,8 @@ def test_search_button_is_the_same_as_a_plain_search(world, monkeypatch, route):
     *clicked, seen = _what_the_model_gets(world, route, payload, [S_ZH])
     assert seen == [["Bridge", S_ZH]]
     monkeypatch.setattr(api_scope, "resolve_scope", _plain_search)
+    # A click keeps the page plan; an unclicked search naming Bridge would carry Bridge's. 中文：点了「搜课」不换方案。
+    monkeypatch.setattr(api_scope, "named_pathway", lambda *args: None)
     *plain, _ = _what_the_model_gets(world, route, payload, [])
     assert clicked == plain
 

@@ -17,11 +17,12 @@ The selected-plan questions (PLAN_QUESTIONS) are a group of their own: a default
 no plan, --plan-questions asks them and reads each named program once (GET /programs/{program_id}) to confirm
 the exact reviewed plan the question names, the way /chat does before it answers. Like /chat since prompt 4.9,
 a plan prompt names the program of the answer (its prefix from that GET) and how the plan was chosen: a plan
-question may set plan_origin to student (the default), unique or equivalent.
+question may set plan_origin to student (the default), unique, equivalent or named (prompt 4.11: the question
+names another pathway than the page's plan).
 中文：带所选方案的问法（PLAN_QUESTIONS）自成一组：默认运行从不问它们、也不读任何方案；给了 --plan-questions 才会问，
 并按 /chat 作答前的同样做法，把每个问题指名的项目各读一次（GET /programs/{program_id}），核对问题指名的那份已核对方案。
 和 4.9 起的 /chat 一样，带方案的提示词单列本问项目（前缀取自那次 GET），并写明方案怎么定的：带方案的问题可以写
-plan_origin 为 student（默认）、unique 或 equivalent。
+plan_origin 为 student（默认）、unique、equivalent 或 named（4.11：句子点名了页面方案以外的另一条路）。
 
 Exit code: 0 every planned answer was checked and none failed a hard check (or a dry run), 1 some
 answer failed a hard check, 2 setup, argument or input error (an unreachable API or a non-200 GET,
@@ -695,8 +696,8 @@ def rescore(results: Path, report: dict | None = None, *, out: Path) -> dict:
 
 QUESTION_KEYS = ("qid", "lang", "query", "course_ids", "route", "notices")
 # How /chat chose the plan (api/program_scope.RequestScope.plan_origin); a plan question may name one.
-# 中文：/chat 的方案是怎么定的（学生点选、唯一一份、版本等价），带方案的问题可以写明，默认学生点选。
-PLAN_ORIGINS = ("student", "unique", "equivalent")
+# 中文：/chat 的方案是怎么定的（学生点选、唯一一份、版本等价、句子点名），带方案的问题可以写明，默认学生点选。
+PLAN_ORIGINS = ("student", "unique", "equivalent", "named")
 # A qid names the output files (prompts/<qid>.txt, answers/<qid>_run<n>.md).
 # 中文：qid 用作输出文件名（prompts/<qid>.txt、answers/<qid>_run<n>.md）。
 QID = re.compile(r"[A-Za-z0-9_-]{1,64}")

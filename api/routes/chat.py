@@ -63,6 +63,7 @@ from api.models import SCOPE_CONFLICT_RESPONSE, ChatRequest
 from api.program_scope import (
     RequestScope,
     fixed_answer,
+    named_paragraph,
     notice_paragraph,
     plan_selection,
     prepare_scope,
@@ -309,7 +310,10 @@ def chat(
 
         tokens = fixed_answer(scope, hits)
         notice = notice_paragraph(scope)
-        prefix = notice or search_note(scope, hits, req.scope_choices, matched_via)
+        # 4.11: a named pathway's plan is never the no-plan case, so the two never meet.
+        # 中文：换了方案就一定不会有「没用到方案」那句。
+        note = search_note(scope, hits, req.scope_choices, matched_via)
+        prefix = (notice + named_paragraph(scope)) or note
         prefix = prefix if tokens is None else ""
         answer_evidence = {} if tokens is not None and not hits else build_answer_evidence(
             conn, [hit.course for hit in hits], program_seed=scope.legacy_seed,
@@ -328,7 +332,7 @@ def chat(
             program_prefix=scope.decision.program if scope.decision.action == "plan" else None,
             # 4.10: the model is told only when that no-plan sentence is what goes above the answer.
             # 中文：只有回答前面加的就是「没用到培养方案」那句时，才告诉模型。
-            search_note_shown=bool(prefix) and not notice,
+            search_note_shown=bool(note) and not notice,
         )
 
         # Meta first so the client can render evidence bubbles before LLM tokens land. It is built
