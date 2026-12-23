@@ -84,12 +84,19 @@ from schemas.program_names import (
 # 英文问句常答成中文）。服务端在只搜了课的回答前面加了「没用到培养方案」那句时，提示词多一节告诉模型：别重复，别把
 # 这些课叫核心课、必修课、基础课，每门写课号和课名。两样都只在用得上时加，否则跟 4.9 一个字节不差。12-22 用真实模型
 # 核过（变更记录第 67 节）。
-PROMPT_VERSION = "4.10"
+# 4.11: when a course search names one pathway of a site program (INFO Bridge, CS Align, AAI Connect) other than the
+#      page's plan, the server uses that pathway's plan and the plan block's selection_source says so. Changed only
+#      when it applies; otherwise the prompt is 4.10's byte for byte. Not yet checked against a real model.
+# 中文：4.11 搜课的句子点名了本站项目的另一条路（INFO Bridge、CS Align、AAI Connect），服务端改用那条路的方案，方案块的
+# selection_source 照实说。只在用得上时才变，否则跟 4.10 一个字节不差。还没有用真实模型核过。
+PROMPT_VERSION = "4.11"
 
 _PLAN_SOURCES = {
     "student": "The student explicitly selected this document.",
     "unique": "The server used the only verified plan for this program and applicable pathway.",
     "equivalent": "The server chose this plan automatically because the verified plans agree for this question.",
+    "named": "The student's question names this pathway, so the server used its plan, not the one selected on the "
+             "page. The app has already told the student so above your answer; do not repeat it.",
 }
 DESCRIPTION_LIMIT = 1200
 QUOTE_LIMIT = 300

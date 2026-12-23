@@ -221,7 +221,7 @@ def test_saved_answer_and_returned_history(world, monkeypatch):
 
 def test_original_prompt_digest():
     prompt = build_prompt(ZH, [], program_prefix="DS", program_name="Test DS", retrieval_mode="empty")
-    assert PROMPT_VERSION == "4.10"
+    assert PROMPT_VERSION == "4.11"
     assert hashlib.sha256(prompt.encode()).hexdigest() == "7ae30ef973c17751b227cb59a152d222ca09991036e10fd381355b52483c64ba"
 
 

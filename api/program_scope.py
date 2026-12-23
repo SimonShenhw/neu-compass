@@ -39,7 +39,7 @@ from schemas.plan_selection import PLAN_SELECTION_MESSAGES, PlanSelection
 from schemas.program import Program
 from schemas.program_names import _ANSWER_CODE_RE, DIRECTION_NAMES, PLAN_PROGRAMS, PROGRAM_NAMES
 from schemas.program_plan import ProgramPlan, RequirementNode
-from schemas.program_scope import ScopeDecision, resolve_scope
+from schemas.program_scope import ScopeDecision, named_pathway, resolve_scope
 from schemas.unlisted_program import EN_FALLBACK, NOTICE, ZH_FALLBACK, echo_names
 
 log = structlog.get_logger("neu_compass.scope")
@@ -59,7 +59,7 @@ class RequestScope:
     program: Program | None = None
     plan: ProgramPlan | None = None
     versioned: bool = False
-    plan_origin: Literal["student", "unique", "equivalent"] = "student"
+    plan_origin: Literal["student", "unique", "equivalent", "named"] = "student"
     # None: no exact request, or only bare numbers that name no course (the whole plan answers). A tuple names
     # the requested codes; a full code missing from the catalog stays in it and is never replaced.
     # 中文：None 表示非精确查课，或者只有查不到的裸数字（按整份方案答）；元组是问到的课号，未收录的完整课号也留着，不拿别的课替代。
@@ -183,10 +183,15 @@ def _version_id(selection: PlanSelection) -> str:
     return f"version:{selection.plan_id}:{selection.plan_content_sha256}"
 
 
+# Pathway names in Chinese and English. 中文：路径的中英文名。
+_PATHWAY_NAMES = {"standard": ("普通方向", "Standard"), "align": ("Align",) * 2, "bridge": ("Bridge",) * 2,
+                  "connect": ("Connect",) * 2}
+
+
 def _versions(plans: list[ProgramPlan], zh: bool) -> list[ScopeCandidate]:
     # Use just enough scope to distinguish repeated direction names.
     # 中文：优先显示方向名，只在重名时逐步补上年度、校区、路径。
-    names = {"standard": "普通方向" if zh else "Standard", "align": "Align", "bridge": "Bridge", "connect": "Connect"}
+    names = {key: pair[0 if zh else 1] for key, pair in _PATHWAY_NAMES.items()}
     directions = {code: row.zh if zh else row.en for code, row in DIRECTION_NAMES.items()}
     labels = [directions.get(p.concentration, p.concentration) or names[p.pathway] for p in plans]
     for parts in ([p.catalog_year for p in plans], [p.campus for p in plans], [names[p.pathway] for p in plans]):
@@ -417,6 +422,21 @@ def prepare_scope(
             or isinstance(req, ChatRequest) and req.context_course_ids and is_followup_query(req.query)):
         d = _as_search(d, req.query)
     scope = RequestScope(d, page, page_plan)
+    # A search that names another pathway of a site program uses that pathway's plan, if exactly one is verified.
+    # 中文：搜课的句子点名了另一条路，那条路恰好有一份核得过的方案，就换成它，项目跟着换；否则照旧用页面的。
+    if (page_plan and d.action in ("search", "filter") and not req.scope_choices
+            and (named := named_pathway(req.query, prefix if prefix in PLAN_PROGRAMS else None))
+            and named != (prefix, page_plan.pathway)):
+        try:
+            program = page if prefix == named[0] else programs.find_by_prefix(named[0])
+        except ProgramAmbiguous:
+            program = None
+        checked = [result.plan for result in (
+            plans.resolve_by_id(program.program_id, row.plan_id, content_hash(row))
+            for row in plans.list_for_program(program.program_id, pathway=named[1])
+        ) if result.outcome == "selected"] if program else []
+        if len(checked) == 1:
+            scope = RequestScope(d, program, checked[0], plan_origin="named")
     if d.missing_plan_for:
         scope = RequestScope(d)
     elif d.action == "plan":
@@ -551,6 +571,18 @@ def notice_paragraph(scope: RequestScope) -> str:
         return f"{lead}。本问按{source}{row.zh}（{d.program}）项目回答，不代表{name}的要求。\n\n"
     source = "the program selected on this page, " if d.program_from_page else ""
     return f"{lead}. This answer follows {source}{row.en} ({d.program}), not {name}.\n\n"
+
+
+def named_paragraph(scope: RequestScope) -> str:
+    """Prefix for generated answers when the sentence's pathway replaced the page plan. 中文：句子点名的路换掉了页面方案时，
+    在模型回答前加一段。"""
+    if scope.plan_origin != "named":
+        return ""
+    zh = scope.decision.lang == "zh"
+    name = f"{scope.program.prefix.upper()} {_PATHWAY_NAMES[scope.plan.pathway][0 if zh else 1]}"
+    if zh:
+        return f"你问的是 {name}，下面按这条路的方案答，不是页面上选的那份。\n\n"
+    return f"You asked about {name}, so this answer uses that plan, not the one selected on this page.\n\n"
 
 
 _NO_PLAN_USED = {

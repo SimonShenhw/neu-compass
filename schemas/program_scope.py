@@ -869,6 +869,118 @@ def _read(text: str, selected_program: str | None) -> tuple[ScopeDecision, list[
     return decision, roles, intent
 
 
+# One word names each pathway besides the ordinary one. 中文：普通方向以外，每条路各有一个名字。
+_PATHWAY_PROGRAMS = {"bridge": "INFO", "align": "CS", "connect": "AAI"}
+_PATHWAY_WORD = re.compile(rf"(?<![a-z])(?:{'|'.join(_PATHWAY_PROGRAMS)})(?![a-z])", re.I)
+_PATHWAY_NEXT = re.compile(_AFTER_NAME.pattern + _PATHWAY_WORD.pattern, re.I)
+# Someone's program or major. Not the pathway's own (「bridge program」, 「students in Align」), nor a clause on earlier
+# study. 中文：某个专业、项目、学生。这条路自己的（「bridge 项目」）和说以前学什么的分句不算。
+_PATHWAY_MARKER = re.compile(rf"(?<!转){PROGRAM_MARKER}|(?<![a-z])(?:master['’]?s|ms?ba)(?![a-z])", re.I)
+_PATHWAY_OWN_MARKER = re.compile(
+    rf"{_PATHWAY_WORD.pattern}\s*(?:的|['’]s)?\s*(?:{PROGRAM_MARKER})|(?:{PROGRAM_MARKER})\s+(?:in|of|from)\s+"
+    rf"(?:[a-z]+\s+){{0,3}}?{_PATHWAY_WORD.pattern}|专业课|"
+    r"[^,;。.!?；！？\n\r]*(?:本科|大学|以前|之前|(?<![a-z])(?:undergrad\w*|bachelor\w*))[^,;。.!?；！？\n\r]*", re.I)
+# Its own program's name right before it. 中文：紧挨在前面的本项目名字。
+_PATHWAY_OWNER = {word: re.compile("(?<![a-z])(?:" + "|".join(re.escape(name) for name in sorted(
+    {code, row.zh, row.en, *row.variants, *row.degrees}, key=len, reverse=True)) + f"){_AFTER_NAME.pattern}$", re.I)
+    for word, code in _PATHWAY_PROGRAMS.items() for row in [PROGRAM_NAMES[code]]}
+# 「Align bridge courses」 are Align's own. 中文：Align 自己的衔接课，不是另一条路。
+_BRIDGE_COURSES = re.compile(r"(?<=align)(\s*(?:['’]s|的)?\s*)bridge(?=\s*(?:courses?|class(?:es)?|coursework|课))", re.I)
+# Any of these, anywhere, makes the sentence unclear. Coarse on purpose: a page's plan kept by mistake is only what
+# happened before, a wrong switch is new. 中文：句子里有这些就算拿不准。故意放粗：错留页面方案只是跟以前一样，换错才是新毛病。
+_PATHWAY_UNCLEAR = re.compile(
+    # Set against another plan. 中文：跟别的方案比。
+    r"普通|常规|标准(?=[的版方项路])|直录|直接录取|两条[路线]|两个版本|另一[套条]|以外|之外|除外|区别|差别|不同|一样|[照按]哪|"
+    r"比(?!较|如|例)|对比|纠结|犹豫|二选一|(?<![a-z])(?:standard|regular|direct (?:entry|admit)|both|vs|versus|compared?|"
+    r"differen(?:t|ce)|same|than|between|rather|prefer|deciding|torn)(?![a-z])|"
+    # Unsure it is theirs. 中文：拿不准自己是不是。
+    r"(?:我|自己)[^,;。.!?；！？\n\r]{0,8}(?:是不是|是否)|(?:我|自己)(?:到底|现在|这样)?算(?![下一算])|(?:是不是|是否)[^,;。.!?；！？\n\r]{0,4}"
+    r"(?:录|走的|读的)|怎么(?:知道|看|判断|确认)|可能[是在]|(?<![a-z])(?:whether|maybe|means? i|think i|(?:can|do) i "
+    r"(?:tell|know|check)|(?:am|was|did) i(?! (?:able|allowed|required|supposed|eligible))|"
+    r"(?<=[a-z] )if i(?:['’]m| am| was| got))(?![a-z])|"
+    # Left it, was in it before, or wants it left out. McGraw Hill Connect is a homework site. 中文：已经出来了、以前是，
+    # 或者叫别列它；McGraw Hill Connect 是交作业的网站。
+    r"退出|退了|转出|转走|离开|放弃|从[^,;。.!?；！？\n\r]{0,15}(?:转|换|退|出来)|(?:之前|以前|原来|曾经)(?:读|是|在|走|选)|"
+    r"(?<![a-z])(?:left|leav(?:e|ing)|quit|drop(?:ped|ping)? (?:out|from)|(?:switch|transferr?|mov|chang)(?:e|ed|ing)? "
+    r"(?:out|from)|used to|formerly|previously|filter\w* out|avoid\w*|ignor\w*|remov\w*|hid(?:e|ing)|mcgraw)(?![a-z])",
+    re.I)
+_PATHWAY_NEGATED = re.compile(rf"{_BRIDGE_WITHOUT.pattern}|{_BIE}|(?<![a-z])(?:not|non|never)(?![a-z])", re.I)
+# Only asking, not denying. 中文：只是在问，不是否定。
+_PATHWAY_ASKING = re.compile(rf"{_ASKS_WHETHER.pattern}|不太?(?:知道|清楚|了解|懂)")
+# Turned down, or asked whether it is theirs, right after its name. 中文：名字后面紧接着说不要，或者在问自己是不是。
+_PATHWAY_REFUSED = re.compile(
+    r"\s*(?:的?课程?|的)?\s*(?:我们?\s*(?:先|就|都|还|已经|暂时)?\s*[不没](?:要(?!求)|想|考虑|选|读|走|上|去|看|打算|申|进|报|被?录)|"
+    r"(?:我们?|先|就|都|暂时)?\s*(?:不要(?!求)|不用|不想|不考虑|不感兴趣|算了|跳过|排除|去掉|别(?![的人处])))|"
+    r"\s*(?:courses?|class(?:es)?)?\s*(?:is|are|was|were|do|does|did)(?:n['’]t| not)\b", re.I)
+_PATHWAY_MINE = re.compile(r"(?:我|自己)[^,;。.!?；！？\n\r]*$"), re.compile(r"\s*(?:的(?:学生|同学)?|学生)?\s*了?\s*[吗么嘛没]")
+# Joined to something it is weighed against. 中文：跟别的东西连着，而且在挑。
+_PATHWAY_JOINED = (r"\s*(?:的\s*(?:课程?|学生|同学))?\s*,?\s*(?:(?P<either>还是|或者?|(?<![a-z])or(?![a-z]))|"
+                   r"[和跟与、/&]|(?<![a-z])and(?![a-z]))\s*[读走选去上学]?\s*")
+_PATHWAY_JOINED_BEFORE, _PATHWAY_JOINED_AFTER = (re.compile(_PATHWAY_JOINED + end, re.I) for end in ("$", ""))
+# Verbs: 「align my classes with」, 「跟我的兴趣 align 的课」, 「courses that bridge business and tech」.
+# 中文：当动词用的：后面跟着宾语、with，或者前面有「跟……」「that」。
+_PATHWAY_VERB = re.compile(
+    rf"{_BRIDGE_VERB.pattern}|\s*模式|\s+(?:(?!course|class|elective|student)[a-z]+\s+){{0,3}}with\b|"
+    r"\s+(?:[a-z]+\s+){1,3}with\s+(?:my|our|your|their|the)\b", re.I)
+_ALIGN_WITH = re.compile(r"(?:[跟和与]|同(?!学)|(?<![a-z])with(?![a-z]))\s*[^\s,].*$", re.I)
+_THAT_BRIDGE = re.compile(r"(?<![a-z])(?:that|which)\s*$", re.I)
+
+
+def named_pathway(query: str, selected_program: str | None) -> tuple[str, str] | None:
+    """The one pathway a sentence clearly asks about, as (program, pathway). None when it names none or two, or is
+    unclear: the page's plan then stays. A pathway's word counts right after its own program's name, or alone on
+    that program's page.
+
+    中文：句子明白只问一条路时返回（项目代号，路径）。没点、点了两条、拿不准，都返回 None，照旧用页面的方案。路名要么紧跟自己
+    项目的名字，要么页面选的就是那个项目、又是当名字用。
+    """
+    text = _BRIDGE_COURSES.sub(lambda m: m[1] + " " * len("bridge"), _normalized_query(query))
+    words = [(clause, m) for clause in re.finditer(r"[^,;。.!?；！？\n\r]+", text)
+             for m in _PATHWAY_WORD.finditer(clause[0])]
+    if (len({m[0].lower() for _, m in words}) != 1 or _PATHWAY_UNCLEAR.search(text) or _OTHER_NAME.search(text)
+            or _PATHWAY_MARKER.search(_PATHWAY_OWN_MARKER.sub("", text))
+            or any(_PATHWAY_NEGATED.search(_PATHWAY_ASKING.sub("", clause[0][:m.start()]))
+                   or _PATHWAY_REFUSED.match(clause[0], m.end())
+                   or _PATHWAY_MINE[0].search(clause[0][:m.start()]) and _PATHWAY_MINE[1].match(clause[0], m.end())
+                   for clause, m in words)):
+        return None
+    pathway = words[0][1][0].lower()
+    program = _PATHWAY_PROGRAMS[pathway]
+    groups = _groups(text)
+    # Another program, or its own without the pathway: asked about, or listed beside it. Another department's courses
+    # or past study alone do not count. 中文：还单独提到别的项目或者本项目，问的就是它，或者跟这条路并列；只是提到它开的
+    # 课、以前学过的不算。
+    apart = [g for g in groups if g.codes and (
+        set(g.codes) - {program} or any(not _PATHWAY_NEXT.match(text, end) for _, end in g.known_spans))]
+    if any(_role(g) in ("target", "identity")
+           or any(g.start <= clause.start() + m.start() < g.end for clause, m in words) for g in apart):
+        return None
+    for clause, m in words:
+        before, after = clause[0][:m.start()], clause[0][m.end():]
+        owner = _PATHWAY_OWNER[pathway].search(before)
+        lead = clause.start() + (owner.start() if owner else len(before))
+        joined = (_PATHWAY_JOINED_BEFORE.search(text, 0, lead),
+                  _PATHWAY_JOINED_AFTER.match(text, clause.start() + m.end()))
+        if any(j and (j["either"] or apart or re.search(r"哪[个条边种]", text)) for j in joined):
+            return None
+        if not owner and selected_program != program or _PATHWAY_VERB.match(after):
+            continue
+        if pathway == "connect":  # 「is Connect hard」, 「how long does AAI Connect take」 name it too. 中文：这两种也是当名字用。
+            kind = _connect_kind(clause[0], m)[0]
+            verb = kind != "name" and not (
+                kind == "unsure" and re.match(r"\s*(?:$|(?:take|last|cost|hard|easy|worth)\b)", after, re.I)
+                and (owner or re.search(r"(?<![a-z])(?:is|does)\s*$", before, re.I)))
+        elif owner or _CONNECT_JOINED.search(before):
+            verb = False
+        elif pathway == "bridge":
+            verb = not _CONNECT_NOUN.match(after) and (_CONNECT_SUBJECT.search(before) or _THAT_BRIDGE.search(before))
+        else:
+            verb = _ALIGN_WITH.search(before)
+        if not verb:
+            return program, pathway
+    return None
+
+
 def resolve_scope(
     query: str, *, selected_program: str | None = None, lang: str | None = None,
     choices: Sequence[str] = (),

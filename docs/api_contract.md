@@ -229,7 +229,7 @@ curriculum hits and `"department"` for a nonempty reference list. Chat uses the 
 | Optional field | Meaning |
 |---|---|
 | `scope` | An `action` of `filter`, `plan` or `no_plan`. Optional `include` and `exclude` are department lists. `program_id` identifies the effective program. `course_focus` restricts providers inside a plan. `missing_plan_for` names the unsupported subject. `omitted` counts eligible rows beyond k. `legacy_seed: true` marks unverified suggestions. |
-| `plan_context` | One verified document's scope, revision, coverage, review, source and course positions. `placements` and `placements_omitted` are keyed by returned course ID, up to 20 in chat or 50 in search. A position does not establish individual eligibility. |
+| `plan_context` | One verified document's scope, revision, coverage, review, source and course positions. `placements` and `placements_omitted` are keyed by returned course ID, up to 20 in chat or 50 in search. A position does not establish individual eligibility. On a course search whose sentence names another pathway of a site program (INFO Bridge, CS Align, AAI Connect), it may be that pathway's only verified plan rather than the request's `plan`. |
 | `notices` | Nonempty list of stable codes described below. |
 
 Rule lookups take indexed courses explicitly named in the tree, in rule order, respecting each
@@ -526,7 +526,7 @@ One JSON object per line. Order of object types:
 
 1. **First line — meta**:
    ```json
-   {"type": "meta", "matched_via": "hybrid", "retrieval_ms": 47.8, "prompt_version":"4.10", "results": [{"course_id":"neu-ds-5220","primary_code":"DS 5220","primary_name":"Supervised ML","score":0.62,"answer_evidence":{"catalog":null,"field_evidence":[],"source_review_ids":[],"missing_fields":["professor"],"warnings":["catalog_source_unavailable"],"requisites":{"storage":"available","editions":[],"editions_omitted":0,"unusable_records":0}}}]}
+   {"type": "meta", "matched_via": "hybrid", "retrieval_ms": 47.8, "prompt_version":"4.11", "results": [{"course_id":"neu-ds-5220","primary_code":"DS 5220","primary_name":"Supervised ML","score":0.62,"answer_evidence":{"catalog":null,"field_evidence":[],"source_review_ids":[],"missing_fields":["professor"],"warnings":["catalog_source_unavailable"],"requisites":{"storage":"available","editions":[],"editions_omitted":0,"unusable_records":0}}}]}
    ```
    Render evidence bubbles before tokens land. The server sends `prompt_version` even on
    fixed responses and includes `answer_evidence` on every returned course.
