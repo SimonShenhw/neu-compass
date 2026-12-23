@@ -7233,6 +7233,24 @@ R7 第一步上线后的线上验收（评审目录 `release_20261101/STEP1_BROW
 
 - `api/program_scope.py`、`api/routes/chat.py`、`docs/answer-grounding.md`、`docs/api_contract.md`、`llm/prompts/chat_v4.py`、`schemas/program_scope.py`、`scripts/eval_answers_live.py`、`tests/test_answer_grounding.py`、`tests/test_chat_plan_absent.py`、`tests/test_chat_plan_evidence.py`、`tests/test_chat_structured_requisites.py`、`tests/test_chat_v4_prompt.py`、`tests/test_info_bridge.py`、`tests/test_named_pathway.py`、`tests/test_unlisted_program_routes.py`、`docs/development-change-log.md`
 
+### 真实模型核对（12-23，本机跑，不碰线上）
+
+- 三条路各 4 道题，每题答 2 次，共 24 次，过关标准写在跑以前。只测 4.11：别的请求提示词一个字节没变。
+
+| | 4.11 |
+|---|---|
+| 开头有服务端那句，而且只有一次 | 24/24 |
+| 正文把那句的意思又说一遍（允许 2 条） | 0/24 |
+| 说到的学分、门数跟这条路的官方方案一样 | 13/13 |
+| 把页面上那份普通方案的数说成这条路的 | 0/24 |
+| 说成方案是学生自己选的（允许 2 条） | 1/24 |
+| 用问句的语言答 | 24/24 |
+
+- 标准都过，提示词没改。标准以外看到的：
+  - 方案里写着、却没答全的 4 条：「走 align 的话 算法和ood都得上？」有一次反问想了解哪门课；问秋季必修有一次没列核心课；「桥课修完以后还要拿多少分」两次都只说总共 43、桥课 9，没算出还要 34。其中 3 条是一门课也没搜到的情况。
+  - 有 1 条说 Align 的桥课是按顺序安排的，方案里没写先后。
+  - 9 条把方案叫「所选方案」（the selected plan），跟开头那句放在一起有点别扭：提示词里那一节的标题就这么叫。
+
 ### 验证记录
 
 - 后端全量：7,495 条通过。手写变异 78 个都抓到：认名那部分 69 个拿测试里的 130 句直接对，其余 9 个走接口测试（有一个原来的改法不改变结果，换成真的把没核过的草稿算进去，抓到）。
@@ -7246,7 +7264,8 @@ R7 第一步上线后的线上验收（评审目录 `release_20261101/STEP1_BROW
 
 ### 已知、未处理
 
-- 没有用真实模型核过：换了方案以后回答里的数对不对、会不会重复开头那句，都没试。
+- 一门课也没搜到时，模型偶尔不照给它的方案答（见上面真实模型核对）。
+- 「bridge」当搜索词会搜到土木系的桥梁课，回答旁边列的课可能不相干。以前就这样。
 - 该换的还会漏一些：最后量的 50 句里漏 7 句，照旧用页面那份。
 - 比较两条路的问句只附页面那份，只能答一半。
 - 页面选着 Bridge、Align 或 Connect，句子问的是普通方向，还是附页面那份：现成的规则认不出「普通方向」，这次没加。

@@ -86,9 +86,11 @@ from schemas.program_names import (
 # 核过（变更记录第 67 节）。
 # 4.11: when a course search names one pathway of a site program (INFO Bridge, CS Align, AAI Connect) other than the
 #      page's plan, the server uses that pathway's plan and the plan block's selection_source says so. Changed only
-#      when it applies; otherwise the prompt is 4.10's byte for byte. Not yet checked against a real model.
+#      when it applies; otherwise the prompt is 4.10's byte for byte. Checked against the real model on 12-23
+#      (change-log section 69).
 # 中文：4.11 搜课的句子点名了本站项目的另一条路（INFO Bridge、CS Align、AAI Connect），服务端改用那条路的方案，方案块的
-# selection_source 照实说。只在用得上时才变，否则跟 4.10 一个字节不差。还没有用真实模型核过。
+# selection_source 照实说。只在用得上时才变，否则跟 4.10 一个字节不差。12-23 用真实模型
+# 核过（变更记录第 69 节）。
 PROMPT_VERSION = "4.11"
 
 _PLAN_SOURCES = {
