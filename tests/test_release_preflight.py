@@ -44,6 +44,34 @@ def test_existing_copy_is_unchanged_and_never_approved(empty_db, tmp_path):
     assert db.read_bytes() == before and set(tmp_path.iterdir()) == {db}
 
 
+def test_old_sqlite_reads_the_copy_without_restricting_schema_functions(empty_db, tmp_path, traced_sqlite):
+    db = copy_db(empty_db, tmp_path)
+    reports, restricted = {}, {}
+    for old in (False, True):
+        statements = traced_sqlite(old)
+        reports[old] = preflight()(db)
+        assert reports[old]['machine_status'] == 'requested_checks_passed'
+        restricted[old] = 'PRAGMA trusted_schema=OFF' in statements
+    flags = [check(reports[old], 'database_copy')['facts'].pop('schema_functions_restricted', None)
+             for old in (False, True)]
+    assert flags == [True, False] == [restricted[False], restricted[True]] and reports[True] == reports[False]
+
+
+def test_an_unrelated_probe_error_fails_the_check(empty_db, tmp_path, monkeypatch):
+    # It must not pass for a SQLite that needs the setting off. 中文：试的时候出了别的错，不能当成这台 SQLite 受不了。
+    db, connect = copy_db(empty_db, tmp_path), sqlite3.connect
+
+    def cramped(database, *args, **kwargs):
+        conn = connect(database, *args, **kwargs)
+        if database == ':memory:':
+            conn.execute('PRAGMA max_page_count=1')  # No room for a table: "database or disk is full".
+        return conn
+
+    monkeypatch.setattr(sqlite3, 'connect', cramped)
+    report = preflight()(db)
+    assert report['machine_status'] == 'failed' and check(report, 'database_copy')['status'] == 'failed'
+
+
 @pytest.mark.parametrize('name', ['absent.sqlite3', '.env'])
 def test_missing_or_forbidden_input_is_not_created(tmp_path, name):
     path = tmp_path / name
@@ -477,7 +505,7 @@ def test_copy_connection_is_query_only_and_never_gets_ddl_or_dml(empty_db, tmp_p
 
     monkeypatch.setattr(module.sqlite3, 'connect', tracked)
     assert preflight()(db)['machine_status'] == 'requested_checks_passed'
-    assert len(connections) == 2 and connections[1][0] == ':memory:'
-    assert '?mode=ro&immutable=1' in connections[0][0] and connections[0][1]['uri'] is True
+    disk = [item for item in connections if item[0] != ':memory:']
+    assert len(disk) == 1 and '?mode=ro&immutable=1' in disk[0][0] and disk[0][1]['uri'] is True
     assert 'PRAGMA query_only=ON' in statements and 'BEGIN' in statements
     assert all(sql.split()[0].upper() in {'PRAGMA', 'BEGIN', 'SELECT'} for sql in statements)

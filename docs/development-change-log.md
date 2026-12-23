@@ -7173,3 +7173,39 @@ R7 第一步上线后的线上验收（评审目录 `release_20261101/STEP1_BROW
 ### 发布状态
 
 未部署。没有接口、表结构和数据的改动。
+
+## 68 — 两处小修：核对脚本在镜像里读不了库、第一句话被当成追问（2026-12-22）
+
+### 范围与原因
+
+- `release_preflight.py`、`verify_release_imports.py`、`audit_data_coverage.py` 打开库副本后都执行 `PRAGMA trusted_schema=OFF`。线上镜像里的 SQLite 3.40.1 把自带的 JSON 函数也算作不可信，而 `db/init.sql` 的索引和 CHECK 用了 `json_extract()`、`json_valid()`，开关一开，读任何表都报 `malformed database schema`。上一次上线是临时跳过这个开关才核对成的。本机和 CI 的 SQLite 没这个毛病，测试看不出来。
+- 第一句话就问「How many credits does it take to graduate?」，句子里有 it，被当成在追问上一轮，退回普通搜课；换成「How many credits do I need to graduate?」就照方案答或者给按钮。
+
+### 已实现
+
+- **核对脚本**：先在一个空的内存库上试这个开关，这台 SQLite 受得了才在正式连接上开。只看 SQLite 本身，不看正在核对的文件，坏文件不能让开关自己关掉。只有报「unsafe use of」才算受不了，试的时候出了别的错，检查直接算失败。不开也没有放宽什么：这几个连接只读，也没有登记任何自定义函数。发布预检的 `database_copy` 一项多了 `schema_functions_restricted`，写明开没开。
+- 不按版本号判断：SQLite 的官方说明没写哪一版出的错、哪一版改好的。基础镜像不动。
+- **追问**：没有上一轮的课，就不算追问。另外「it takes to graduate」「it takes to finish my degree」的 it 不指任何东西，这种句子跟「do I need」的那句判得一样，有没有上一轮都是。to 后面的宾语得就是毕业、学位或项目：「What does it take to earn credit for the course?」仍算在问上一门课。别的 it 照旧。
+
+### 修改文件
+
+- `scripts/release_preflight.py`、`scripts/verify_release_imports.py`、`scripts/audit_data_coverage.py`；`docs/release-preflight.md`、`docs/release-import-consistency.md`、`docs/data-coverage-report.md`。
+- `api/program_scope.py`、`schemas/program_scope.py`。
+- 测试：`tests/conftest.py`（用现在的 SQLite 重现旧版的连接）、`tests/test_release_preflight.py`、`tests/test_release_import_consistency.py`、`tests/test_audit_data_coverage.py`、`tests/test_plan_facts.py`。
+
+### 验证记录
+
+- 后端全量：6,950 条通过。手写变异 18 个都抓到。
+- 旧版 SQLite 用现在的 SQLite 重现：给每个连接登记同名的 JSON 函数，登记的函数默认不许用在表结构里，报错跟镜像里的一样。三个脚本在旧代码上都因此失败，现在都跑得通，结果跟平常一致。
+- 15 句 × 4 种页面走真后端（不调模型）：「does it take」的 3 句不再走搜课；另有 5 句看不准的，没有上一轮时从搜课变成给按钮。「does it take」换成「do I need」再比一遍，5 句 × 6 种页面，有没有上一轮，结果全一样。
+- 旧问句 8,178 句 × 5 种页面：判句子这一层一句没变；没有上一轮、从搜课变成给按钮的只有 3 句，其中 2 句是注释和测试里的字符串。
+- 由另一家的模型审过一遍，修完又复审了两遍，每次只看改过的地方。改了两处：试开关时出别的错，也会悄悄不开；it 的例外原来放得太宽，三次都挑出新说法，最后换成现在这条只看宾语的写法。换完没有再审，改用拼出来的 34,020 句（都带「it take」）× 2 种页面跟旧代码逐句对：有上一轮时，结果变了的，宾语是毕业、学位、项目，另有两种故意拼的怪话（「get a degree credit」「complete the program course」）；问拿学分、修完一门课的，一句没变。
+
+### 已知、未处理
+
+- 没有在真的 SQLite 3.40.1 上跑过，下次上线排练时会在镜像里跑到。
+- 有上一轮时，别的 it（「does it have a capstone」）仍算追问，看不准时不给按钮。说成「complete my major」「graduate from Northeastern」的也还是看不准，跟以前一样。
+
+### 发布状态
+
+未部署。没有接口和表结构的改动。

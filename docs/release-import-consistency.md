@@ -35,7 +35,7 @@
 
 复用 06C-2 的本地路径、非链接输入、大小、DB 旁文件与私有指纹保护；UNC／设备网络形式、`.env` 类文件、symlink／junction（含父路径）拒绝。`-wal`／`-shm`／`-journal` 存在即拒绝，不从活跃库自行取副本或忽略 WAL 后声称一致。
 
-两个目标连接都为 `mode=ro&immutable=1`、query_only、trusted_schema OFF、显式只读事务；参考 DDL 仅在内存库执行。SQL 有十秒／五千万步预算，目标无 DDL／DML、零 total_changes，不创建 DB／旁文件／缓存／报告。受检文件检查前后核私有 hash，结束再核旁文件；不能证明跨文件原子一致性或抵御恶意并发瞬时变更，操作者必须提供稳定离线副本。
+两个目标连接都为 `mode=ro&immutable=1`、query_only、trusted_schema OFF（有的 SQLite 把自带的 JSON 函数也算作不可信，比如 3.40.1，开了就读不了本项目的表结构；脚本先在空的内存库上试，读不了就不开，报告里 `database_copy` 的 `schema_functions_restricted` 写明开没开）、显式只读事务；参考 DDL 仅在内存库执行。SQL 有十秒／五千万步预算，目标无 DDL／DML、零 total_changes，不创建 DB／旁文件／缓存／报告。受检文件检查前后核私有 hash，结束再核旁文件；不能证明跨文件原子一致性或抵御恶意并发瞬时变更，操作者必须提供稳定离线副本。
 
 DB 上限 512 MiB；目录最多 20 文件、每个 5 MB、总共 10,000 非空记录、单记录／DB 文档 200 KB；方案最多 10 文件、每个 1 MB、总共 100 文档；课程 manifest 64 KB／20 页、选定课程最多 100，HTML 2 MB／sidecar 16 KB。未知格式失败，不自动修正或续抓。`-B` 禁止 Python bytecode 写入；普通 Python 的 import 缓存不是本工具的导出功能，但可用 `-B` 明确避免。
 

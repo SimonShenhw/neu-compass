@@ -460,6 +460,19 @@ def test_copy_connections_are_immutable_query_only_and_zero_dml(imported, monkey
     assert all(sql.split()[0].upper() in {'PRAGMA', 'BEGIN', 'SELECT'} for sql in statements)
 
 
+def test_old_sqlite_compares_without_restricting_schema_functions(imported, traced_sqlite):
+    reports, restricted = {}, {}
+    for old in (False, True):
+        statements = traced_sqlite(old)
+        reports[old] = verifier()(imported.db, **selection(imported))
+        assert reports[old]['machine_status'] == 'selected_import_checks_passed'
+        restricted[old] = statements.count('PRAGMA trusted_schema=OFF')
+    assert restricted == {False: 2, True: 0}
+    flags = [by_name(reports[old], 'database_copy')['facts'].pop('schema_functions_restricted', None)
+             for old in (False, True)]
+    assert flags == [True, False] and reports[True] == reports[False]
+
+
 def test_special_characters_in_copy_path_are_uri_encoded(imported):
     target = imported.root / '副本 ?#&.sqlite3'
     imported.db.rename(target)

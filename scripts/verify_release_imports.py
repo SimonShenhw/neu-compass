@@ -20,7 +20,7 @@ if str(ROOT) not in sys.path:
 from scripts.release_preflight import (  # noqa: E402
     Inputs, MANUAL_GATES, MAX_PLAN_FILES, MAX_PLANS, PreflightError, SafeParser,
     _archive, _database_checks, _existing, _invalid_number, _pairs_unique,
-    _read_json, _result, _safe_check, _sidecars_absent,
+    _read_json, _result, _safe_check, _sidecars_absent, restrict_schema,
 )
 
 MAX_CATALOG_FILES = 20
@@ -243,7 +243,7 @@ def _compare(report, db_copy, state, selected):
             conn = sqlite3.connect(path.as_uri() + '?mode=ro&immutable=1', uri=True, timeout=1)
             conn.row_factory = sqlite3.Row
             conn.execute('PRAGMA query_only=ON')
-            conn.execute('PRAGMA trusted_schema=OFF')
+            restrict_schema(conn)
             deadline, steps = time.monotonic() + 10, 0
 
             def bounded():
