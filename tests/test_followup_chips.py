@@ -20,7 +20,7 @@ import pytest
 from db.program_repository import ProgramRepository
 from rag.followup import is_followup_query
 from schemas.program import Program, ProgramRequiredCourse
-from tests.program_plan_support import plans
+from tests.program_plan_support import align_plan
 from tests.test_chat_plan_core import selection_data, stored
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -146,7 +146,7 @@ def _selection(conn, kind):
         return {}
     if kind == "legacy program":
         return _legacy_aai(conn)
-    plan = stored(conn, plans()[5])
+    plan = stored(conn, align_plan())
     if kind == "program with version-scoped rules":
         return {"program_id": plan.program_id}
     return {"program_id": plan.program_id, "plan": selection_data(plan)}

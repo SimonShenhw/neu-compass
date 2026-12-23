@@ -409,9 +409,11 @@ def prepare_scope(
             and course_code_candidates(unicodedata.normalize("NFKC", req.query))):
         d = _as_search(d, req.query)
     # Unsure questions stay searches when the page plan already rides along or they follow up on the last courses
-    # (only if there are any). 中文：看不准的句子，页面选好的方案本来就随搜课带上；接着问上一轮的课（得真有上一轮）也不改。
+    # (only if there are any). A path named other than the page plan's still gets the buttons.
+    # 中文：看不准的句子，页面选好的方案本来就随搜课带上；接着问上一轮的课（得真有上一轮）也不改。
+    # 句子点名的路径跟页面方案不同时照常给按钮。
     if d.tentative and d.action == "plan" and (
-            page_plan and prefix == d.program
+            page_plan and prefix == d.program and d.pathway in (None, page_plan.pathway)
             or isinstance(req, ChatRequest) and req.context_course_ids and is_followup_query(req.query)):
         d = _as_search(d, req.query)
     scope = RequestScope(d, page, page_plan)

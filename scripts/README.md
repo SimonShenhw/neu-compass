@@ -41,7 +41,7 @@
 | `scripts/release_rehearsal_fixtures.py` | 演练用的合成输入 | 模块 | 写临时目录 | 发布工具 |
 | `scripts/verify_release_imports.py` | 核对存档和离线副本是否一致 | `--db-copy --catalog-file --plan-file` | 读库（副本） | 发布工具 |
 | `scripts/verify_index_manifest.py` | 校验 FAISS 索引和 manifest 的哈希 | `--index-path --expected-model --verify-load --json` | 读索引文件 | 发布工具 |
-| `scripts/rebuild_faiss.py` | 从 SQLite 重建 FAISS 索引（ADR-0013 灾难恢复） | `--db-path --index-path --all --incremental --status` | 读库、本地模型、写索引文件 | 发布工具。⚠️ `--incremental --status pending` 会把其他课从索引里删掉 |
+| `scripts/rebuild_faiss.py` | 从 SQLite 重建 FAISS 索引（ADR-0013 灾难恢复） | `--db-path --index-path --all --incremental --status` | 读库、本地模型、写索引文件 | 发布工具。⚠️ 库里已有建过索引的课时，`--status` 给 `indexed` 以外的值会被拒绝（返回 2），否则索引里只剩那一种课；加新课用 `--all --incremental`，再跑 `mark_pending_indexed.py` |
 | `scripts/repair_course_names.py` | 把被句子顶替的课名改回目录标题 | `--db-path --catalog-dir --use-catalog-title --commit` | 写库（要加 `--commit`） | 发布工具 |
 | `scripts/sync_catalog_sources.py` | 从 JSONL 存档补目录来源 | `--db-path --catalog-dir --commit` | 写库（要加 `--commit`） | 发布工具 |
 | `scripts/eval_via_api.py` | 对指定的 /search 跑固定标签评测；测线上性能用它 | `--base-url --test-set --k --label --out-json` | 联网（请求 `--base-url`；写带评测标记的 query_log，HyDE 可能调模型）、写文件 | 发布工具（每次上线后的评测） |

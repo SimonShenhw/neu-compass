@@ -127,7 +127,8 @@ def sources(tmp_path):
         '<tr><td>Optional Co-op</td></tr><tr><td>EEAM 6964</td></tr></table>'
         '<h2>Computer Science Concentration—Khoury College of Computer Sciences</h2>'
         '<table class="sc_courselist"><tr><td>Complete 4 semester hours</td></tr><tr><td>DS 5110</td></tr>'
-        '<tr><td>Optional Co-op</td></tr><tr><td>EEAM 6964</td></tr></table>').encode()
+        '<tr><td>Optional Co-op</td></tr><tr><td>EEAM 6964</td></tr></table>'
+        '<p>32 total semester hours required</p><p>Minimum 3.000 GPA required</p>').encode()
     program_hash = hashlib.sha256(program_html).hexdigest()
     plan = dict(plan_id='synthetic-ds-camd', program_id='ds-ms', campus='boston',
         catalog_year='2026-2027', pathway='standard', concentration='data-design-visualization',
@@ -138,6 +139,7 @@ def sources(tmp_path):
         captured_on='2026-10-01', notes='synthetic incomplete rules, not eligibility',
         requirements=dict(kind='all_of', label='Synthetic partial', children=[
             dict(kind='select', label='Selection', min_credits=4, course_codes=['DS 5110']),
+            dict(kind='condition', label='Synthetic 总要求 32 学分、最低 GPA 3.000'),
             dict(kind='optional', label='Co-op', activate_when='If independently approved',
                 children=[dict(kind='course', label='Experience', course_code='EEAM 6964')]),
             dict(kind='unmodeled', label='Unknown policy')]))

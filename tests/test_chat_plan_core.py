@@ -10,7 +10,7 @@ from db.program_plan_repository import ProgramPlanRepository, content_hash
 from db.program_repository import ProgramRepository
 from schemas.program import Program
 from schemas.program_plan import ProgramPlan, RequirementNode
-from tests.program_plan_support import plans
+from tests.program_plan_support import align_plan, plans
 
 
 def selection_data(plan):
@@ -19,7 +19,7 @@ def selection_data(plan):
 
 
 def stored(conn, plan=None):
-    plan = plan or plans()[5]
+    plan = plan or align_plan()
     ProgramRepository(conn).upsert_program(Program(program_id=plan.program_id, full_name="Synthetic program", prefix="CS"))
     ProgramPlanRepository(conn).store(plan)
     return plan
@@ -34,7 +34,7 @@ def test_the_request_takes_one_strict_selection_schema():
     from api.models import ChatRequest
     from schemas.plan_selection import PlanSelection
 
-    plan = plans()[5]
+    plan = align_plan()
     selection = PlanSelection(**selection_data(plan))
     assert ChatRequest(query="CS 5800", program_id=plan.program_id, plan=selection).plan == selection
     for program in (None, "another-family"):
@@ -50,7 +50,7 @@ def test_the_request_takes_one_strict_selection_schema():
 def test_selection_rejects_bad_types_scope_and_extras(changes):
     from schemas.plan_selection import PlanSelection
     with pytest.raises(ValueError):
-        PlanSelection(**(selection_data(plans()[5]) | changes))
+        PlanSelection(**(selection_data(align_plan()) | changes))
 
 
 @pytest.mark.parametrize("outcome", ["selected", "missing", "stale", "draft", "unusable", "unavailable"])
@@ -105,8 +105,8 @@ def test_real_seed_placements_keep_leaf_options_exclusions_optional_and_open_poo
     from schemas.course_program_context import course_placements
 
     all_plans = plans()
-    assert len(all_plans) == 7
-    align = next(plan for plan in all_plans if plan.pathway == "align")
+    assert len(all_plans) == 8
+    align = align_plan()
     for code in ("CS 5800", "CS 5001", "CS 5003", "CS 5002", "CS 5004", "CS 5005", "CS 5008", "CS 5009"):
         entries, omitted = course_placements(align.requirements, code)
         assert entries and entries[0].relation == "required" and not omitted

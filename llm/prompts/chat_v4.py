@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import re
 import unicodedata
 from typing import Any, Mapping, Sequence
 
@@ -73,7 +74,17 @@ from schemas.program_names import (
 # 第三种语言就不定，交给模型）。4.7 让模型自己判断，英文提问之后只发课号，5 次只有 1 次答英文。本地小规模真实模型复核见变更记录第 51 节。
 # 4.9: keep the effective program even without a plan. Attribute the plan to the right source.
 # 中文：4.9 没有方案块也传本问项目，并区分学生点选、唯一核验方案和答案等价的自动选择。
-PROMPT_VERSION = "4.9"
+# 4.10: a message that, course codes left out, has plain English letters only and a question word (or I before a word)
+#      also gets the English Answer language section (with a Chinese plan on the page an English question was often
+#      answered in Chinese). When the app puts its no-plan sentence above an answer from a plain search, a section
+#      tells the model so: do not repeat it, never call those courses core, required or foundational, give each one's
+#      code and name. Both are added only when they apply; otherwise the prompt is 4.9's byte for byte. Checked against
+#      a real model on 2026-12-22 (change log, section 67).
+# 中文：4.10 去掉课号以后只有英文字母、又有问句词（或后面跟词的 I）的消息，也由服务端定成英文（页面上选着中文方案时，
+# 英文问句常答成中文）。服务端在只搜了课的回答前面加了「没用到培养方案」那句时，提示词多一节告诉模型：别重复，别把
+# 这些课叫核心课、必修课、基础课，每门写课号和课名。两样都只在用得上时加，否则跟 4.9 一个字节不差。12-22 用真实模型
+# 核过（变更记录第 67 节）。
+PROMPT_VERSION = "4.10"
 
 _PLAN_SOURCES = {
     "student": "The student explicitly selected this document.",
@@ -284,7 +295,7 @@ PROMPT_TEMPLATE = """You are a concise Northeastern University course advisor.
 {retrieval_mode}
 
 # Retrieval notices (DATA)
-{notices}
+{notices}{no_plan_note}
 
 # Retrieved course evidence (JSON DATA)
 {courses}
@@ -295,6 +306,33 @@ Answer:
 # Omit the instruction along with its section before inserting any quoted data.
 # 中文：没有语言这一节时，连同指向它的规则一起去掉，再填入引用数据。
 _PROMPT_WITHOUT_ANSWER_LANGUAGE = PROMPT_TEMPLATE.replace(_ANSWER_LANGUAGE_RULE, "")
+
+# 4.10: only when the app's no-plan sentence (api.program_scope.search_note) is above the answer; the model never sees
+# that sentence, so it called the searched courses core. No Chinese name for these courses is given: the model copied
+# it word for word. 中文：只在服务端加了「没用到培养方案」那句时出现；模型看不到那句，曾把搜到的课叫成核心课。这里不给
+# 中文叫法，给了模型会照抄进句子。
+_NO_PLAN_NOTE = (
+    "\n\n# No program plan used (instructions)\n"
+    "The app has told the student, above your answer, that no program plan was used and that the courses\n"
+    "come from a search, not from an official list of required courses; do not repeat that. Never call these\n"
+    "courses core, required or foundational (核心课、必修课、基础课), even if the student's question does. If the\n"
+    "student asks which courses a program requires, say in one short sentence that these records do not show that,\n"
+    "then introduce the courses found, each with its code and name; answer prerequisite questions from the\n"
+    "evidence as usual."
+)
+
+# A message in plain English letters with one of these words is an English sentence; they are rare in course names,
+# unlike or, of, the, and, for, to, in, with. "MS IS" is a degree name. 中文：只有英文字母、又有这些词之一的消息算英文
+# 句子；这些词课名里很少见，or、of 等常见的不算。MS IS 是学位名。
+_ENGLISH_SENTENCE_RE = re.compile(
+    r"\b(?:what|whats|which|how|why|when|where|who|(?<!\bms )is|are|was|were|do|does|did|can|could|should|would|will|my"
+    r"|we|our|any|there|courses|classes|required|credits|electives|prerequisites?|offered|worth|need|want|taking"
+    r"|please|tell|show|list|give|find|recommend|suggest|compare|explain|have|has|must)(?:n['’]t)?\b"
+    # I before another word or a contraction (I'm, I’ve); a course name's closing Roman numeral I is not one.
+    # 中文：后面还跟着词或缩写的 I（I'm、I’ve）；课名结尾的罗马数字 I 不算。
+    r"|\bI(?:\s+[a-z]|['’](?:m|ve|d|ll)\b)",
+    re.IGNORECASE,
+)
 
 
 def _rule(node: dict) -> dict:
@@ -487,12 +525,16 @@ def format_courses_block(hits: list[SearchHit], evidence: Mapping[str, CourseAns
     return json.dumps(records, ensure_ascii=False, indent=2)
 
 
+def _without_codes(text: str) -> str:
+    return _ANSWER_CODE_RE.sub("", unicodedata.normalize("NFKC", text))
+
+
 def _words_language(text: str) -> str | None:
     """The language of a text's own words, course codes left out: None without a letter, "Chinese" with a Han
     character among Han and Latin letters, "English" with Latin letters only, "other" with any other letter (Hangul,
     kana, Cyrillic...). 中文：去掉课号以后这段话自己的字是什么语言：没有字母为 None；只有汉字和拉丁字母、其中有汉字为
     "Chinese"；只有拉丁字母为 "English"；有别的文字（韩文、假名、西里尔字母等）为 "other"。"""
-    text = _ANSWER_CODE_RE.sub("", unicodedata.normalize("NFKC", text))
+    text = _without_codes(text)
     names = [unicodedata.name(char, "") for char in text if char.isalpha()]
     if not names:
         return None
@@ -502,12 +544,16 @@ def _words_language(text: str) -> str | None:
 
 
 def _answer_language(query: str, history: Sequence[Mapping[str, str]] | None) -> str | None:
-    """The answer language the server sets for a message with no words of its own (only course codes, numbers and
-    punctuation): that of the student's latest line with words, else Chinese; None when the message has words or that
-    line is in another language, which leaves it to the model. 中文：只有课号、数字和标点的消息，由服务端定回答语言：
-    学生最近一句有字的话的语言，没有就中文；消息自己有字，或那句话是别的语言时为 None，交给模型。"""
+    """The answer language the server sets: English for an English sentence (4.10); for a message with no words of its
+    own (only course codes, numbers and punctuation), that of the student's latest line with words, else Chinese; None
+    for any other message with words or when that line is in another language, which leaves it to the model.
+    中文：英文句子定英文（4.10）；只有课号、数字和标点的消息，按学生最近一句有字的话定，没有就中文；别的有字的消息，或那句
+    话是别的语言时为 None，交给模型。"""
     if _words_language(query):
-        return None
+        text = _without_codes(query)
+        # Accented letters (é, ã, ü) and Han characters rule English out. 中文：有带符号的字母或汉字就不算英文。
+        english = all(char.isascii() for char in text if char.isalpha()) and _ENGLISH_SENTENCE_RE.search(text)
+        return "English" if english else None
     for turn in reversed(history or ()):
         if turn.get("role") == "user":
             language = _words_language(turn.get("content") or "")
@@ -519,7 +565,8 @@ def _answer_language(query: str, history: Sequence[Mapping[str, str]] | None) ->
 def build_prompt(query: str, hits: list[SearchHit], history: Sequence[Mapping[str, str]] | None = None,
                  *, evidence: Mapping[str, CourseAnswerEvidence] | None = None, retrieval_mode: str = "unknown",
                  notices: Sequence[str] = (), plan=None, plan_context=None, program_name: str | None = None,
-                 program_prefix: str | None = None, plan_origin: str = "student") -> str:
+                 program_prefix: str | None = None, plan_origin: str = "student",
+                 search_note_shown: bool = False) -> str:
     language = _answer_language(query, history)
     template = PROMPT_TEMPLATE if language else _PROMPT_WITHOUT_ANSWER_LANGUAGE
     program = ""
@@ -539,6 +586,6 @@ def build_prompt(query: str, hits: list[SearchHit], history: Sequence[Mapping[st
         answer_language=f"\n\n# Answer language\n{language}" if language else "",
         history=json.dumps(format_history_block(history), ensure_ascii=False),
         retrieval_mode=json.dumps(retrieval_mode), courses=format_courses_block(hits, evidence),
-        notices=json.dumps(list(notices)),
+        notices=json.dumps(list(notices)), no_plan_note=_NO_PLAN_NOTE if search_note_shown else "",
         plan=format_plan_block(plan, plan_context, hits, program_name, plan_origin=plan_origin),
     )

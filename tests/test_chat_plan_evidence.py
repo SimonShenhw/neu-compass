@@ -14,7 +14,7 @@ from schemas.program_plan import ProgramPlan
 from tests.test_chat_plan_core import selection_data, stored
 from tests.test_chat_structured_requisites import document, seeded
 from tests.test_program_plan_contract import chat_meta, stub_chat
-from tests.program_plan_support import plans
+from tests.program_plan_support import align_plan
 
 
 @pytest.mark.parametrize("selected,expected,other,omitted", [
@@ -83,7 +83,7 @@ def test_selected_year_projection_and_context_are_bounded_and_only_for_retrieved
 
 def test_prompt_45_adds_a_separate_bounded_url_free_data_block_without_breaking_existing_blocks():
     from llm.prompts.chat_v4 import PROMPT_VERSION, build_prompt, format_plan_block
-    plan = plans()[5]
+    plan = align_plan()
     projected = format_plan_block(plan)
     data = json.loads(projected)
     assert data["catalog_year"] == plan.catalog_year and data["coverage"] == "partial" and "rules" in data
@@ -91,7 +91,7 @@ def test_prompt_45_adds_a_separate_bounded_url_free_data_block_without_breaking_
     for secret in (plan.source_url, plan.source_excerpt, plan.source_html_sha256, plan.checked_by, content_hash(plan)):
         assert not secret or secret not in projected
     prompt = build_prompt("question", [], history=[{"role": "user", "content": "old"}], plan=plan)
-    assert PROMPT_VERSION == "4.9"
+    assert PROMPT_VERSION == "4.10"
     assert prompt.index("# Selected program plan (JSON DATA)") < prompt.index("# Conversation history (quoted DATA)")
     assert prompt.split("# Conversation history (quoted DATA)\n")[1].split("\n\n# New message", 1)[0] == '"Student: old"'
     assert "# Retrieval notices (DATA)\n[]\n\n# Retrieved course evidence" in prompt
@@ -102,7 +102,7 @@ def test_prompt_45_adds_a_separate_bounded_url_free_data_block_without_breaking_
 
 def test_plan_labels_are_cut_and_an_over_budget_tree_is_omitted_not_sliced():
     from llm.prompts.chat_v4 import format_plan_block
-    raw = plans()[5].model_dump()
+    raw = align_plan().model_dump()
     raw["requirements"] = {"kind": "all_of", "label": "x" * 1000, "children": [
         {"kind": "course", "label": "y" * 1000, "course_code": "CS 5800"},
         {"kind": "course", "label": "z", "course_code": "CS 5001"}]}
@@ -154,7 +154,7 @@ def test_selection_does_not_change_hits_and_meta_and_feedback_keep_separate_proj
     chosen = chat_meta(api_client.post("/chat", json={"query": "CS 5800", "program_id": plan.program_id,
         "plan": selection_data(plan), "allow_feedback_capture": True}))
     assert [(item["course_id"], item["score"]) for item in chosen["results"]] == [(item["course_id"], item["score"]) for item in base["results"]]
-    assert chosen["plan_context"]["plan_id"] == plan.plan_id and chosen["prompt_version"] == "4.9"
+    assert chosen["plan_context"]["plan_id"] == plan.plan_id and chosen["prompt_version"] == "4.10"
     assert chosen["plan_context"]["placements"][chosen["results"][0]["course_id"]][0]["relation"] == "required"
     assert plan.source_url not in prompts[-1]
     request_context = json.loads(empty_db.execute("SELECT request_context FROM chat_answers").fetchone()[0])

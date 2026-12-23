@@ -15,7 +15,7 @@ from api.program_scope import _NO_PLAN_USED, plan_selection
 from api.routes import chat
 from config import settings
 from llm.gemini_client import GeminiError
-from llm.prompts.chat_v4 import PROMPT_VERSION, build_prompt
+from llm.prompts.chat_v4 import _NO_PLAN_NOTE, PROMPT_VERSION, build_prompt
 from schemas import program_scope
 from tests import test_chat_stage_timing as timing
 from tests import test_n4_program_routes as n4
@@ -221,7 +221,7 @@ def test_saved_answer_and_returned_history(world, monkeypatch):
 
 def test_original_prompt_digest():
     prompt = build_prompt(ZH, [], program_prefix="DS", program_name="Test DS", retrieval_mode="empty")
-    assert PROMPT_VERSION == "4.9"
+    assert PROMPT_VERSION == "4.10"
     assert hashlib.sha256(prompt.encode()).hexdigest() == "7ae30ef973c17751b227cb59a152d222ca09991036e10fd381355b52483c64ba"
 
 
@@ -238,7 +238,9 @@ def test_same_model_input_with_or_without_notice(world, monkeypatch, payload):
     # 中文：没有这句时，普通搜课可能换成「没有用到培养方案」那句，别的不许多。
     texts = [frame["text"] for frame in world.frames[1:-1]]
     assert texts[-2:] == ["fixed ", "answer"] and texts[:-2] in ([], [_NO_PLAN_USED["zh"]], [_NO_PLAN_USED["en"]])
-    assert len(world.prompts) == 2 and world.prompts[0] == world.prompts[1]
+    # 4.10: with that note the prompt also gets its section, and nothing else. 中文：4.10 起有那句时提示词多那一节，别的不变。
+    assert len(world.prompts) == 2 and world.prompts[1].count(_NO_PLAN_NOTE) == int(bool(texts[:-2]))
+    assert world.prompts[0] == world.prompts[1].replace(_NO_PLAN_NOTE, "")
     for key in ("matched_via", "results", "scope", "plan_context"):
         assert before.get(key) == after.get(key)
 

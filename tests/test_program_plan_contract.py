@@ -214,8 +214,8 @@ def test_extended_rules_round_trip_through_api_without_flattening(api_client, em
     for item in data:
         repo.store(ProgramPlan.model_validate(item))
     ds = api_client.get("/programs/ds-ms/plans", params={"campus": "boston", "catalog_year": "2026-2027", "pathway": "standard"}).json()
-    assert len(ds["plans"]) == 3
-    assert {item["concentration"] for item in ds["plans"]} == {item["concentration"] for item in data if item["program_id"] == "ds-ms"}
+    assert len(ds["plans"]) == 4
+    assert {item["concentration"] for item in ds["plans"]} == {item.get("concentration") for item in data if item["program_id"] == "ds-ms"}
     info = api_client.get("/programs/info-ms").json()["plans"][0]
     assert info["requirements"]["children"][1]["kind"] == "any_of"
     assert info["requirements"]["children"][1]["children"][0]["children"][0]["excluded_course_codes"] == ["INFO 5200"]
