@@ -2079,14 +2079,19 @@ def test_connection_is_one_read_only_snapshot(seeded, monkeypatch):
             return super().set_progress_handler(handler, n)
 
     def tracked(database, *args, **kwargs):
+        if database == ":memory:":  # The empty database trusted_schema is tried on. 中文：试开关用的空库。
+            probes.append(database)
+            return connect(database, *args, **kwargs)
         conn = connect(database, *args, factory=Recording, **kwargs)
         opened.append((database, kwargs))
         conn.set_trace_callback(statements.append)
         return conn
 
+    probes = []
     monkeypatch.setattr(audit.sqlite3, "connect", tracked)
     calls = record_reads(monkeypatch)
     assert audit.build_report(seeded)["complete"] is True
+    assert probes == [":memory:"]
     assert len(opened) == 1 and opened[0][0].endswith("?mode=ro&immutable=1") and opened[0][1]["uri"] is True
     begin = statements.index("BEGIN")
     # The budget is in place before the integrity check, which reads every page of the file.
@@ -2186,6 +2191,16 @@ def test_a_failed_open_has_a_fixed_code(seeded, monkeypatch):
 def test_sqlite_without_table_list_is_refused(seeded, monkeypatch):
     monkeypatch.setattr(audit.sqlite3, "sqlite_version_info", (3, 36, 0))
     assert audit.build_report(seeded)["database"] == {"status": "failed", "code": "sqlite_version_unsupported"}
+
+
+def test_old_sqlite_reads_the_copy_without_restricting_schema_functions(seeded, traced_sqlite):
+    reports, restricted = {}, {}
+    for old in (False, True):
+        statements = traced_sqlite(old)
+        reports[old] = audit.build_report(seeded, details=True)
+        assert reports[old]["complete"] is True
+        restricted[old] = "PRAGMA trusted_schema=OFF" in statements
+    assert restricted == {False: True, True: False} and reports[True] == reports[False]
 
 
 def test_not_a_database_reports_no_contents(tmp_path):
@@ -2296,7 +2311,7 @@ def traced(statement):
 def audit(event, args):
     if event in WRITES or event in SPAWNS or event.startswith(NETWORK):
         blocked(event)
-    if event == "sqlite3.connect" and args[0] != EXPECTED:
+    if event == "sqlite3.connect" and args[0] not in {EXPECTED, ":memory:"}:  # The empty trusted_schema probe.
         blocked("another_database")
     if event == "open":
         path, mode, flags = args
@@ -2395,10 +2410,14 @@ def test_fresh_process_has_no_config_env_network_subprocess_or_writes(seeded, tm
 
 
 def test_the_guard_sees_actions_the_code_swallows(seeded, tmp_path):
-    """The guard itself: an attached database and a swallowed write both leave a mark on stderr."""
+    """The guard itself: another database file, an attached database and a swallowed write all leave a mark."""
     expected = seeded.resolve().as_uri() + "?mode=ro&immutable=1"
     probe = GUARD.replace("raise SystemExit(module.cli(sys.argv[3:]))", (
         "import sqlite3\n"
+        "try:\n"
+        "    sqlite3.connect('other.sqlite3')\n"
+        "except RuntimeError:\n"
+        "    pass\n"
         "connection = sqlite3.connect(EXPECTED, uri=True)\n"
         "connection.execute(\"ATTACH DATABASE ':memory:' AS other\")\n"
         "try:\n"
@@ -2408,4 +2427,5 @@ def test_the_guard_sees_actions_the_code_swallows(seeded, tmp_path):
     run = subprocess.run([sys.executable, "-B", "-c", probe, expected, str(ROOT)], cwd=tmp_path, text=True,
                          capture_output=True, timeout=120)
     assert "blocked: attach_or_vacuum" in run.stderr and "blocked: disk_write" in run.stderr
-    assert not (tmp_path / "written.tmp").exists()
+    assert "blocked: another_database" in run.stderr
+    assert not (tmp_path / "written.tmp").exists() and not (tmp_path / "other.sqlite3").exists()

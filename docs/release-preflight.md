@@ -48,7 +48,7 @@
 
 定义比较只忽略**未加引号部分**的大小写／空白／注释与 CREATE 的 IF NOT EXISTS；引号内字面量保留。语义等价但写法不同的 DDL 也可能失败，由人工评审，不自动修复。额外对象只报数量且明确未审查；不据此放行发布。
 
-当前 schema 定义只在 `:memory:` 参考库执行，**不会在目标副本执行 init.sql**。目标用 `mode=ro&immutable=1`、query_only、trusted_schema=OFF、BEGIN 和 SQLite 执行预算读取；immutable 只适用于确实稳定且无旁文件的离线副本，不拿来绕过活跃库的锁／WAL。若副本意外改变，结果失败，不重试成 pass。
+当前 schema 定义只在 `:memory:` 参考库执行，**不会在目标副本执行 init.sql**。目标用 `mode=ro&immutable=1`、query_only、trusted_schema=OFF（有的 SQLite 把自带的 JSON 函数也算作不可信，比如 3.40.1，开了就读不了本项目的表结构；脚本先在空的内存库上试，读不了就不开，报告里 `database_copy` 的 `schema_functions_restricted` 写明开没开）、BEGIN 和 SQLite 执行预算读取；immutable 只适用于确实稳定且无旁文件的离线副本，不拿来绕过活跃库的锁／WAL。若副本意外改变，结果失败，不重试成 pass。
 
 来源核对重用纯离线 audit 函数，不输出它们包含原文／段落／URL／方案身份的详细报告。归档有界 JSON 拒绝重复 key、NaN／Infinity、超预算、缺文件或链接输入；字节一致不等于来源真实，仍须持有人确认。
 

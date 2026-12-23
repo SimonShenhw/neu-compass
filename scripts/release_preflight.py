@@ -152,6 +152,42 @@ def _sidecars_absent(path):
         raise PreflightError('offline_copy_sidecars_present')
 
 
+def schema_functions_restricted() -> bool:
+    """Whether this machine's SQLite can read a JSON-using schema with trusted_schema=OFF, tried on an empty database.
+
+    Some SQLite versions (seen on 3.40.1) count the built-in JSON functions as untrusted, so with the setting on
+    they cannot read this project's schema. Only this machine's SQLite is tried, never the file being checked:
+    otherwise a bad file could switch the setting off.
+    中文：有的 SQLite 版本（在 3.40.1 上碰到过）把自带 JSON 函数也算作不可信，开了就读不了本项目的表结构。
+    只在空内存库上试这台机器的 SQLite，绝不看受检文件报不报错，不然一个坏文件就能让开关自己关掉。
+    """
+    probe = sqlite3.connect(':memory:')
+    try:
+        probe.execute('PRAGMA trusted_schema=OFF')
+        probe.execute('CREATE TABLE t (x TEXT CHECK (json_valid(x)))')
+        probe.execute("CREATE INDEX i ON t (json_extract(x, '$.a'))")
+        probe.execute('SELECT * FROM t').fetchall()
+        return True
+    except sqlite3.DatabaseError as exc:
+        # Any other error is a failed check, not a SQLite that needs the setting off.
+        # 中文：别的错就算检查失败，不当成这台 SQLite 受不了。
+        if 'unsafe use of' not in str(exc):
+            raise
+        return False
+    finally:
+        probe.close()
+
+
+def restrict_schema(conn) -> bool:
+    # Where it cannot be on, leaving it off is safe enough: these read-only connections register no custom
+    # functions, and the setting is about a schema calling those.
+    # 中文：开不了时不开也够安全：这些只读连接没登记任何自定义函数，而这个开关管的正是表结构调用自定义函数。
+    restricted = schema_functions_restricted()
+    if restricted:
+        conn.execute('PRAGMA trusted_schema=OFF')
+    return restricted
+
+
 def _result(name, status, code, **facts):
     return dict(name=name, status=status, code=code, facts=facts)
 
@@ -176,7 +212,7 @@ def _database_checks(report, db_copy: Path, inputs: Inputs):
         path = _existing(db_copy)
         _sidecars_absent(path)
         state['path'] = inputs.track(path, MAX_DB_BYTES)
-        return {'standalone_sidecars_absent': True}
+        return {'standalone_sidecars_absent': True, 'schema_functions_restricted': schema_functions_restricted()}
 
     names = ('database_integrity', 'schema_contract', 'schema_versions', 'foreign_keys')
     if not _safe_check(report, 'database_copy', prepare):
@@ -187,7 +223,7 @@ def _database_checks(report, db_copy: Path, inputs: Inputs):
         # immutable avoids creating shm/wal; valid only for a stable offline copy.
         conn = sqlite3.connect(state['path'].as_uri() + '?mode=ro&immutable=1', uri=True, timeout=1)
         conn.execute('PRAGMA query_only=ON')
-        conn.execute('PRAGMA trusted_schema=OFF')
+        restrict_schema(conn)
         deadline, steps = time.monotonic() + 10, 0
 
         def bounded():

@@ -158,9 +158,14 @@ _PLAN_REST = re.compile(
     # 「做项目」 and 「有项目」 are projects inside a course. 中文：「做项目」「有项目」说的是课里的项目，留下来。
     r"毕业|(?<![做有])(?<!做[个的])项目|专业|学位|硕士|研究生|培养方案|方案|课程|课|学生|的话|的|了|吗|呢|啊|呀|么|嘛|吧|个|门|种|"
     r"\b(?:hi|hello|hey|please|pls|thanks|thank you|tell|know|i['’]?m|i|we|you|my|our|me|(?-i:a)|an|the|and|or|if|so|"
+    # The "it" of "it takes to graduate" or "to finish my degree" points at nothing. With any other object, such as
+    # "to earn credit for the course", it may be the last course. 中文：毕业、读完学位或项目，这种 it 不指任何东西；
+    # to 后面的宾语是别的，比如「earn credit for the course」，就可能在说上一门课。
     r"is|are|was|be|do|does|did|can|could|should|would|will|must|have to|have|has|get|there|any|all|"
+    r"it(?=\s+takes?\b[^.?!]*\bto\s+(?:graduate\b|(?:finish|complete|earn|get)\s+(?:(?:an?|the|my|our|this)\s+)?"
+    r"(?:#|(?:degree|programs?|masters?|ms|mps)\b)))|"
     r"how|many|much(?! (?:is|are|for)\b)|what|what['’]?s|which|where|to|for|of|in|from|at|with|by|"
-    r"needs?|needed|required?|requires|requirements?|take|taking|choose|pick|offered|offers?|available|options?|list|"
+    r"needs?|needed|required?|requires|requirements?|takes?|taking|choose|pick|offered|offers?|available|options?|list|"
     r"graduat\w+|finish|complete|completing|earn|total|overall|minimum|min|at least|"
     r"programs?|degree|master['’]?s|masters?|ms|mps|major|students?|courses?|class(?:es)?|plan)\b|"
     r"[\s#?？!！,，。.、~…:：;；()（）/&+'’\"“”-]+", re.I | re.ASCII)
