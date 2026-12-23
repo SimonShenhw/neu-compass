@@ -32,7 +32,7 @@ flowchart LR
 
     Uvicorn --> SQLite[(SQLite<br/>~/neu-compass-data/<br/>courses.db, schema 1.1)]
     Uvicorn --> FAISS[(FAISS IndexIDMap<br/>6469 vectors<br/>~/neu-compass-data/faiss_index)]
-    Uvicorn --> Gemini[Gemini 2.5 Flash<br/>structured + streaming]
+    Uvicorn --> Gemini[Gemini<br/>3.8 Flash: chat answers<br/>3.5 Flash-Lite: the rest]
     Uvicorn --> GoogleOAuth[Google OAuth<br/>token + JWKS]
 
     classDef edge fill:#f4b942,stroke:#333,color:#000
@@ -111,7 +111,7 @@ flowchart TD
 
     Enrich --> Format[llm.formatter<br/>format_sources<br/>&lt;source&gt; XML]
     Format --> PromptBuild[llm.prompts.extract_v1_1<br/>build_prompt<br/>v1.1 CRITICAL block]
-    PromptBuild --> GeminiCall[Gemini 2.5 Flash<br/>response_schema = Course<br/>max_tokens=16384]
+    PromptBuild --> GeminiCall[Gemini 3.5 Flash-Lite<br/>response_schema = Course<br/>max_tokens=16384]
     GeminiCall --> Validate[Pydantic v2<br/>Course.model_validate_json<br/>+ evidence_snippet 强约束]
 
     Validate -->|pass| Upsert[CourseRepository.upsert<br/>status='pending']
@@ -138,7 +138,7 @@ flowchart TD
 - **status='pending'** = 已抽取未 embed;**status='indexed'** = 已 embed 可检索
 - **`v_course_lookup` filter `review_status='approved'`** — 未审核的 LLM 别名永不影响检索
 
-**Cost discipline**: Gemini 2.5 Flash ~$0.05 / 课 enrich,3-course Week 7 smoke 总 < $0.20 (PLAN §8 budget cap)。Week 8 §3.4 扩 16 课 ≈ $0.80。
+**Cost discipline**: Week 7 用 Gemini 2.5 Flash 量的:~$0.05 / 课 enrich,3-course smoke 总 < $0.20 (PLAN §8 budget cap)。Week 8 §3.4 扩 16 课 ≈ $0.80。
 
 ---
 

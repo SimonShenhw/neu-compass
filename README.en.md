@@ -80,7 +80,7 @@ Data path (ADR-0013: SQLite is the source of truth)
                 ↓
           llm/extract_v1.py + llm/prompts/chat_v1.py
                 ↓
-          Gemini 2.5 Flash (structured output OR streaming)
+          Gemini 3.5 Flash-Lite (structured output) / 3.8 Flash (streamed answers)
                 ↓
           CourseRepository.upsert() → status='pending'
                 ↓

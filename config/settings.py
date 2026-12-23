@@ -34,10 +34,19 @@ class Settings(BaseSettings):
     # === LLM ===
     # 中文:大语言模型(LLM)相关配置。
     gemini_api_key: str = Field(repr=False)
-    # The model the Gemini calls use when the caller names none; GEMINI_MODEL overrides it. Its default is the code's
-    # DEFAULT_MODEL in llm/gemini_client.py. 中文：调用方没指明模型时，Gemini 调用用的模型；可用 GEMINI_MODEL 覆盖。
-    # 默认值就是 llm/gemini_client.py 里的 DEFAULT_MODEL。
-    gemini_model: str = "gemini-2.5-flash"
+    # The model for every Gemini call but the chat answer (the HyDE rescue inside a search, the offline scripts) when
+    # the caller names none; GEMINI_MODEL overrides it. Its default is the code's DEFAULT_MODEL in llm/gemini_client.py.
+    # 中文：除了聊天回答，其余 Gemini 调用（搜索里的 HyDE 救援、离线脚本）在调用方没指明模型时用的模型；可用
+    # GEMINI_MODEL 覆盖。默认值就是 llm/gemini_client.py 里的 DEFAULT_MODEL。
+    gemini_model: str = "gemini-3.5-flash-lite"
+    # The model that writes the chat answers, and how much it thinks first. The level is sent with every answer: left to
+    # itself gemini-3.8-flash thinks at "medium", and the first words then take about 13 s instead of 3 (measured
+    # 2026-12-23, docs/development-change-log.md). Not every model has every level (gemini-3.8-flash has no "minimal"),
+    # and one the model lacks makes every answer fail: change the two together, restart, then ask one question. 中文：写
+    # 聊天回答的模型，和它先想多少。档位每次都发：不发的话 gemini-3.8-flash 按中档思考，等第一个字要约 13 秒，而不是
+    # 3 秒。不是每个模型都有每一档（它就没有 minimal），用了没有的档，回答会全部失败：两个一起改，重启以后先问一句试试。
+    gemini_answer_model: str = "gemini-3.8-flash"
+    gemini_answer_thinking: Literal["minimal", "low", "medium", "high"] = "low"
 
     # === Reddit (scraper-only; NEVER runs in the prod containers) ===
     # 中文:Reddit 配置(仅供爬虫脚本使用,绝不在生产容器中运行)。

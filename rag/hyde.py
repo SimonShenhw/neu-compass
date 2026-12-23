@@ -21,11 +21,11 @@ Why it helps:
   - 这两种分布的 embedding 空间并不完全对齐
   - embed 一段假设性描述,能把查询向量往文档分布的方向拉近
 
-Cost: 1 extra LLM call per query (~$0.0001 on Gemini 2.5 Flash). Caller
+Cost: 1 extra LLM call per query (~$0.0002 on Gemini 3.5 Flash-Lite). Caller
 decides whether to apply HyDE always or only when the cheap path returns
 weak results (PLAN §8 budget discipline).
 
-成本:每次查询多一次 LLM 调用(在 Gemini 2.5 Flash 上约 $0.0001)。
+成本:每次查询多一次 LLM 调用(在 Gemini 3.5 Flash-Lite 上约 $0.0002)。
 调用方自行决定是始终应用 HyDE,还是只在廉价路径返回弱结果时才用
 (PLAN §8 的预算纪律)。
 """
@@ -104,7 +104,10 @@ def rescue_expand(
     temperature=0.0 (not DEFAULT_TEMPERATURE): the REJECT-vs-expand verdict
     is a judgment call and must be as deterministic as possible — at 0.3,
     borderline fictional queries ("time travel paradox engineering")
-    flipped verdicts between runs (observed on the v0.3 eval).
+    flipped verdicts between runs (observed on the v0.3 eval, with
+    gemini-2.5-flash). Gemini 3.5 and later ignore the temperature, so
+    with today's model nothing here steadies the verdict; how often it
+    flips now has not been measured.
 
     中文:拒答 rescue 环节(ADR-0019)的第二意见扩写。
     返回假设性描述;当 LLM 判定该查询并非在找课程(REJECT)时返回 None ——
@@ -112,7 +115,8 @@ def rescue_expand(
     temperature=0.0(而不是 DEFAULT_TEMPERATURE):REJECT-vs-expand 是一个
     判断题,必须尽可能确定性 —— 在 0.3 温度下,边界性的虚构查询
     ("time travel paradox engineering")在多次运行间会翻转判断结果
-    (在 v0.3 评测中观察到)。
+    (在 v0.3 评测中观察到,当时是 gemini-2.5-flash)。Gemini 3.5 起不理会
+    温度,所以用现在的模型,这里并不能让判断更稳;现在多久翻一次,没有量过。
     """
     prompt = RESCUE_PROMPT_TEMPLATE.format(query=query)
     if generate_fn is None:

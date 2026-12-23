@@ -1,4 +1,4 @@
-"""Gemini 2.5 Flash client wrapper (google.genai SDK).
+"""Gemini client wrapper (google.genai SDK).
 
 Migrated from `google.generativeai` (deprecated) per PLAN v2.3 §3.5.
 
@@ -32,13 +32,17 @@ _build_default_client() reads settings.gemini_api_key.
 
 The model is not fixed: a call that names no `model_name` uses settings.gemini_model
 (setting GEMINI_MODEL), read when the call is made; its default is DEFAULT_MODEL.
+The chat answer (generate_text_stream) has settings of its own: gemini_answer_model
+and gemini_answer_thinking.
 
 设计选择:generate_structured() 接受一个显式的 `client` 参数,这样测试
 可以直接传入一个假实现,而不需要 monkey-patch 全局对象。默认的工厂
 函数 _build_default_client() 读取 settings.gemini_api_key。
 
 模型不是写死的:没给 `model_name` 的调用用 settings.gemini_model(环境变量
-GEMINI_MODEL),在调用时读取;它的默认值就是 DEFAULT_MODEL。
+GEMINI_MODEL),在调用时读取;它的默认值就是 DEFAULT_MODEL。聊天回答
+(generate_text_stream)另有自己的设置:gemini_answer_model 和
+gemini_answer_thinking。
 
 Cost discipline (PLAN §8 budget): caller is responsible for managing prompt
 length + retries. This wrapper does NOT auto-retry on quota errors — Gemini
@@ -63,9 +67,12 @@ T = TypeVar("T", bound=BaseModel)
 # The model a call falls back to when settings.gemini_model is at its default; the setting (GEMINI_MODEL) can
 # name another. 中文：调用没给模型、且 settings.gemini_model 还是默认值时用的模型；这个设置（GEMINI_MODEL）
 # 可以换成别的。
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_TEMPERATURE = 0.2  # low for extraction; high for creative tasks
 # 中文:提取任务用低温;创造性任务用高温。
+# Gemini 3.5 and later ignore a temperature from 0 to 2, without a warning, so today it changes nothing. It counts again
+# if a setting names an older model, and Google says a future model may refuse it. 中文:Gemini 3.5 起的模型不理会 0 到 2
+# 之间的温度,也不提醒,所以现在它不起作用;设置换成更早的模型时才又算数。谷歌说以后的模型可能一给就报错。
 DEFAULT_MAX_OUTPUT_TOKENS = 16384  # Week 7 §3.2: 8192 truncated CS 5800 mid-JSON
 # 中文:第 7 周 §3.2:8192 曾把 CS 5800 截断在 JSON 中间。
 
@@ -403,6 +410,7 @@ def _build_config(
     max_output_tokens: int,
     response_schema: dict[str, Any] | None = None,
     thinking_budget: int | None = None,
+    thinking_level: str | None = None,
 ) -> Any:
     """Construct GenerateContentConfig with our defaults.
 
@@ -410,18 +418,23 @@ def _build_config(
     structured output validating the schema. Schema must be the
     pre-stripped dict (cf. pydantic_to_gemini_schema), not a Pydantic class.
 
-    thinking_budget: gemini-2.5-flash "thinks" by default, which multiplies
-    latency+cost. Mechanical tasks (batch extraction/expansion) set 0;
-    None keeps the model default (good for judgment calls like the
-    ADR-0019 rescue verdict).
+    thinking_level: how much the model thinks before it writes ("minimal",
+    "low", "medium" or "high"); more thinking takes longer and costs more.
+    thinking_budget: the older way to say it, in tokens; Gemini 3.x still
+    takes it. Mechanical tasks (batch extraction/expansion) set 0. One
+    request may carry only one of the two. Neither keeps the model's own
+    default: "minimal" on gemini-3.5-flash-lite, "medium" on
+    gemini-3.8-flash.
 
     中文:用我们的默认值构造 GenerateContentConfig。
     设置了 response_schema 时,同时强制 JSON mime,让 Gemini 输出满足
     schema 校验的结构化结果。schema 必须是预先剥离过的 dict(参见
     pydantic_to_gemini_schema),而不是 Pydantic 类。
-    thinking_budget:gemini-2.5-flash 默认会"思考",这会成倍增加延迟和
-    成本。机械性任务(批量抽取/扩写)设为 0;None 则保留模型默认值
-    (适合像 ADR-0019 rescue 判断这样需要判断力的场景)。
+    thinking_level:模型动笔前想多少("minimal"、"low"、"medium"、
+    "high");想得越多越慢、越贵。thinking_budget:按 token 数说的老写法,
+    Gemini 3.x 仍然认,机械性任务(批量抽取/扩写)设为 0。一次请求只能带
+    其中一个。都不给就按模型自己的默认:gemini-3.5-flash-lite 是
+    "minimal",gemini-3.8-flash 是 "medium"。
     """
     from google.genai import types  # noqa: PLC0415
 
@@ -435,6 +448,10 @@ def _build_config(
     if thinking_budget is not None:
         kwargs["thinking_config"] = types.ThinkingConfig(
             thinking_budget=thinking_budget
+        )
+    if thinking_level is not None:
+        kwargs["thinking_config"] = types.ThinkingConfig(
+            thinking_level=thinking_level
         )
     return types.GenerateContentConfig(**kwargs)
 
@@ -562,8 +579,10 @@ def generate_text_stream(
     """Yield text chunks as Gemini produces them.
 
     Used by /chat to stream the answer token by token to the front end.
-    `model_name` names the model; left None it uses settings.gemini_model
-    (GEMINI_MODEL).
+    `model_name` names the model; left None it uses the answer's own setting,
+    settings.gemini_answer_model (GEMINI_ANSWER_MODEL). How much the model
+    thinks first is settings.gemini_answer_thinking (GEMINI_ANSWER_THINKING),
+    sent with every call. Both are read when the call is made.
     Caller must consume the iterator promptly — Gemini disconnects idle
     streams after a few seconds.
 
@@ -578,7 +597,10 @@ def generate_text_stream(
 
     中文:随 Gemini 产出逐块 yield 文本。
     供 /chat 把回答逐 token 流式送给前端。
-    `model_name` 指定模型;不给就用 settings.gemini_model(GEMINI_MODEL)。
+    `model_name` 指定模型;不给就用回答自己的设置
+    settings.gemini_answer_model(GEMINI_ANSWER_MODEL)。模型先想多少由
+    settings.gemini_answer_thinking(GEMINI_ANSWER_THINKING)定,每次调用都发。
+    两个都在调用时读取。
     调用方必须及时消费这个迭代器 —— Gemini 会在闲置几秒后断开流。
     如果 SDK 在流初始化时抛错,或响应从未产出任何文本(安全拦截、空
     completion),都会抛出 GeminiError。流中途逐块出现的错误也会作为
@@ -587,17 +609,20 @@ def generate_text_stream(
     "stream_init_failed":来自调用,或在还没有 chunk 带文字时的迭代中。
     "stream_interrupted" 表示已经 yield 过一些文字。
     """
+    from config import settings  # noqa: PLC0415
+
     if client is None:
         client = _build_default_client()
 
     config = _build_config(
         temperature=temperature,
         max_output_tokens=max_output_tokens,
+        thinking_level=settings.gemini_answer_thinking,
     )
 
     try:
         stream = client.models.generate_content_stream(
-            model=_resolve_model_name(model_name),
+            model=model_name if model_name is not None else settings.gemini_answer_model,
             contents=prompt,
             config=config,
         )

@@ -95,7 +95,7 @@ def test_generate_structured_passes_stripped_schema_dict() -> None:
     fake = _FakeClient(_FakeResponse(text='{"name": "x", "count": 1}'))
     generate_structured("p", schema=_Sample, client=fake, temperature=0.5)
     call = fake.models.calls[0]
-    assert call["model"] == "gemini-2.5-flash"
+    assert call["model"] == "gemini-3.5-flash-lite"
     assert call["contents"] == "p"
     config = call["config"]
     assert config.response_mime_type == "application/json"
