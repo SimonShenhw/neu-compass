@@ -290,8 +290,11 @@ def test_search_only_section_appears_once_in_place_and_only_when_asked():
     assert 60 <= len(words.split()) - len(NO_PLAN_HEADING.split()) <= 90
     for sentinel in ("not from an official list of required courses", "do not repeat", "core", "required",
                      "foundational", "even if the student's question", "a program requires", "these records do not show",
+                     "introduce the courses found, each with its code and name",
                      "answer prerequisite questions from the evidence as usual"):
         assert sentinel in words
+    # A Chinese name for these courses was copied word for word: 「检索到的搜到的课」. 中文：给了中文叫法，模型会照抄进句子。
+    assert "搜到的课" not in words
 
 
 def test_the_no_plan_section_cannot_be_written_by_the_student():

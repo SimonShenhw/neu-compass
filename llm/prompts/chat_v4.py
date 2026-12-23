@@ -75,13 +75,15 @@ from schemas.program_names import (
 # 4.9: keep the effective program even without a plan. Attribute the plan to the right source.
 # 中文：4.9 没有方案块也传本问项目，并区分学生点选、唯一核验方案和答案等价的自动选择。
 # 4.10: a message that, course codes left out, has plain English letters only and a question word (or I before a word)
-#      also gets the English Answer language section (with a Chinese plan on the page an English question was sometimes
+#      also gets the English Answer language section (with a Chinese plan on the page an English question was often
 #      answered in Chinese). When the app puts its no-plan sentence above an answer from a plain search, a section
-#      tells the model so: do not repeat it, never call those courses core, required or foundational. Both are added
-#      only when they apply; otherwise the prompt is 4.9's byte for byte. Not checked against a real model yet.
+#      tells the model so: do not repeat it, never call those courses core, required or foundational, give each one's
+#      code and name. Both are added only when they apply; otherwise the prompt is 4.9's byte for byte. Checked against
+#      a real model on 2026-12-22 (change log, section 67).
 # 中文：4.10 去掉课号以后只有英文字母、又有问句词（或后面跟词的 I）的消息，也由服务端定成英文（页面上选着中文方案时，
-# 英文问句偶尔答成中文）。服务端在只搜了课的回答前面加了「没用到培养方案」那句时，提示词多一节告诉模型：别重复，别把
-# 这些课叫核心课、必修课、基础课。两样都只在用得上时加，否则跟 4.9 一个字节不差。还没有用真实模型核过。
+# 英文问句常答成中文）。服务端在只搜了课的回答前面加了「没用到培养方案」那句时，提示词多一节告诉模型：别重复，别把
+# 这些课叫核心课、必修课、基础课，每门写课号和课名。两样都只在用得上时加，否则跟 4.9 一个字节不差。12-22 用真实模型
+# 核过（变更记录第 67 节）。
 PROMPT_VERSION = "4.10"
 
 _PLAN_SOURCES = {
@@ -306,15 +308,17 @@ Answer:
 _PROMPT_WITHOUT_ANSWER_LANGUAGE = PROMPT_TEMPLATE.replace(_ANSWER_LANGUAGE_RULE, "")
 
 # 4.10: only when the app's no-plan sentence (api.program_scope.search_note) is above the answer; the model never sees
-# that sentence, so it called the searched courses core. 中文：只在服务端加了「没用到培养方案」那句时出现；模型看不到那句，
-# 曾把搜到的课叫成核心课。
+# that sentence, so it called the searched courses core. No Chinese name for these courses is given: the model copied
+# it word for word. 中文：只在服务端加了「没用到培养方案」那句时出现；模型看不到那句，曾把搜到的课叫成核心课。这里不给
+# 中文叫法，给了模型会照抄进句子。
 _NO_PLAN_NOTE = (
     "\n\n# No program plan used (instructions)\n"
-    "The app has already told the student, above your answer, that no program plan was used and that the courses\n"
-    "come from a search, not from an official list of required courses; do not repeat that. Call them the courses\n"
-    "the search found (搜到的课). Never call them core, required or foundational courses (核心课、必修课、基础课),\n"
-    "even if the student's question does. If the student asks which courses a program requires, say in one short\n"
-    "sentence that these records do not show that; answer prerequisite questions from the evidence as usual."
+    "The app has told the student, above your answer, that no program plan was used and that the courses\n"
+    "come from a search, not from an official list of required courses; do not repeat that. Never call these\n"
+    "courses core, required or foundational (核心课、必修课、基础课), even if the student's question does. If the\n"
+    "student asks which courses a program requires, say in one short sentence that these records do not show that,\n"
+    "then introduce the courses found, each with its code and name; answer prerequisite questions from the\n"
+    "evidence as usual."
 )
 
 # A message in plain English letters with one of these words is an English sentence; they are rare in course names,
