@@ -269,6 +269,7 @@ def test_two_programs_named_answer_as_a_search(world, route, payload):
     ("aai-ms", "aai-ms-boston-2026-2027-connect", ["总共 43 学分", "3.000"]),
     ("cs-ms", "cs-ms-boston-2026-2027-standard", ["32 semester hours", "3.000"]),
     ("cs-ms", "cs-ms-boston-2026-2027-align", ["36–44 semester hours", "3.000"]),
+    ("ds-ms", "ds-ms-boston-2026-2027-standard", ["32 学分", "3.000"]),
     *(("ds-ms", f"ds-ms-boston-2026-2027-standard-{name}", ["32 学分", "3.000"])
       for name in ("computer-science", "data-design-visualization", "engineering-theory-modeling")),
     ("info-ms", "info-ms-boston-2026-2027-standard-general", ["32 学分", "3.000"]),

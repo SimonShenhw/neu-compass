@@ -2173,6 +2173,246 @@
   },
   {
     "seed": "boston_2026_2027_extended_rules.json",
+    "plan_id": "ds-ms-boston-2026-2027-standard",
+    "data_kind": "synthetic_only_not_real_transcript",
+    "courses": [
+      {
+        "course_id": "synthetic-DS-5110",
+        "code": "DS 5110",
+        "name": "Synthetic DS 5110",
+        "credits": 4
+      },
+      {
+        "course_id": "synthetic-DS-5220",
+        "code": "DS 5220",
+        "name": "Synthetic DS 5220",
+        "credits": 4
+      },
+      {
+        "course_id": "synthetic-EECE-7205",
+        "code": "EECE 7205",
+        "name": "Synthetic EECE 7205",
+        "credits": 4
+      },
+      {
+        "course_id": "synthetic-CS-6140",
+        "code": "CS 6140",
+        "name": "Synthetic CS 6140",
+        "credits": 4
+      },
+      {
+        "course_id": "synthetic-EECE-5360",
+        "code": "EECE 5360",
+        "name": "Synthetic EECE 5360",
+        "credits": 12
+      },
+      {
+        "course_id": "synthetic-DS-5500",
+        "code": "DS 5500",
+        "name": "Synthetic DS 5500",
+        "credits": 4
+      },
+      {
+        "course_id": "synthetic-DS-7995",
+        "code": "DS 7995",
+        "name": "Synthetic DS 7995",
+        "credits": null
+      },
+      {
+        "course_id": "synthetic-CS-5800",
+        "code": "CS 5800",
+        "name": "Synthetic CS 5800",
+        "credits": 4
+      }
+    ],
+    "result": {
+      "root": {
+        "kind": "all_of",
+        "label": "MSDS 共享核心片段",
+        "status": "unknown",
+        "reasons": [],
+        "reasons_omitted": 0,
+        "counted": [
+          "DS 5110",
+          "CS 5800",
+          "EECE 7205",
+          "CS 6140",
+          "DS 5500"
+        ],
+        "possible": [],
+        "missing": [],
+        "missing_omitted": 0,
+        "shortfall": {},
+        "children": [
+          {
+            "kind": "course",
+            "label": "Programming with Data",
+            "status": "met",
+            "reasons": [],
+            "reasons_omitted": 0,
+            "counted": [
+              "DS 5110"
+            ],
+            "possible": [],
+            "missing": [],
+            "missing_omitted": 0,
+            "shortfall": {},
+            "children": []
+          },
+          {
+            "kind": "any_of",
+            "label": "Algorithms 二选一",
+            "status": "met",
+            "reasons": [],
+            "reasons_omitted": 0,
+            "counted": [
+              "CS 5800",
+              "EECE 7205"
+            ],
+            "possible": [],
+            "missing": [],
+            "missing_omitted": 0,
+            "shortfall": {},
+            "children": [
+              {
+                "kind": "course",
+                "label": "Algorithms",
+                "status": "met",
+                "reasons": [],
+                "reasons_omitted": 0,
+                "counted": [
+                  "CS 5800"
+                ],
+                "possible": [],
+                "missing": [],
+                "missing_omitted": 0,
+                "shortfall": {},
+                "children": []
+              },
+              {
+                "kind": "course",
+                "label": "Computer Engineering",
+                "status": "met",
+                "reasons": [],
+                "reasons_omitted": 0,
+                "counted": [
+                  "EECE 7205"
+                ],
+                "possible": [],
+                "missing": [],
+                "missing_omitted": 0,
+                "shortfall": {},
+                "children": []
+              }
+            ]
+          },
+          {
+            "kind": "any_of",
+            "label": "Machine Learning 二选一",
+            "status": "met",
+            "reasons": [],
+            "reasons_omitted": 0,
+            "counted": [
+              "CS 6140"
+            ],
+            "possible": [],
+            "missing": [],
+            "missing_omitted": 0,
+            "shortfall": {},
+            "children": [
+              {
+                "kind": "course",
+                "label": "Machine Learning",
+                "status": "met",
+                "reasons": [],
+                "reasons_omitted": 0,
+                "counted": [
+                  "CS 6140"
+                ],
+                "possible": [],
+                "missing": [],
+                "missing_omitted": 0,
+                "shortfall": {},
+                "children": []
+              },
+              {
+                "kind": "course",
+                "label": "Machine Learning and Pattern Recognition",
+                "status": "missing",
+                "reasons": [],
+                "reasons_omitted": 0,
+                "counted": [],
+                "possible": [],
+                "missing": [
+                  "EECE 5644"
+                ],
+                "missing_omitted": 0,
+                "shortfall": {},
+                "children": []
+              }
+            ]
+          },
+          {
+            "kind": "course",
+            "label": "Interdisciplinary Capstone",
+            "status": "met",
+            "reasons": [],
+            "reasons_omitted": 0,
+            "counted": [
+              "DS 5500"
+            ],
+            "possible": [],
+            "missing": [],
+            "missing_omitted": 0,
+            "shortfall": {},
+            "children": []
+          },
+          {
+            "kind": "condition",
+            "label": "共享 core 累计 GPA 至少 3.000；总要求 32 学分、最低 GPA 3.000，选 Co-op 可能要更多学分；此处不计算个人成绩。",
+            "status": "unknown",
+            "reasons": [
+              "文字条件，草案不判断：共享 core 累计 GPA 至少 3.000；总要求 32 学分、最低 GPA 3.000，选 Co-op 可能要更多学分；此处不计算个人成绩。"
+            ],
+            "reasons_omitted": 0,
+            "counted": [],
+            "possible": [],
+            "missing": [],
+            "missing_omitted": 0,
+            "shortfall": {},
+            "children": []
+          },
+          {
+            "kind": "unmodeled",
+            "label": "Concentration 选修组、Co-op 条件与个体学院政策未完整建模。",
+            "status": "unknown",
+            "reasons": [
+              "方案里这部分没有建模：Concentration 选修组、Co-op 条件与个体学院政策未完整建模。"
+            ],
+            "reasons_omitted": 0,
+            "counted": [],
+            "possible": [],
+            "missing": [],
+            "missing_omitted": 0,
+            "shortfall": {},
+            "children": []
+          }
+        ]
+      },
+      "unplaced": [
+        "DS 5220",
+        "EECE 5360",
+        "DS 7995"
+      ],
+      "summary_counts": {
+        "met": 2,
+        "missing": 0,
+        "unknown": 0
+      }
+    }
+  },
+  {
+    "seed": "boston_2026_2027_extended_rules.json",
     "plan_id": "info-ms-boston-2026-2027-standard-general",
     "data_kind": "synthetic_only_not_real_transcript",
     "courses": [

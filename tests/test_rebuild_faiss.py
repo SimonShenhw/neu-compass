@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -356,4 +357,97 @@ def test_incremental_torn_index_set_rebuilds(seeded_db: Path, tmp_path: Path) ->
     counts = rebuild(db_path=seeded_db, index_path=out_dir, embedder=_DeterministicEmbedder(), incremental=True)
     assert counts["fallback_full"] is True and counts["fallback_reason"] == "unreadable_or_corrupt_index"
     assert FaissIndex.load(out_dir, verify_checksums=True).count == 2
+
+
+# === --status pending must not drop already-indexed courses ===
+
+
+class _CountingEmbedder(_DeterministicEmbedder):
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def encode(self, texts: list[str], *, normalize: bool = True) -> np.ndarray:
+        self.calls += 1
+        return super().encode(texts, normalize=normalize)
+
+
+def _snapshot(directory: Path) -> dict[str, bytes]:
+    return {p.name: p.read_bytes() for p in sorted(directory.iterdir()) if p.is_file()}
+
+
+@pytest.mark.parametrize("incremental", [False, True])
+def test_status_pending_refused_when_indexed_courses_exist(
+    seeded_db: Path, tmp_path: Path, incremental: bool,
+) -> None:
+    out_dir = tmp_path / "faiss_idx"
+    rebuild(db_path=seeded_db, index_path=out_dir, embedder=_DeterministicEmbedder())
+    before = _snapshot(out_dir)
+    embedder = _CountingEmbedder()
+    with pytest.raises(ValueError, match="--all --incremental") as exc:
+        rebuild(db_path=seeded_db, index_path=out_dir, embedder=embedder,
+                status_filter="pending", incremental=incremental)
+    assert "2" in str(exc.value) and "mark_pending_indexed" in str(exc.value)
+    assert embedder.calls == 0
+    assert _snapshot(out_dir) == before
+
+
+def test_cli_status_pending_exits_2_with_hint(
+    seeded_db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    import scripts.rebuild_faiss as mod
+
+    out_dir = tmp_path / "faiss_idx"
+    rebuild(db_path=seeded_db, index_path=out_dir, embedder=_DeterministicEmbedder())
+    before = _snapshot(out_dir)
+    embedder = _CountingEmbedder()
+    monkeypatch.setattr(mod, "BGEM3Embedder", lambda: embedder)
+    monkeypatch.setattr(sys, "argv", [
+        "rebuild_faiss.py", "--db-path", str(seeded_db), "--index-path", str(out_dir),
+        "--model-name", "BAAI/bge-m3", "--status", "pending", "--incremental",
+    ])
+    assert mod.cli() == 2
+    err = capsys.readouterr().err
+    assert "--all --incremental" in err and "mark_pending_indexed" in err
+    assert "Traceback" not in err
+    assert embedder.calls == 0 and _snapshot(out_dir) == before
+
+
+@pytest.mark.parametrize(("status_filter", "incremental", "expected_ids"), [
+    ("indexed", False, {"c-1", "c-2"}),
+    ("indexed", True, {"c-1", "c-2"}),
+    (None, False, {"c-1", "c-2", "c-pending"}),
+    (None, True, {"c-1", "c-2", "c-pending"}),
+])
+def test_allowed_filters_still_run(
+    seeded_db: Path, tmp_path: Path, status_filter: str | None, incremental: bool, expected_ids: set[str],
+) -> None:
+    out_dir = tmp_path / "faiss_idx"
+    rebuild(db_path=seeded_db, index_path=out_dir, embedder=_DeterministicEmbedder())
+    rebuild(db_path=seeded_db, index_path=out_dir, embedder=_DeterministicEmbedder(),
+            status_filter=status_filter, incremental=incremental)
+    assert set(FaissIndex.load(out_dir, verify_checksums=True).course_ids) == expected_ids
+
+
+def test_default_status_still_runs(seeded_db: Path, tmp_path: Path) -> None:
+    out_dir = tmp_path / "faiss_idx"
+    assert rebuild(db_path=seeded_db, index_path=out_dir, embedder=_DeterministicEmbedder())["embedded"] == 2
+
+
+@pytest.mark.parametrize("incremental", [False, True])
+def test_status_pending_allowed_right_after_fresh_ingest(tmp_path: Path, incremental: bool) -> None:
+    """Nothing indexed yet (or only indexed rows without text): pending-only index loses nothing."""
+    db_path = tmp_path / "fresh.db"
+    init_database(db_path)
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    repo = CourseRepository(conn)
+    repo.insert(Course(course_id="p-1", primary_code="CS 5010", primary_name="PDP"), raw_text="pending body")
+    repo.insert(Course(course_id="i-empty", primary_code="CS 5200", primary_name="DB"))  # indexed, no text
+    repo.mark_indexed("i-empty")
+    conn.commit()
+    conn.close()
+    out_dir = tmp_path / "faiss_idx"
+    rebuild(db_path=db_path, index_path=out_dir, embedder=_DeterministicEmbedder(),
+            status_filter="pending", incremental=incremental)
+    assert set(FaissIndex.load(out_dir).course_ids) == {"p-1"}
 

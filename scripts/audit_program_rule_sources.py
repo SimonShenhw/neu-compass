@@ -149,6 +149,12 @@ class TablesChangedError(ValueError):
     """Its message carries only the new fingerprint. 中文：报错里只带新指纹，命令行照样打出来。"""
 
 
+def page_totals(content: bytes) -> tuple[list[str], list[str]]:
+    """Every total-hours and minimum-GPA figure on the page. 中文：页面上写的总学分和最低 GPA，全部取出。"""
+    text = " ".join(BeautifulSoup(content, "html.parser", from_encoding="utf-8").get_text(" ").split())
+    return re.findall(r"(\d+) total semester hours required", text), re.findall(r"Minimum (\d\.\d+) GPA required", text)
+
+
 def tables_fingerprint(tables: dict) -> str:
     return hashlib.sha256(json.dumps(tables, ensure_ascii=False).encode()).hexdigest()
 
@@ -220,9 +226,7 @@ def audit_aai(plan: ProgramPlan, tables: dict, content: bytes) -> list[str]:
             raise ValueError("AAI alternatives differ in credits")
         return values.pop() if node.kind == "any_of" else sum(worth(c) for c in node.children if c.kind != "optional")
 
-    text = " ".join(BeautifulSoup(content, "html.parser", from_encoding="utf-8").get_text(" ").split())
-    totals = re.findall(r"(\d+) total semester hours required", text)
-    gpas = re.findall(r"Minimum (\d\.\d+) GPA required", text)
+    totals, gpas = page_totals(content)
     stack = [plan.requirements]
     while stack:
         node = stack.pop()
@@ -249,6 +253,27 @@ def audit_aai(plan: ProgramPlan, tables: dict, content: bytes) -> list[str]:
         raise ValueError("Source/curated mismatch: AAI total semester hours or GPA")
     return ["whole rule tree: kinds, codes, amounts, pools and order", "credits and GPA written in labels",
             f"total {totals[0]} semester hours, GPA {gpas[0]}"]
+
+
+def ds_total_and_gpa(plan: ProgramPlan, content: bytes) -> list[str]:
+    """Everything is required; the page's total hours and minimum GPA are stated once, and no other label mentions them.
+    中文：根节点是全都要；总学分和最低 GPA 照页面写一次，整份方案别处不再提总要求和 GPA。"""
+    assert_equal(plan.requirements.kind, "all_of", "DS root kind")
+    totals, gpas = page_totals(content)
+    stack, labels = [plan.requirements], ""
+    while stack:
+        node = stack.pop()
+        stack.extend(node.children)
+        labels += node.label + "\n"
+    if len(totals) != 1 or len(gpas) != 1:
+        raise ValueError("Source/curated mismatch: DS total semester hours or GPA on the page")
+    gpa = re.escape(gpas[0]) + r"(?!\d)"
+    rest, found = re.subn(rf"总要求 {totals[0]} 学分、最低 GPA {gpa}", "", labels, count=1)
+    # The core GPA may repeat the minimum. 中文：core 的 GPA 可以再写一遍，数字一样。
+    rest = re.sub(rf"core 累计 GPA 至少 {gpa}", "", rest)
+    if not found or re.search("总要求|GPA", rest):
+        raise ValueError("Source/curated mismatch: DS total semester hours or GPA")
+    return [f"total {totals[0]} semester hours, GPA {gpas[0]}"]
 
 
 def audit_plan(plan: ProgramPlan, source_dir: Path) -> dict:
@@ -288,6 +313,29 @@ def audit_plan(plan: ProgramPlan, source_dir: Path) -> dict:
         assert_equal(elective.min_credits, groups[0][0], "CS elective credits")
         assert_equal((elective.subject_codes, elective.excluded_course_codes), ([], []), "CS extra filters")
         checks.extend(["breadth: 25 codes / 3 areas / 3 courses / 12 credits / 2 areas minimum", "electives: 12 credits / explicit codes and numeric interval"])
+    elif plan.program_id == "ds-ms" and plan.pathway == "standard" and plan.concentration is None:
+        # Page rows starting with "or" are alternatives to the row above. 中文：以 or 开头的行是上一行的备选。
+        source_core: list[tuple[str, ...]] = []
+        for row in tables["Data Science Core"]:
+            if not row_codes(row):
+                continue
+            if row.startswith("or "):
+                if not source_core:
+                    raise ValueError("Unattached DS core alternative")
+                source_core[-1] += tuple(row_codes(row))
+            else:
+                source_core.append(tuple(row_codes(row)))
+
+        def core_group(node) -> tuple[str, ...]:
+            if node.kind == "course":
+                return (node.course_code,)
+            if node.kind == "any_of" and all(child.kind == "course" for child in node.children):
+                return tuple(child.course_code for child in node.children)
+            raise ValueError("Unexpected DS core node")
+
+        plan_core = [core_group(node) for node in children if node.kind not in ("condition", "unmodeled")]
+        assert_equal(plan_core, source_core, "DS core groups")
+        checks = ["core groups with OR alternatives", *ds_total_and_gpa(plan, content)]
     elif plan.program_id == "ds-ms" and plan.pathway == "standard" and plan.concentration in DS_HEADINGS:
         rows = tables[DS_HEADINGS[plan.concentration]]
         groups = credit_groups(rows)
@@ -304,7 +352,8 @@ def audit_plan(plan: ProgramPlan, source_dir: Path) -> dict:
             stack.extend(node.children)
         start = rows.index("Optional Co-op")
         assert_equal(set(coop_codes), {code for row in rows[start + 1:] for code in row_codes(row)}, "DS optional co-op codes")
-        checks = [f"concentration groups: {[(amount, len(codes)) for amount, codes in groups]}", "optional co-op pool"]
+        checks = [f"concentration groups: {[(amount, len(codes)) for amount, codes in groups]}", "optional co-op pool",
+                  *ds_total_and_gpa(plan, content)]
     elif plan.program_id == "info-ms" and plan.pathway == "standard" and plan.concentration == "general":
         options = next(node for node in children if node.kind == "any_of")
         assert_equal([branch.label for branch in options.children], ["Coursework Option", "Project Option", "Thesis Option"], "INFO alternatives")
