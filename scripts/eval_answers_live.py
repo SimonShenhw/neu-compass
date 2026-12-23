@@ -363,7 +363,7 @@ def conflict_values(records: list[dict]) -> tuple:
     return tuple(conflicts)
 
 
-PLAN_BLOCK_HEADER = "# Selected program plan (JSON DATA)\n"
+PLAN_BLOCK_HEADER = "# Program plan (JSON DATA)\n"
 
 
 def _rule_codes(node, found: set[str]) -> set[str]:

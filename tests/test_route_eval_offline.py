@@ -179,6 +179,21 @@ def test_context_from_actual_prompt_matches_fixed_evidence_for_multiple_courses(
         assert actual == fixed and set(actual.course_codes) == {"CS 9001", "CS 9002"}
 
 
+def test_history_with_a_rare_line_separator_counts_as_shown():
+    """The prompt escapes U+2028 since 4.12, so the harness must compare with the same quoting. 中文：4.12 起历史里的
+    U+2028 会转义，评测比对时也要用同一种写法。"""
+    from fastapi.testclient import TestClient
+
+    from eval.route_eval import execute_turn, load_cases
+    from eval.route_world import SyntheticWorld
+
+    turn = load_cases()["cases"][0]["turns"][0]
+    with SyntheticWorld() as world, TestClient(world.app) as client:
+        messages = [{"role": "user", "content": "CS 9001\u2028second line"},
+                    {"role": "assistant", "content": "Synthetic answer", "evidence": []}]
+        assert execute_turn(world, client, turn, messages, "opt06-history")["history_in_prompt"] is True
+
+
 def test_real_database_connection_is_never_used_and_only_eval_logs_change(monkeypatch, report):
     import api.dependencies as dependencies
     from eval.route_eval import load_cases, run_eval

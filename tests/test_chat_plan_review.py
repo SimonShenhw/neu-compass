@@ -36,7 +36,7 @@ def hits_for(*codes):
 
 
 def plan_block(prompt):
-    return json.loads(prompt.split("# Selected program plan (JSON DATA)\n", 1)[1].split("\n\n# Conversation history", 1)[0])
+    return json.loads(prompt.split("# Program plan (JSON DATA)\n", 1)[1].split("\n\n# Conversation history", 1)[0])
 
 
 def walk(node, path=()):
@@ -144,11 +144,11 @@ def test_the_rules_budget_counts_the_emitted_characters():
 
 def test_prompt_rules_use_the_positions_and_never_overclaim_the_plan_year():
     text = " ".join(PROMPT_TEMPLATE.split())
-    for phrase in ("placements gives each retrieved course's positions", "A course the plan names gets no open_pool position",
+    for phrase in ("placements gives each found course's positions", "A course the plan names gets no open_pool position",
                    "No positions means the plan neither names nor covers the course", "If placements_not_shown is true",
                    "name them only to state that rule", "not the student's own rule unless the student named that year",
                    "never call it unrecorded or not applicable", "never present one as that year's rule",
-                   "another catalog year that has an entry here, explain that entry as that year's course block",
+                   "another catalog year that has an entry here, explain that entry as that year's course listing",
                    "only the program can confirm it",
                    "If placements_not_shown is true, do not work positions out yourself; point to the 「所选方案与课程位置」 "
                    "section under the answer.",
@@ -180,7 +180,7 @@ def test_prompt_names_the_programs_page_without_linking_it():
     assert label
     rules = " ".join(PROMPT_TEMPLATE.split())
     assert (f"point to this app's Programs page ({label[1]}, in the sidebar, or in the menu on a phone; "
-            "do not link it: answer links go only to catalog_url) for the version-scoped requirement rules.") in rules
+            "do not link it) for the program's requirements.") in rules
     assert f"point to the Programs page ({label[1]}; do not link it)." in rules
     assert "it has no URL" not in rules and "no URL)" not in rules
 

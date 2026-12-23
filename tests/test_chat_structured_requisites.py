@@ -472,15 +472,15 @@ def test_editions_not_shown_reaches_the_prompt(empty_db):
 def test_rules_for_year_scoped_requisites():
     rules = " ".join(PROMPT_TEMPLATE.split())
     for sentinel in (
-        "one entry per catalog year, newest first (editions_not_shown counts older recorded years left out)",
+        "one entry per catalog year, newest first",
         "Treat one year's rule as the student's only if the student named that catalog year in this conversation",
         "an entry or start term (e.g. Fall 2026) is not a catalog year, so never map one to the other",
         "if they differ, say so briefly and ask which catalog year applies to the student",
-        "If the student names a catalog year that has no entry here, say these records give no rule for that year",
+        "If the student names a catalog year that has no entry here, say this site shows no rule for that year",
         "and never give another year's rule as theirs",
-        "all_of means every branch is required and any_of means any one branch is enough",
+        "all_of means every branch is required, any_of means any one branch is enough",
         "A corequisite is a separate requirement, not a course to finish first",
-        "status not_listed: that year's course block lists none, which does not prove there is no requirement",
+        "status not_listed: that year's course listing gives none, which does not prove there is no requirement",
         "give its clause_text as recorded (say so when clause_truncated is true;",
         "an empty or whitespace-only clause_text means the label has no text after it) and say it needs checking",
         "Never say the student is eligible, meets or has met a requirement, or can register",
@@ -505,7 +505,7 @@ def test_rules_for_year_scoped_requisites():
 # --- API ----------------------------------------------------------------------------------------
 
 def courses_json(prompt):
-    block = prompt.split("# Retrieved course evidence (JSON DATA)\n", 1)[1]
+    block = prompt.split("# Courses found (JSON DATA)\n", 1)[1]
     return json.loads(block.rsplit("\n\nAnswer:", 1)[0])
 
 
@@ -527,7 +527,7 @@ def test_chat_meta_course_page_and_prompt_share_the_year_rules(api_client):
     CourseRequisiteRepository(conn).store(document("2025-2026", prerequisite="CS 5004"))
     CourseRequisiteRepository(conn).store(document("2026-2027"))
     meta, prompt = capture_chat(api_client)
-    assert meta["prompt_version"] == "4.11"
+    assert meta["prompt_version"] == "4.12"
     evidence = meta["results"][0]["answer_evidence"]
     assert [edition["catalog_year"] for edition in evidence["requisites"]["editions"]] == ["2026-2027", "2025-2026"]
     assert "requisites_differ_by_catalog_year" in evidence["warnings"]

@@ -526,7 +526,7 @@ One JSON object per line. Order of object types:
 
 1. **First line — meta**:
    ```json
-   {"type": "meta", "matched_via": "hybrid", "retrieval_ms": 47.8, "prompt_version":"4.11", "results": [{"course_id":"neu-ds-5220","primary_code":"DS 5220","primary_name":"Supervised ML","score":0.62,"answer_evidence":{"catalog":null,"field_evidence":[],"source_review_ids":[],"missing_fields":["professor"],"warnings":["catalog_source_unavailable"],"requisites":{"storage":"available","editions":[],"editions_omitted":0,"unusable_records":0}}}]}
+   {"type": "meta", "matched_via": "hybrid", "retrieval_ms": 47.8, "prompt_version":"4.12", "results": [{"course_id":"neu-ds-5220","primary_code":"DS 5220","primary_name":"Supervised ML","score":0.62,"answer_evidence":{"catalog":null,"field_evidence":[],"source_review_ids":[],"missing_fields":["professor"],"warnings":["catalog_source_unavailable"],"requisites":{"storage":"available","editions":[],"editions_omitted":0,"unusable_records":0}}}]}
    ```
    Render evidence bubbles before tokens land. The server sends `prompt_version` even on
    fixed responses and includes `answer_evidence` on every returned course.

@@ -221,8 +221,8 @@ def test_saved_answer_and_returned_history(world, monkeypatch):
 
 def test_original_prompt_digest():
     prompt = build_prompt(ZH, [], program_prefix="DS", program_name="Test DS", retrieval_mode="empty")
-    assert PROMPT_VERSION == "4.11"
-    assert hashlib.sha256(prompt.encode()).hexdigest() == "7ae30ef973c17751b227cb59a152d222ca09991036e10fd381355b52483c64ba"
+    assert PROMPT_VERSION == "4.12"
+    assert hashlib.sha256(prompt.encode()).hexdigest() == "161e4ab2deac9b0550dd91377f31ef311bf153308d22918043cdbd489bb492d8"
 
 
 @pytest.mark.parametrize("payload", [{"query": ZH, "program_id": "ds"}, {"query": EN},
