@@ -36,6 +36,40 @@ def empty_db() -> Iterator[sqlite3.Connection]:
     conn.close()
 
 
+@pytest.fixture
+def traced_sqlite(monkeypatch):
+    """Returns use(old) -> list of statements later run on new connections to files (not on :memory: ones).
+
+    old=True reproduces, with this real SQLite, the SQLite met in production that counts the built-in JSON functions
+    as untrusted: each connection gets same-name functions registered, which a schema may not use once
+    trusted_schema is OFF. They give the built-ins' results, so integrity checks of JSON indexes still agree.
+    中文：old=True 用真的 SQLite 重现线上碰到的、把自带 JSON 函数算作不可信的版本：每个连接登记同名函数，
+    开关一开表结构就不许用它们；结果照抄自带函数，JSON 索引的完整性检查照样对得上。
+    """
+    connect = sqlite3.connect
+    builtin = connect(":memory:", check_same_thread=False)
+
+    def use(old: bool) -> list[str]:
+        statements: list[str] = []
+
+        def tracked(*args, **kwargs):
+            conn = connect(*args, **kwargs)
+            if old:
+                conn.create_function("json_extract", 2, lambda doc, path: builtin.execute(
+                    "SELECT json_extract(?, ?)", (doc, path)).fetchone()[0], deterministic=True)
+                conn.create_function("json_valid", 1, lambda doc: builtin.execute(
+                    "SELECT json_valid(?)", (doc,)).fetchone()[0], deterministic=True)
+            if (args[0] if args else kwargs["database"]) != ":memory:":
+                conn.set_trace_callback(statements.append)
+            return conn
+
+        monkeypatch.setattr(sqlite3, "connect", tracked)
+        return statements
+
+    yield use
+    builtin.close()
+
+
 # ---------------------------------------------------------------------------
 # API test helpers
 # ---------------------------------------------------------------------------

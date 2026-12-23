@@ -11,10 +11,12 @@ part of one, whose table is missing or unreadable (or whose input section could 
 counts only; --details adds lists of course codes (bounded per department) and plan IDs.
 
 The copy is opened like release_preflight.py opens it: an existing local file without -wal/-shm/
--journal sidecars, mode=ro&immutable=1, query_only, trusted_schema=OFF, a time/VM-step budget, one
-BEGIN snapshot, and a fingerprint compared before and after. Before any row is read, integrity_check
-refuses a damaged file (pages shared between tables, a table whose b-tree disagrees with its indexes, a
-file cut short), which could otherwise show another table's bytes under an allowed name, and PRAGMA
+-journal sidecars, mode=ro&immutable=1, query_only, trusted_schema=OFF (some SQLite versions,
+like 3.40.1, count the built-in JSON functions as untrusted and then cannot read this project's schema,
+so it is first tried on an empty database and left off if that fails), a time/VM-step budget, one BEGIN
+snapshot, and a fingerprint compared before and after. Before any row is read, integrity_check refuses a
+damaged file (pages shared between tables, a table whose b-tree disagrees with its indexes, a file cut
+short), which could otherwise show another table's bytes under an allowed name, and PRAGMA
 table_list/table_xinfo say which data tables are ordinary tables whose read columns are stored columns;
 views, virtual tables and generated columns are never read. A SQLite authorizer then allows only the
 listed columns of the course, catalog, requisite and program tables and denies everything else, including
@@ -34,9 +36,11 @@ applicable, and a partial plan is never counted as complete.
 not_checked 并带原因码，不会把「没查」写成「查了、没问题」；任何一处 not_checked 或 failed，
 complete 都是 false。默认只输出汇总计数；--details 才附上课程代码（按院系各自限量）和方案 ID。
 打开方式与 release_preflight.py 相同：已存在、无旁文件的本地副本，mode=ro&immutable=1、query_only、
-trusted_schema=OFF、执行预算、一次 BEGIN 快照，前后核对文件指纹。读任何一行之前，integrity_check
-拒绝损坏的文件（页被几张表共用、表的 b-tree 和自己的索引对不上、文件被截断；否则可能以允许的名字
-读到别的表的字节），再用 PRAGMA table_list/table_xinfo 确认要读的表是普通表、要读的列是存储列；
+trusted_schema=OFF（有的 SQLite 版本，比如 3.40.1，把自带 JSON 函数也算作不可信，开了就读不了
+本项目的表结构；所以先在空库上试，不行就不开）、执行预算、一次 BEGIN 快照，前后核对文件指纹。
+读任何一行之前，integrity_check 拒绝损坏的文件（页被几张表共用、表的 b-tree 和自己的索引对不上、
+文件被截断；否则可能以允许的名字读到别的表的字节），再用 PRAGMA table_list/table_xinfo 确认要读的表
+是普通表、要读的列是存储列；
 视图、虚拟表、生成列一概不读。之后 SQLite 授权回调只允许读列出的课程、目录、先修和培养方案表的
 指定列，其余一律拒绝，包括 SQL 函数、PRAGMA 和经由视图/触发器的读取。这些检查都按名字：用户表
 （users、query_log、Co-op、聊天回答、反馈）和 courses.raw_text 从不查询（只有完整性检查会读到它们
@@ -70,7 +74,7 @@ from schemas.course import COURSE_CODE_PATTERN, Course  # noqa: E402
 from schemas.course_requisite_document import CourseRequisiteDocument  # noqa: E402
 from schemas.program_plan import ProgramPlan  # noqa: E402
 from scripts.release_preflight import (  # noqa: E402
-    MAX_DB_BYTES, Inputs, PreflightError, _existing, _sidecars_absent,
+    MAX_DB_BYTES, Inputs, PreflightError, _existing, _sidecars_absent, restrict_schema,
 )
 
 FORMAT_VERSION = 1
@@ -622,7 +626,7 @@ def _prepare(conn: sqlite3.Connection, reads: _Reads, budget: dict) -> dict[str,
     conn.row_factory = sqlite3.Row
     conn.text_factory = _text
     conn.execute("PRAGMA query_only=ON")
-    conn.execute("PRAGMA trusted_schema=OFF")
+    restrict_schema(conn)
     deadline, steps = time.monotonic() + DEADLINE_SECONDS, 0
 
     def bounded():

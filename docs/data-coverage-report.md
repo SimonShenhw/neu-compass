@@ -13,7 +13,7 @@
 
 - 输入必须是**已经存在的独立离线副本**，旁边不能有 `-wal`／`-shm`／`-journal`（指向别处的符号链接也算）。和 [发布预检](release-preflight.md) 一样：不要直接指向 NAS 或开发运行库；副本由获准操作者建立、确认不再被改写；**不要为了让检查通过去删 WAL／SHM**。
 - 打开前就拒绝、只给固定原因码的情况：UNC／device 路径（`nonlocal_input_path`）；路径或上级目录里有符号链接、文件名以 `.env` 开头（不分大小写，`.envrc`、`.env.local` 都算）（`unsafe_input_path`）；不是普通文件，比如目录（`input_kind_mismatch`）；0 字节或超过 512 MiB（`input_size_budget`）；不存在（`database_copy_missing`，不会被创建）；读不了（`database_copy_unreadable`）；有旁文件（`offline_copy_sidecars_present`）；本机 SQLite 低于 3.37、没有 `PRAGMA table_list`（`sqlite_version_unsupported`）。
-- 打开方式与发布预检相同：`mode=ro&immutable=1`、`query_only`、`trusted_schema=OFF`、60 秒／5 亿 VM 步的执行预算、一次 `BEGIN` 快照；开始前和结束后各算一次文件指纹，副本中途变了就整份不报（`inputs_changed_during_check`）。打不开是 `database_open_failed`，不是 SQLite 库是 `database_error`，预算用完是 `sqlite_budget`，没通过完整性检查（见下一节）是 `database_integrity_failed`。
+- 打开方式与发布预检相同：`mode=ro&immutable=1`、`query_only`、`trusted_schema=OFF`（有的 SQLite 把自带的 JSON 函数也算作不可信，比如 3.40.1，开了就读不了本项目的表结构；脚本先在空的内存库上试，读不了就不开）、60 秒／5 亿 VM 步的执行预算、一次 `BEGIN` 快照；开始前和结束后各算一次文件指纹，副本中途变了就整份不报（`inputs_changed_during_check`）。打不开是 `database_open_failed`，不是 SQLite 库是 `database_error`，预算用完是 `sqlite_budget`，没通过完整性检查（见下一节）是 `database_integrity_failed`。
 - 报告是 stdout 上的一份 JSON。没有写文件的选项；重定向时也不要覆盖数据库或其他输入。
 - 退出码：`0` 每一节、节里的每一部分都查了；`2` 报告已生成，但有的节或某一节里的一部分没查（比如某张表不存在）或失败；`1` 没能读这个副本（上面这些原因码，或参数错误、脚本自身出错 `audit_failed`），输出里只有固定的原因码。退出码 0 只说明报告完整，**不说明数据没有缺口**。
 
