@@ -85,6 +85,8 @@ def build_inputs(workspace: Path) -> RehearsalInputs:
         parts.append(f'<h2>{name} Concentration—{college}</h2><table class="sc_courselist">'
             '<tr><td>Complete 4 semester hours</td></tr><tr><td>DS 5110</td></tr>'
             '<tr><td>Optional Co-op</td></tr><tr><td>EEAM 6964</td></tr></table>')
+    # The audit compares every DS plan's stated total with the page's. 中文：核对脚本要比每份 DS 方案写的总学分。
+    parts.append('<p>32 total semester hours required</p><p>Minimum 3.000 GPA required</p>')
     program_meta = _archive(program, ''.join(parts).encode(), url=program_url, title='Data Science, MS (Boston)')
     plans = []
     for concentration, _, _ in concentrations:
@@ -97,6 +99,7 @@ def build_inputs(workspace: Path) -> RehearsalInputs:
             notes='Synthetic incomplete fixture, not an official plan or eligibility evidence.',
             requirements=dict(kind='all_of', label='Synthetic partial rules', children=[
                 dict(kind='select', label='Synthetic selection', course_codes=['DS 5110'], min_credits=4),
+                dict(kind='condition', label='Synthetic 总要求 32 学分、最低 GPA 3.000'),
                 dict(kind='optional', label='Synthetic optional', activate_when='If independently approved',
                     children=[dict(kind='course', label='Synthetic experience', course_code='EEAM 6964')]),
                 dict(kind='unmodeled', label='Unknown complete policy and personal eligibility')])))

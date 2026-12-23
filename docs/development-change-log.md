@@ -7081,6 +7081,47 @@ R7 第一步上线后的线上验收（评审目录 `release_20261101/STEP1_BROW
 
 未部署。没有接口、表结构和数据的改动。
 
+## 66 — 三处小修：重建索引的保护、DS 总学分、INFO Bridge（2026-12-22）
+
+### 范围与原因
+
+- `scripts/rebuild_faiss.py --status pending` 只拿待建的课当目标，已经建过的课会从索引里全部掉出去；脚本说明和 `docs/PLAN_v2.1.md` 却教人这样加新课。线上没有这么跑过。
+- DS「普通方向」那份方案只收了共同的核心课，没写总学分，选了它问「毕业要多少学分」答不出来。
+- INFO 有普通和 Bridge 两份方案。页面选着普通那份时问「INFO Bridge 的必修课」，照普通那份答。
+
+### 已实现
+
+- **重建索引**：库里已有建过索引的课时，`--status` 写 `indexed` 以外的状态会停下、返回 2，并写明加新课该怎么跑：`--all --incremental`，再跑 `mark_pending_indexed.py`。停在读索引、加载模型以前，什么都没动。默认跑法、`--all`、一门都没建过的新库不受影响。
+- **DS 普通方向**：在扩展规则里收同一个 `plan_id` 的新一份，写上总要求 32 学分、最低 GPA 3.000，带来源指纹；核心课跟原来一样。核对脚本认得这一份，四份 DS 都核总学分和 GPA：照页面写一次，别处不许再提；三个具体方向的共同核心跟普通那份相同，由测试保证。
+- **INFO Bridge**：只认两种写法：紧跟在 INFO 名字后面的 Bridge；页面选的是 INFO、句中没点任何项目时单独的 Bridge。认出来以后把这个词拿掉、照原来的流程再判一遍，结果是照 INFO 的方案答、或者按钮里有 INFO，才采用，最后只取 Bridge 那份。否定（不走、没选、without）、对比、拿不准、当动词用（bridge the gap）的都照旧。
+- INFO 写在别处的（「我是 Bridge 的，INFO 的必修课有哪些」）也照旧。同样的写法常用来说「没选 Bridge」，审查时逐个补否定词补不完，所以整类不认。
+- 看不准是不是问方案的句子，点名的路径跟页面选的方案不同时，不再拿页面那份去搜课，给「那份方案／不是问方案，搜课」两个按钮。CS Align、AAI Connect 也一样。
+
+### 修改文件
+
+- `scripts/rebuild_faiss.py`、`scripts/mark_pending_indexed.py`、`scripts/README.md`、`docs/PLAN_v2.1.md`。
+- `data/program_plan_seed/boston_2026_2027_extended_rules.json`、`scripts/audit_program_rule_sources.py`、`scripts/release_rehearsal_fixtures.py`、`scripts/eval_answers_live.py`、`docs/program-plans.md`。
+- `schemas/program_scope.py`、`api/program_scope.py`。
+- 测试：新增 `tests/test_info_bridge.py`；改了重建索引、来源核对、方案和草案快照的测试；几处按序号取 Align 方案的测试改成按路径找，以后种子文件里加方案不会错位。
+
+### 验证记录
+
+- 后端全量：7,045 条通过。手写变异 53 个都抓到。
+- 重建索引真跑过一次：33 门课的小库、真的向量模型，30 门建过、3 门待建。两种会丢课的跑法都返回 2，索引文件一个字节没动；照提示的命令加新课，老的 30 条都在，只新算 3 条。
+- 用存着的官方页面核对扩展规则，六份都过。
+- 另写的 80 句 Bridge 问句（没给写代码的看过）：页面选着普通方案时，该照 Bridge 答的 45 句里，照错方案直接答的原来有 9 句，第一版剩 3 句；之后对着这些题放宽了规则，现在是 0 句，这个 0 不能当盲测的成绩看。「不是 Bridge」和「拿不准」的 35 句没有变化。
+- 旧问句 8,178 句：变了的都在说 INFO Bridge；别的项目页面上一句没变。带按钮的问句每条路点到底，没有出错的，点了 Bridge 的都用 Bridge 那份。
+
+### 已知、未处理
+
+- 判成搜课的句子，附的仍是页面选好的方案，哪怕句子里点名了另一条路径（45 句里 16 句）。CS Align、AAI Connect 也这样，要三条一起改，属于产品逻辑，另提。
+- 不带冠词的动词 bridge（「core courses in INFO bridge business and IT」）会当成路径，少见。
+- 「How many credits does it take…」里的 it 会被当成在追问上一轮，看不准时就不给按钮。原来就这样。
+
+### 发布状态
+
+未部署。没有接口和表结构的改动。上线后要重新导入一次扩展规则文件，DS 普通方向那份才会更新，另外五份不变。
+
 ## 67 — 提示词 4.10：英文问句定成英文；只搜了课时不叫核心课（2026-12-22）
 
 ### 范围与原因

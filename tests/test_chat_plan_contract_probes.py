@@ -7,7 +7,7 @@ import pytest
 from db.program_plan_repository import content_hash
 from schemas.program_plan import ProgramPlan
 from tests.test_chat_plan_core import resolve, selection_data, stored
-from tests.program_plan_support import plans
+from tests.program_plan_support import align_plan, plans
 
 
 def test_python_selection_is_strict_and_the_schema_never_imports_db():
@@ -16,7 +16,7 @@ def test_python_selection_is_strict_and_the_schema_never_imports_db():
     import schemas.plan_selection as module
     from schemas.plan_selection import PlanSelection
     with pytest.raises(ValueError):
-        PlanSelection(**(selection_data(plans()[5]) | {"campus": b"boston"}))
+        PlanSelection(**(selection_data(align_plan()) | {"campus": b"boston"}))
     assert not any(isinstance(node, ast.ImportFrom) and (node.module or "").startswith("db")
                    for node in ast.walk(ast.parse(Path(module.__file__).read_text())))
 
@@ -86,7 +86,7 @@ def test_meta_review_dates_placement_limits_and_ranges_are_validated():
     from schemas.answer_evidence import PlanContext
     from schemas.course import Course
     from schemas.course_program_context import CoursePlacement
-    context = build_plan_context(plans()[5], [Course(course_id="c", primary_code="CS 5800", primary_name="Synthetic")]).model_dump(mode="json")
+    context = build_plan_context(align_plan(), [Course(course_id="c", primary_code="CS 5800", primary_name="Synthetic")]).model_dump(mode="json")
     for changed in ({"checked_on": "1900-01-01"}, {"placements": {"c": context["placements"]["c"] * 5}},
                     {"placements_omitted": {}}, {"placements_omitted": {"c": "not a number"}}):
         with pytest.raises(ValueError):
