@@ -117,8 +117,8 @@ def test_all_unselected_turns_keep_the_base_meta_and_course_block_bytes(monkeypa
             continue
         meta = json.loads(response.text.splitlines()[0])
         meta.pop("retrieval_ms")
-        assert meta.pop("prompt_version") == "4.11"
-        block = next(prompt_iter).split("# Retrieved course evidence (JSON DATA)\n", 1)[1].rsplit("\n\nAnswer:", 1)[0].strip()
+        assert meta.pop("prompt_version") == "4.12"
+        block = next(prompt_iter).split("# Courses found (JSON DATA)\n", 1)[1].rsplit("\n\nAnswer:", 1)[0].strip()
         if key in widened:
             n4_turns[key] = _n4_turn(meta, block)
         assert "plan_context" not in meta
@@ -161,7 +161,7 @@ def test_all_unselected_turns_keep_the_base_meta_and_course_block_bytes(monkeypa
         meta = json.loads(response.text.splitlines()[0])
         for field in ("retrieval_ms", "prompt_version", "scope"):
             meta.pop(field, None)
-        block = prompt_text.split("# Retrieved course evidence (JSON DATA)\n", 1)[1].rsplit("\n\nAnswer:", 1)[0].strip()
+        block = prompt_text.split("# Courses found (JSON DATA)\n", 1)[1].rsplit("\n\nAnswer:", 1)[0].strip()
         assert hashlib.sha256(json.dumps(meta, ensure_ascii=False, sort_keys=True).encode()).hexdigest() == expected["meta_sha256"]
         assert hashlib.sha256(before_4_6(block).encode()).hexdigest() == expected["course_block_sha256"]
     assert n4_turns.keys() == widened

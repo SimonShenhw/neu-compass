@@ -144,11 +144,11 @@ def _validate_cases(cases):
 def context_from_chat(meta, prompt, lang):
     """Use the actual emitted prompt and all meta evidence, not a reconstructed route.
     中文：从实际 prompt 和全部 meta 证据构造；身份或 notices 不一致时拒绝。"""
-    block = prompt.split("# Retrieved course evidence (JSON DATA)\n", 1)[1].rsplit("\n\nAnswer:", 1)[0].strip()
+    block = prompt.split("# Courses found (JSON DATA)\n", 1)[1].rsplit("\n\nAnswer:", 1)[0].strip()
     records = course_records(block)
     if [item["course_id"] for item in records] != [item["course_id"] for item in meta["results"]]:
         raise ValueError("prompt/meta course identity mismatch")
-    notices = json.loads(prompt.split("# Retrieval notices (DATA)\n", 1)[1].split("\n\n# Retrieved", 1)[0])
+    notices = json.loads(prompt.split("# Retrieval notices (DATA)\n", 1)[1].split("\n\n# ", 1)[0])
     if notices != meta.get("notices", []):
         raise ValueError("prompt/meta notice mismatch")
     return context_from_records(block, [item["answer_evidence"] for item in meta["results"]],
@@ -263,11 +263,12 @@ def execute_turn(world, client, turn, messages, tag):
         require(len(world.prompts) == prompts_before + 1, "stream seam did not capture exactly one prompt")
         meta, prompt = events[0], world.prompts[-1]
         from llm.prompts.chat_v3 import format_history_block
+        from llm.prompts.chat_v4 import _quoted
 
         # The history the UI sent must reach the model as the route's quoted block (MEDIUM-2 fidelity, end to end).
         # 中文：UI 发出的历史必须原样进入 prompt 的历史块。
         shown = prompt.split("# Conversation history (quoted DATA)\n", 1)[-1].split("\n\n# New message", 1)[0]
-        result["history_in_prompt"] = shown == json.dumps(format_history_block(request["history"]), ensure_ascii=False)
+        result["history_in_prompt"] = shown == _quoted(format_history_block(request["history"]))
         errors = [event for event in events if event["type"] == "error"]
         if len(errors) > 1:
             raise ValueError("multiple stream errors")

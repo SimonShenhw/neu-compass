@@ -405,7 +405,7 @@ def test_prompt_distinguishes_student_unique_and_equivalent_plans(world):
     def source(**fields):
         _post(world, "/chat", {**question, **fields})
         prompt = world.prompts[-1]
-        data = prompt.split("# Selected program plan (JSON DATA)\n", 1)[1].split("\n\n#", 1)[0]
+        data = prompt.split("# Program plan (JSON DATA)\n", 1)[1].split("\n\n#", 1)[0]
         return json.loads(data)["selection_source"]
 
     assert "only verified plan" in source()

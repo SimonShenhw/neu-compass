@@ -66,7 +66,8 @@ def test_each_seed_rule_projection_preserves_operators_pools_minima_areas_and_co
             for child, result in zip(node.children, projected[node.kind], strict=True):
                 compare(child, result)
         else:
-            assert projected[node.kind] == node.label[:300]
+            assert projected["left_out" if node.kind == "unmodeled" else node.kind] == node.label[:300]
+            assert "unmodeled" not in projected
     for plan in plans():
         compare(plan.requirements, json.loads(format_plan_block(plan))["rules"])
 

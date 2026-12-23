@@ -26,9 +26,9 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "fixtures" / "eval_answers_plan.json"
 REAL_CLIENT = httpx.Client
 CATALOG = "https://catalog.northeastern.edu/course-descriptions/cs/"
-PLAN_HEADER = "# Selected program plan (JSON DATA)\n"
+PLAN_HEADER = "# Program plan (JSON DATA)\n"
 PROGRAM_HEADER = "# Program for this answer (JSON DATA)\n"
-COURSES_HEADER = "# Retrieved course evidence (JSON DATA)\n"
+COURSES_HEADER = "# Courses found (JSON DATA)\n"
 QUESTION_KEYS = {"qid", "lang", "query", "course_ids", "route", "notices"}
 SELECTION_KEYS = {"program_id", "plan_id", "campus", "catalog_year", "pathway", "concentration", "plan_content_sha256"}
 SCOPE_KEYS = ("program_id", "campus", "catalog_year", "pathway", "concentration")
@@ -377,6 +377,20 @@ def test_route_eval_gives_the_checker_the_plan_codes_the_prompt_carries(tmp_path
     plain = {key: value for key, value in question.items() if key != "plan"}
     plain_prompt, plain_context = prepare([plain], {"neu-cs-5800": payload})[0][1:]
     assert context_to_json(context_from_chat(meta, plain_prompt, question["lang"]))["plan_codes"] is None
+
+
+def test_notices_are_read_alone_when_the_no_plan_section_follows():
+    """Since 4.10 a section of instructions can stand between the notices and the courses; all of it was read as JSON.
+    中文：4.10 起通知和课程之间可能多一节说明，以前连这节一起当 JSON 读，直接报错。"""
+    from eval.route_eval import context_from_chat
+    from llm.prompts.chat_v4 import build_prompt
+
+    notices = ["program_schedule_unverified"]
+    prompt = build_prompt("MSCS 有哪些核心课", [], notices=notices, search_note_shown=True)
+    assert "# No program plan used (instructions)" in prompt
+    context_from_chat({"results": [], "notices": notices}, prompt, "zh")
+    with pytest.raises(ValueError, match="prompt/meta notice mismatch"):
+        context_from_chat({"results": [], "notices": []}, prompt, "zh")
 
 
 def test_a_plan_question_needs_the_flag_and_a_plan_run_needs_a_plan(tmp_path, monkeypatch):
