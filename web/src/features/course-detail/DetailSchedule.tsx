@@ -60,31 +60,37 @@ export function DetailSchedule({
   const heading = `${term}课表${schedule.ended ? '（这学期已经结束）' : ''}`;
   const { boston, online, elsewhere } = sectionsByPlace(schedule);
   const none = sections.length === 0 && arranged === 0;
+  const coopOnly = coop && sections.length === 0;
   return (
     <section aria-label={heading} className={styles.schedule}>
       <DetailText kind="heading">{heading}</DetailText>
       <Campus name="波士顿" sections={boston} />
-      {!none && boston.length === 0 && arranged === 0 && (
+      {sections.length > 0 && boston.length === 0 && arranged === 0 && (
         <DetailText>波士顿校区没有班。</DetailText>
       )}
       <Campus name="线上" sections={online} />
       {elsewhere.length > 0 && (
         <DetailText>{`别的校区：${elsewhere.map(([campus, count]) => `${campusLabel(campus)} ${count} 个班`).join('、')}`}</DetailText>
       )}
-      {arranged > 0 && (
+      {coopOnly && (
+        <DetailText>
+          这是 Co-op
+          登记用的课号，不是一门要上的课，公开课表常常不列；登记问项目或 Co-op
+          顾问。
+        </DetailText>
+      )}
+      {arranged > 0 && !coopOnly && (
         <DetailText>
           {`${sections.length > 0 ? '另外还有' : ''}单独安排的，没有固定时间（论文、项目、独立研究这类），要自己联系老师或项目。`}
         </DetailText>
       )}
-      {none && (
-        <DetailText>
-          {`${term}的课表上没有这门课。${coop ? '这是 Co-op 登记用的课号，公开课表常常不列，登记问项目或 Co-op 顾问。' : ''}`}
-        </DetailText>
+      {none && !coopOnly && (
+        <DetailText>{`${term}的课表上没有这门课。`}</DetailText>
       )}
       {past.length > 0 && (
         <DetailText>{pastText(schedule, MAX_PAST)}</DetailText>
       )}
-      {none && past.length === 0 && past_since && (
+      {none && !coopOnly && past.length === 0 && past_since && (
         <DetailText>{`往前查到 ${termLabel(past_since)}，课表上都没有。`}</DetailText>
       )}
       <DetailText kind="note">

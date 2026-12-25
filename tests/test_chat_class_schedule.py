@@ -11,10 +11,11 @@ import pytest
 from api.dependencies import get_chat_stream_fn, get_class_schedule
 from llm.prompts import chat_v4
 from llm.prompts.chat_v4 import build_prompt, format_courses_block, format_plan_block
+from llm.prompts.schedule_block import COOP, course_classes, leaf_classes
 from rag.answer_evidence import build_answer_evidence, build_plan_context, course_answer_evidence
 from rag.class_schedule import named_codes, open_pool_codes
 from rag.retriever import SearchHit
-from schemas.class_schedule import ClassSchedule
+from schemas.class_schedule import ClassSchedule, CourseClasses
 from schemas.course import Course
 from schemas.program_plan import ProgramPlan, RequirementNode
 from tests.program_plan_support import align_plan
@@ -120,7 +121,7 @@ def test_plan_courses_are_sorted_by_where_they_have_a_class(plan):
     core, old, coop, thesis, either = data["rules"]["all_of"]
     assert core["classes"] == "Boston, online, other campuses" and old["classes"] == "none"
     # "none" would read as no co-op this term. 中文：写 none 会读成这学期不能做 Co-op。
-    assert coop["classes"] == "not listed: a co-op registration, often left off the schedule, ask the program"
+    assert coop["classes"] == COOP
     assert thesis["optional"]["classes"] == "arranged one by one"
     named, open_pool = (branch["select"]["classes"] for branch in either["any_of"])
     assert named == {"boston": "ZZ 7000", "online_not_boston": "ZZ 6100", "arranged_one_by_one": "ZZ 7945",
@@ -181,6 +182,18 @@ def test_a_found_course_lists_its_classes_by_place():
     thesis = found("ZZ 7990")["class_schedule"]
     assert thesis["arranged_one_by_one"] == "yes" and "classes" not in thesis
     assert thesis["past_terms"].count("arranged one by one") == 6 and thesis["past_terms"].endswith("Summer 2025 (arranged one by one) and earlier")
+
+
+@pytest.mark.parametrize("arranged", [0, 3])
+def test_a_co_op_registration_reads_the_same_listed_or_not(arranged):
+    listed = {"ZZ 6964": CourseClasses(title="Co-op Work Experience", credits=0, arranged=arranged)} if arranged else {}
+    schedule = SCHEDULE.model_copy(update={"courses": {**SCHEDULE.courses, **listed}})
+    assert leaf_classes(schedule, "ZZ 6964") == COOP
+    assert course_classes(schedule, "ZZ 6964", None, today=DAY) == {"classes": COOP}
+    # With a class of its own it is told like any other. 中文：真有班时照普通课说。
+    taught = CourseClasses(**{**SCHEDULE.courses["ZZ 6100"].model_dump(), "arranged": arranged})
+    schedule = SCHEDULE.model_copy(update={"courses": {"ZZ 6964": taught}})
+    assert leaf_classes(schedule, "ZZ 6964").startswith("online") and "online" in course_classes(schedule, "ZZ 6964", None, today=DAY)
 
 
 def test_a_course_the_student_names_that_the_catalog_lacks():

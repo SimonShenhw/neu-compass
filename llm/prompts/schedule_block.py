@@ -22,6 +22,7 @@ _MODES = {"hybrid": "hybrid", "live_cast": "live cast"}
 CLASSES_PER_PLACE = 8
 PAST_TERMS = 6
 TOPICS = "special topics, each class has its own title"
+COOP = "a co-op registration, not a class: the schedule often leaves it out, ask the program"
 
 
 def _past(term: PastTerm) -> str:
@@ -73,8 +74,9 @@ def _group(offer: CourseOffer) -> str:
 def leaf_classes(schedule: ClassSchedule, code: str) -> str:
     """One required course of a plan. 中文：方案里单独一门课。"""
     offer = course_offer(schedule, code)
-    return (", ".join(name for place, name in _PLACES.items() if getattr(offer, place))
-            or ("not listed: a co-op registration, often left off the schedule, ask the program" if offer.coop else "none"))
+    if offer.coop and _group(offer) in ("arranged_one_by_one", "none"):
+        return COOP
+    return ", ".join(name for place, name in _PLACES.items() if getattr(offer, place)) or "none"
 
 
 def select_classes(schedule: ClassSchedule, node: RequirementNode, named: set[str]) -> dict[str, str]:
@@ -106,6 +108,8 @@ def plan_courses(schedule: ClassSchedule, plan: ProgramPlan) -> dict[str, dict[s
 def course_classes(schedule: ClassSchedule, code: str, name: str | None, *, today: date) -> dict[str, str]:
     """One course: its classes by place and the terms it ran before. 中文：一门课：各处的班，和以前开过的学期。"""
     found = course_schedule(schedule, code, name, today=today)
+    if found.coop and not found.sections:
+        return {"classes": COOP}
     places: dict[str, list[ClassSection]] = {}
     for section in found.sections:
         places.setdefault(section.place, []).append(section)

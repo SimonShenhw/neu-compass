@@ -186,11 +186,15 @@ it('the last term, or how far back there was none, is told only of a course with
     '课表上没有（上次 2026 夏季）',
   );
 });
-it('a co-op registration missing from the schedule is not said to be missing', () => {
+it('a co-op registration reads the same whether the schedule lists it or not', () => {
   const coop = { coop: true, last: past('spring', 2026, ['arranged']) };
-  expect(offerText(offer(coop), null)).toBe('公开课表上没列，Co-op 登记问项目');
-  expect(offerText(offer({ ...coop, arranged: 1 }), null)).toBe(
-    '单独安排，要自己联系老师或项目',
+  for (const counts of [{}, { arranged: 1 }])
+    expect(offerText(offer({ ...coop, ...counts }), null)).toBe(
+      'Co-op 登记，问项目',
+    );
+  expect(offerText(offer({ ...coop, boston: 1 }), null)).toBe('波士顿有班');
+  expect(offerText(offer({ ...coop, elsewhere: 1 }), null)).toBe(
+    '只在别的校区有班',
   );
 });
 it('the earlier terms say where, how far back the schedule goes, and how many there are when not all are listed', () => {

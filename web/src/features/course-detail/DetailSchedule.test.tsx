@@ -116,11 +116,17 @@ it('says that Boston has none when only other places do, unless it can be arrang
   expect(said().join()).toMatch(/西雅图 1 个班,另外还有单独安排的/);
   expect(said().join()).not.toContain('波士顿');
 });
-it('a co-op registration that is not listed says where to ask', () => {
-  page(courseSchedule({ coop: true, past: [past('spring', 2026)] }));
-  expect(said()[1]).toBe(
-    '2027 春季的课表上没有这门课。这是 Co-op 登记用的课号，公开课表常常不列，登记问项目或 Co-op 顾问。',
-  );
+it('a co-op registration says where to ask, listed or not', () => {
+  const COOP =
+    '这是 Co-op 登记用的课号，不是一门要上的课，公开课表常常不列；登记问项目或 Co-op 顾问。';
+  for (const arranged of [0, 1]) {
+    const { unmount } = page(courseSchedule({ coop: true, arranged }));
+    expect(said()).toEqual(['2027 春季课表', COOP, FOOT_WITHOUT]);
+    unmount();
+  }
+  page(courseSchedule({ coop: true, arranged: 1, sections: [section()] }));
+  expect(said().join()).toMatch(/波士顿,周一.*,另外还有单独安排的/);
+  expect(said()).not.toContain(COOP);
 });
 it('says when there is no class, with the earlier terms or that there were none', () => {
   const { unmount } = page(courseSchedule({ past: [past('fall', 2025)] }));

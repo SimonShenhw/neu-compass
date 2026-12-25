@@ -181,7 +181,11 @@ export function offerText(
   offer: Counts & Pick<CourseOffer, 'last' | 'coop'>,
   since: TermRef | null,
 ): string {
-  switch (groupOf(offer)) {
+  const group = groupOf(offer);
+  // The public schedule often leaves a co-op registration out, so what it says of one is no help either way.
+  if (offer.coop && (group === 'none' || group === 'arranged'))
+    return 'Co-op 登记，问项目';
+  switch (group) {
     case 'boston':
       return offer.online > 0 ? '波士顿、线上有班' : '波士顿有班';
     case 'online':
@@ -191,8 +195,6 @@ export function offerText(
     case 'arranged':
       return '单独安排，要自己联系老师或项目';
     case 'none': {
-      // The public schedule often leaves these codes out, so when one was last on it says nothing.
-      if (offer.coop) return '公开课表上没列，Co-op 登记问项目';
       const before = beforeText(offer.last, since);
       return `课表上没有${before ? `（${before}）` : ''}`;
     }
