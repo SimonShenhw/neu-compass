@@ -34,6 +34,7 @@ sys.path.insert(0, str(ROOT))
 if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+from rag.class_schedule import ClassScheduleReader  # noqa: E402
 from schemas.class_schedule import ClassSchedule  # noqa: E402
 from scrapers.class_schedule import DONE, build_schedule, fetch_term, term_ref  # noqa: E402
 
@@ -84,9 +85,11 @@ def build(raw_dir: Path, current: str, out: Path, *, allow_fewer: bool = False) 
             why = f"Terms {', '.join(missing)} are missing" if missing else f"Only {now} courses have classes, {before} before"
             raise ValueError(f"{why}; nothing was replaced (--allow-fewer replaces it anyway)")
     data = schedule.model_dump_json(exclude_none=True).encode("utf-8")
-    ClassSchedule.model_validate_json(data)  # What the site will do with it. 中文：网站就是这样读它的。
     partial = out.with_name(out.name + ".tmp")
     partial.write_bytes(data)
+    if ClassScheduleReader(partial).read() is None:  # As the site will read it. 中文：用网站自己的读法先读一遍。
+        partial.unlink()
+        raise ValueError("The site would not read this file; nothing was replaced")
     os.replace(partial, out)
     return {"term": schedule.term.name, "starts_on": str(schedule.term.starts_on), "ends_on": str(schedule.term.ends_on),
             "checked_on": str(schedule.checked_on), "past_terms": [term.name for term in schedule.past_terms],

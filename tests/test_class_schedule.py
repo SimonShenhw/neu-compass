@@ -280,6 +280,14 @@ WEEKLY = {"days": "MR", "begin": "11:45", "end": "13:25", "dates": None}
                   meets("MR", "1145", "1325", "03/08/2027", "05/02/2027")], [WEEKLY], None, id="split by the break"),
     pytest.param([meets("MR", "1145", "1325", "01/13/2027", "03/02/2027")], [WEEKLY], ("2027-01-13", "2027-03-02"),
                  id="first half"),
+    pytest.param([meets(days, "0900", "1700", first, last) for days in ("F", "SU") for first, last in (
+                     ("01/22/2027", "01/24/2027"), ("02/05/2027", "02/07/2027"))],
+                 [{"days": "F", "begin": "09:00", "end": "17:00", "dates": 2},
+                  {"days": "SU", "begin": "09:00", "end": "17:00", "dates": 4}], ("2027-01-22", "2027-02-07"),
+                 id="two weekends a fortnight apart are not three"),
+    pytest.param([meets("MTWRF", "0900", "1700", "01/18/2027", "01/22/2027")],
+                 [{"days": "MTWRF", "begin": "09:00", "end": "17:00", "dates": None}], ("2027-01-18", "2027-01-22"),
+                 id="one week"),
     pytest.param([meets("MR", "1145", "1325"), one_day("M", "03/01/2027", "1145", "1325"),
                   one_day("M", "03/08/2027", "1145", "1325")],
                  [{"days": "M", "begin": "11:45", "end": "13:25", "dates": 2}, WEEKLY], None, id="makeup days apart"),
@@ -354,7 +362,7 @@ def test_how_a_class_is_taught(method, mode, tmp_path):
     (["Master&rsquo;s  Project &amp; Lab "], "Master’s Project & Lab", ["Master’s Project & Lab"]),
     (["Topics: Vision", "Topics: Robots"], None, ["Topics: Robots", "Topics: Vision"]),
     (["Algorithms", "Algorithms", "Honors Algorithms"], "Algorithms", ["Algorithms", "Honors Algorithms"]),
-    ([None], None, [None]), (["  "], None, [None]),
+    ([None], None, [None]), (["  "], None, [None]), (["Algorithms", None], None, [None, "Algorithms"]),
 ])
 def test_what_a_course_and_its_classes_are_called(titles, course, sections, tmp_path):
     result = built(tmp_path, [row(courseTitle=title) for title in titles]).courses["CS 5800"]
@@ -483,6 +491,17 @@ def test_the_same_term_with_a_tenth_fewer_courses_is_refused(command, count, arg
         assert "--allow-fewer" in error and command.out.read_bytes() == before
     else:
         assert report["courses"] == count
+
+
+def test_a_file_the_site_would_refuse_is_not_written(command, monkeypatch):
+    store(command, courses(3))
+    assert command()[0] == 0
+    before = command.out.read_bytes()
+    store(command, courses(4), "2026-12-21")
+    monkeypatch.setattr(reading, "MAX_BYTES", len(before))
+    code, _, error = command()
+    assert code == 1 and "ValueError" in error and command.out.read_bytes() == before
+    assert [path.name for path in command.out.parent.iterdir()] == ["class_schedule.json"]
 
 
 def test_a_term_never_read_to_its_end_is_refused(command):
@@ -634,6 +653,27 @@ def test_a_path_that_cannot_be_read_or_is_too_big_is_no_schedule(tmp_path, monke
     assert ClassScheduleReader(path).read() is not None
 
 
+def test_a_file_that_could_not_be_opened_for_a_moment_is_read_the_next_time(tmp_path, monkeypatch):
+    path, reader = tmp_path / "class_schedule.json", ClassScheduleReader(tmp_path / "class_schedule.json")
+    path.write_text(schedule_text(2027))
+    opened, opens = Path.open, []
+
+    def flaky(self, *args, **kwargs):
+        opens.append(self)
+        if len(opens) in (1, 4):
+            raise OSError("synthetic")
+        return opened(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", flaky)
+    # The unread new file: the old one stays until the next read. 中文：新文件这次没打开，先用旧的，下次再读。
+    assert reader.read() is None and reader.read().term.year == 2027
+    path.unlink()
+    with opened(path, "w") as file:
+        file.write(schedule_text(2028))
+    opens.append(path)
+    assert [reader.read().term.year for _ in range(3)] == [2027, 2028, 2028] and len(opens) == 5
+
+
 def test_threads_reading_at_once_parse_the_file_once(tmp_path, monkeypatch):
     path = tmp_path / "class_schedule.json"
     path.write_text(schedule_text())
@@ -643,7 +683,7 @@ def test_threads_reading_at_once_parse_the_file_once(tmp_path, monkeypatch):
     def slow_load():
         loads.append(1)
         time.sleep(0.05)
-        load()
+        return load()
 
     monkeypatch.setattr(reader, "_load", slow_load)
 
@@ -668,6 +708,22 @@ def test_threads_reading_at_once_parse_the_file_once(tmp_path, monkeypatch):
 def test_a_term_is_over_the_day_after_its_last(today, ended):
     schedule = ClassSchedule.model_validate_json(schedule_text())
     assert reading.schedule_info(schedule, today=today).ended is ended
+
+
+def test_a_course_is_over_when_its_own_classes_are():
+    """The quarter of the School of Professional Studies runs into June, under the same season's name.
+    中文：CPS 的春季 quarter 上到六月，名字同样是春季。"""
+    schedule = ClassSchedule.model_validate_json(schedule_text())
+    plain = schedule.courses["CS 5800"].sections[0]
+    quarter = plain.model_copy(update={"starts_on": date(2027, 4, 5), "ends_on": date(2027, 6, 27)})
+    ended = lambda day, *sections: reading.course_schedule(schedule.model_copy(update={"courses": {  # noqa: E731
+        "CS 5800": schedule.courses["CS 5800"].model_copy(update={"sections": list(sections)})}}),
+        "CS 5800", None, today=day).ended
+    assert [ended(day, quarter, plain) for day in (date(2027, 5, 3), date(2027, 6, 27), date(2027, 6, 28))] == [
+        False, False, True]
+    half = plain.model_copy(update={"starts_on": date(2027, 1, 13), "ends_on": date(2027, 3, 2)})
+    assert [ended(day, half) for day in (date(2027, 3, 3), date(2027, 5, 3))] == [False, True]
+    assert ended(date(2027, 5, 3)) and ended(date(2027, 5, 3), plain) and not ended(date(2027, 5, 2), plain)
 
 
 @pytest.mark.parametrize(("now", "ended"), [
@@ -699,7 +755,9 @@ def test_a_class_title_is_given_only_when_it_says_more_than_the_course(title, na
 
 @pytest.mark.parametrize(("code", "coop"), [
     ("COP 6945", True), ("CS 6964", True), ("ENCP 6954", True), ("EEAM 6955", True), ("DS 6965", True),
-    ("ENCP 6100", False), ("INT 6943", False), ("CS 6960", False), ("COOP 0601", False),
+    ("COOP 3945", True), ("COOP 3948", True), ("LAW 7964", True),
+    ("ENCP 6100", False), ("INT 6943", False), ("CS 6960", False), ("COOP 0601", False), ("COOP 3949", False),
+    ("CS 3945", False),
 ])
 def test_a_co_op_registration_is_known_by_its_code(code, coop):
     """The school lists these only as students are placed, so "none" says nothing about them.

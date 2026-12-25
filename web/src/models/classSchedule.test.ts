@@ -249,7 +249,6 @@ it('names terms, days, places and campuses', () => {
       'Toronto, Canada',
       'Vancouver, Canada',
       'London',
-      'Not stated',
       'Nahant, MA',
     ].map(campusLabel),
   ).toEqual([
@@ -267,7 +266,6 @@ it('names terms, days, places and campuses', () => {
     '多伦多',
     '温哥华',
     '伦敦',
-    '没写校区',
     'Nahant, MA',
   ]);
 });

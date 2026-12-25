@@ -245,9 +245,13 @@ def number_of(code: str) -> int:
     return int(re.sub(r"\D", "", code.split()[1]))
 
 
+_OTHER_COOP = ("COOP 3945", "COOP 3946", "COOP 3947", "COOP 3948", "LAW 7964")
+
+
 def is_coop(code: str) -> bool:
-    """A graduate co-op registration: subject COP, or the numbers every other subject uses (full or half time, here or
-    abroad). The schedule often leaves these out (CS 6964 is on it for Spring 2026 and not for Fall 2026), so "none" says
-    nothing about co-op. 中文：研究生 Co-op 登记用的课号：COP 开头，或者各科目通用的那四个号（全职、半职，国内、海外）。公开
-    课表常常不列（CS 6964 在 2026 春季的课表上，2026 秋季的就没有），没有也说明不了什么。"""
-    return code.startswith("COP ") or number_of(code) in (6954, 6955, 6964, 6965)
+    """A co-op registration: subject COP, the numbers every other graduate subject uses (full or half time, here or
+    abroad), or the undergraduates' and the law school's own. The schedule often leaves these out (CS 6964 is on it for
+    Spring 2026 and not for Fall 2026), so "none" says nothing about co-op.
+    中文：Co-op 登记用的课号：COP 开头，研究生各科目通用的那四个号（全职、半职，国内、海外），或者本科生和法学院自己的几个。
+    公开课表常常不列（CS 6964 在 2026 春季的课表上，2026 秋季的就没有），没有也说明不了什么。"""
+    return code.startswith("COP ") or number_of(code) in (6954, 6955, 6964, 6965) or code in _OTHER_COOP

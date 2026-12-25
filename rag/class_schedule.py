@@ -30,9 +30,10 @@ GRADUATE_NUMBER = 5000
 
 class ClassScheduleReader:
     """Keeps the parsed file in memory and reads it again when it changes on disk, so new data needs no restart. A new
-    file that fails the checks is logged once and the last good one stays; a file that is gone turns the feature off.
+    file that fails the checks is logged once and the last good one stays, as it does while a file cannot be opened,
+    which the next request tries again; a file that is gone turns the feature off.
     中文：把解析好的文件留在内存里，磁盘上的文件变了就重读，更新数据不用重启。新文件核不过就记一条日志，继续用上一份好的；
-    文件没了就等于关掉这个功能。"""
+    文件一时打不开也先用上一份，下次请求再试；文件没了就等于关掉这个功能。"""
 
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -50,26 +51,30 @@ class ClassScheduleReader:
             except OSError as exc:
                 log.warning("class_schedule.unreadable", error_type=type(exc).__name__)
                 return self._schedule
-            # ctime too: putting the file's permissions right changes nothing else. 中文：只改对权限时，别的都不变。
+            # ctime too: a copy may bring its old time along. 中文：拷过来的文件可能带着原来的修改时间，所以也看 ctime。
             stamp = (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_ino)
-            if stamp != self._stamp:
+            if stamp != self._stamp and self._load():
                 self._stamp = stamp
-                self._load()
             return self._schedule
 
-    def _load(self) -> None:
+    def _load(self) -> bool:
+        """False when the file could not be opened, perhaps only for a moment. 中文：没打开就给 False，可能只是一时。"""
         try:
             with self.path.open("rb") as file:
                 data = file.read(MAX_BYTES + 1)
             if len(data) > MAX_BYTES:
                 raise ValueError("Class schedule outside size budget")
             schedule = ClassSchedule.model_validate_json(data)
-        except (OSError, ValueError) as exc:  # ValidationError is a ValueError. 中文：ValidationError 也是 ValueError。
+        except OSError as exc:
+            log.warning("class_schedule.unreadable", error_type=type(exc).__name__)
+            return False
+        except ValueError as exc:  # ValidationError is one. 中文：ValidationError 也是 ValueError。
             log.error("class_schedule.unusable", error_type=type(exc).__name__, kept_previous=self._schedule is not None)
-            return
+            return True
         self._schedule = schedule
         log.info("class_schedule.loaded", term=schedule.term.name, checked_on=schedule.checked_on.isoformat(),
                  courses=len(schedule.courses))
+        return True
 
 
 def boston_today() -> date:
@@ -78,8 +83,8 @@ def boston_today() -> date:
     return datetime.now(timezone(timedelta(hours=-5))).date()
 
 
-def schedule_info(schedule: ClassSchedule, *, today: date | None = None) -> ScheduleInfo:
-    return ScheduleInfo(term=schedule.term, ended=schedule.term.ends_on < (today or boston_today()),
+def schedule_info(schedule: ClassSchedule, *, today: date | None = None, last_day: date | None = None) -> ScheduleInfo:
+    return ScheduleInfo(term=schedule.term, ended=(last_day or schedule.term.ends_on) < (today or boston_today()),
                         checked_on=schedule.checked_on, source_url=str(schedule.source_url),
                         past_since=schedule.past_terms[-1] if schedule.past_terms else None)
 
@@ -89,11 +94,14 @@ def _plain(title: str) -> str:
 
 
 def course_schedule(schedule: ClassSchedule, code: str, name: str | None, *, today: date | None = None) -> CourseScheduleOut:
-    """A class's title stays only when it says more than the course's `name`. 中文：班的题目跟课名一样时不给。"""
+    """A class's title stays only when it says more than the course's `name`. The term is over for a course that has a
+    class of its own running past the others' last day (a quarter of the same season) only when that one is.
+    中文：班的题目跟课名一样时不给。有的班比学期晚结束（同一季的 quarter），这门课要等它也上完才算结束。"""
     course = schedule.courses.get(code)
     sections = [item.model_copy(update={"title": None}) if item.title and _plain(item.title) == _plain(name or "") else item
                 for item in (course.sections if course else [])]
-    return CourseScheduleOut(**dict(schedule_info(schedule, today=today)), sections=sections,
+    last_day = max([schedule.term.ends_on, *(item.ends_on for item in sections if item.ends_on)])
+    return CourseScheduleOut(**dict(schedule_info(schedule, today=today, last_day=last_day)), sections=sections,
                              arranged=course.arranged if course else 0, past=course.past if course else [],
                              coop=is_coop(code))
 

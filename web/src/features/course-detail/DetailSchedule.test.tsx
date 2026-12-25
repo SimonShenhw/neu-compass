@@ -116,11 +116,33 @@ it('says that Boston has none when only other places do, unless it can be arrang
   expect(said().join()).toMatch(/西雅图 1 个班,另外还有单独安排的/);
   expect(said().join()).not.toContain('波士顿');
 });
+it('a class whose campus the schedule leaves out is neither in Boston nor elsewhere', () => {
+  const unstated = section({ campus: 'Not stated' });
+  const { unmount } = page(courseSchedule({ sections: [unstated] }));
+  expect(said()).toEqual([
+    '2027 春季课表',
+    '课表没写校区',
+    '周一、周四 11:45–13:25 · 面授',
+    FOOT,
+  ]);
+  unmount();
+  page(
+    courseSchedule({ sections: [unstated, section({ campus: 'Burlington' })] }),
+  );
+  expect(said().slice(1, -1)).toEqual([
+    '课表没写校区',
+    '周一、周四 11:45–13:25 · 面授',
+    '别的校区：伯灵顿 1 个班',
+  ]);
+});
 it('a co-op registration says where to ask, listed or not', () => {
   const COOP =
     '这是 Co-op 登记用的课号，不是一门要上的课，公开课表常常不列；登记问项目或 Co-op 顾问。';
   for (const arranged of [0, 1]) {
-    const { unmount } = page(courseSchedule({ coop: true, arranged }));
+    // Its earlier terms would read as a course that was taught.
+    const { unmount } = page(
+      courseSchedule({ coop: true, arranged, past: [past('fall', 2025)] }),
+    );
     expect(said()).toEqual(['2027 春季课表', COOP, FOOT_WITHOUT]);
     unmount();
   }

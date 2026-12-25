@@ -56,7 +56,7 @@ const WITHOUT = [
 // After the codes of an area, which says that those without a mark have a class in Boston.
 const AREA_MARKS = {
   boston: null,
-  online: '（只有线上）',
+  online: '（线上有，波士顿没有）',
   arranged: '（单独安排）',
   elsewhere: '（只在别的校区）',
   none: '（课表上没有）',
@@ -182,7 +182,12 @@ function Selection({ node, schedule, named }: RuleProps) {
           <li>
             候选：
             {schedule ? (
-              <Candidates codes={node.course_codes} schedule={schedule} />
+              <Candidates
+                codes={node.course_codes.filter(
+                  (code) => !node.excluded_course_codes.includes(code),
+                )}
+                schedule={schedule}
+              />
             ) : (
               <CourseLinks codes={node.course_codes} />
             )}

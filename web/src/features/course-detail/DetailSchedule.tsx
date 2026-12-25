@@ -1,6 +1,7 @@
 import {
   campusLabel,
   checkedLabel,
+  onlyRegistration,
   parseCourseSchedule,
   pastText,
   searchNeuUrl,
@@ -55,20 +56,21 @@ export function DetailSchedule({
 }) {
   const schedule = parseCourseSchedule(value);
   if (!schedule) return null;
-  const { sections, arranged, past, past_since, coop } = schedule;
+  const { sections, arranged, past, past_since } = schedule;
   const term = termLabel(schedule.term);
   const heading = `${term}课表${schedule.ended ? '（这学期已经结束）' : ''}`;
-  const { boston, online, elsewhere } = sectionsByPlace(schedule);
+  const { boston, online, unstated, elsewhere } = sectionsByPlace(schedule);
   const none = sections.length === 0 && arranged === 0;
-  const coopOnly = coop && sections.length === 0;
+  const coopOnly = onlyRegistration(schedule);
+  const notInBoston =
+    sections.length > 0 && boston.length + unstated.length + arranged === 0;
   return (
     <section aria-label={heading} className={styles.schedule}>
       <DetailText kind="heading">{heading}</DetailText>
       <Campus name="波士顿" sections={boston} />
-      {sections.length > 0 && boston.length === 0 && arranged === 0 && (
-        <DetailText>波士顿校区没有班。</DetailText>
-      )}
+      {notInBoston && <DetailText>波士顿校区没有班。</DetailText>}
       <Campus name="线上" sections={online} />
+      <Campus name="课表没写校区" sections={unstated} />
       {elsewhere.length > 0 && (
         <DetailText>{`别的校区：${elsewhere.map(([campus, count]) => `${campusLabel(campus)} ${count} 个班`).join('、')}`}</DetailText>
       )}
@@ -87,7 +89,7 @@ export function DetailSchedule({
       {none && !coopOnly && (
         <DetailText>{`${term}的课表上没有这门课。`}</DetailText>
       )}
-      {past.length > 0 && (
+      {past.length > 0 && !coopOnly && (
         <DetailText>{pastText(schedule, MAX_PAST)}</DetailText>
       )}
       {none && !coopOnly && past.length === 0 && past_since && (

@@ -239,6 +239,7 @@ def _chunk(text: str = "hi", version: Any = None, thinking: Any = None) -> Any:
     ([_chunk()], {}), ([_FakeResponse(text="hi")], {}), ([_Unreadable()], {}), ([MagicMock(text="hi")], {}),
     # Nothing but a version name or a count. 中文：不是型号、不是个数的都不收。
     ([_chunk(version="Which course is easy?", thinking="12")], {}), ([_chunk(version="x" * 101, thinking=True)], {}),
+    ([_chunk(version="student@example.edu")], {}),
 ])
 def test_the_stream_tells_which_model_wrote_it_and_never_fails_for_it(chunks: list, expected: dict) -> None:
     stream = generate_text_stream("p", client=_FakeClient(chunks))
@@ -264,7 +265,8 @@ def test_a_cut_stream_still_tells_the_model_and_a_closed_one_closes_geminis() ->
     stream = generate_text_stream("p", client=_FakeClient(upstream))
     assert next(stream) == "hi"
     stream.close()
-    assert list(stream) == []
+    # At once, though someone still holds Gemini's. 中文：当场就关，不等别处放手。
+    assert closed == [True, True] and list(stream) == [] and list(upstream) == []
 
 
 # === error kinds and log-safe fields ===

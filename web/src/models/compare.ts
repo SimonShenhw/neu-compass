@@ -2,6 +2,7 @@ import type { CompareColumn } from '../api/course';
 import {
   courseCounts,
   offerText,
+  onlyRegistration,
   parseCourseSchedule,
   pastText,
   termLabel,
@@ -568,7 +569,9 @@ function scheduleCell(body: JsonObject): DetailCell {
   return {
     lines: [
       main(`${termLabel(term)}：${now}`),
-      ...(past.length ? [note(pastText(schedule, MAX_PAST))] : []),
+      ...(past.length && !onlyRegistration(schedule)
+        ? [note(pastText(schedule, MAX_PAST))]
+        : []),
     ],
   };
 }

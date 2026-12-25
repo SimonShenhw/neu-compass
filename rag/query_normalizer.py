@@ -227,7 +227,8 @@ def resolve_course_ref(
 
 
 def ref_course_codes(ref: str) -> list[str]:
-    """The course codes a deep-link ref spells, known to the catalog or not. 中文：深链 ref 里写的课号，不管目录里有没有。"""
+    """The course codes a deep-link ref or a message spells, with a space or as an address does ("CS-5800"), known to the
+    catalog or not. 中文：深链 ref 或一句话里写的课号，不管目录里有没有；网址里的写法（CS-5800）也认。"""
     return course_code_candidates(_ref_candidates(ref)[0])
 
 

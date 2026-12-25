@@ -12,7 +12,9 @@ from collections.abc import Iterable
 from datetime import date
 
 from rag.class_schedule import course_offer, course_schedule, open_pool_codes, plan_schedule, schedule_info
-from schemas.class_schedule import WEEKDAYS, ClassMeeting, ClassSchedule, ClassSection, CourseOffer, PastTerm
+from schemas.class_schedule import (
+    NOT_STATED, WEEKDAYS, ClassMeeting, ClassSchedule, ClassSection, CourseOffer, PastTerm,
+)
 from schemas.program_plan import ProgramPlan, RequirementNode
 
 _DAYS = dict(zip(WEEKDAYS, ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"), strict=True))
@@ -104,14 +106,20 @@ def select_classes(schedule: ClassSchedule, node: RequirementNode, named: set[st
 
 
 def _classes_here(sections: Iterable[ClassSection]) -> dict[str, str]:
-    """The Boston and the online classes, a line each. 中文：波士顿的班一行，线上的班一行。"""
-    places: dict[str, list[ClassSection]] = {"boston": [], "online": []}
+    """The classes a student in Boston may take, a line for each place; one with a time and no campus may well be here.
+    中文：人在波士顿可能上得了的班，每处一行；写了时间、没写校区的，说不定就在这里。"""
+    places: dict[str, list[ClassSection]] = {"boston": [], "online": [], "campus_not_listed": []}
     for section in sections:
-        if section.place in places:
-            places[section.place].append(section)
-    return {place: "; ".join(map(_class, classes[:CLASSES_PER_PLACE]))
-            + (f"; and {len(classes) - CLASSES_PER_PLACE} more" if len(classes) > CLASSES_PER_PLACE else "")
-            for place, classes in places.items() if classes}
+        place = "campus_not_listed" if section.campus == NOT_STATED else section.place
+        if place in places:
+            places[place].append(section)
+    lines = {}
+    for place, classes in places.items():
+        if classes:
+            left = sum(section.count for section in classes[CLASSES_PER_PLACE:])
+            lines[place] = "; ".join(map(_class, classes[:CLASSES_PER_PLACE])) + (
+                f"; and {left} more classes" if left else "")
+    return lines
 
 
 def plan_courses(schedule: ClassSchedule, plan: ProgramPlan) -> dict[str, dict]:
@@ -135,7 +143,7 @@ def course_classes(schedule: ClassSchedule, code: str, name: str | None, *, toda
     result = _classes_here(found.sections)
     campuses: dict[str, int] = {}
     for section in found.sections:
-        if section.place == "elsewhere":
+        if section.place == "elsewhere" and section.campus != NOT_STATED:
             campuses[section.campus] = campuses.get(section.campus, 0) + section.count
     if campuses:
         result["other_campuses"] = ", ".join(f"{campus} ({count})" for campus, count in campuses.items())

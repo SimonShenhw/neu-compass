@@ -79,8 +79,9 @@ const CAMPUSES = new Map([
   ['Toronto, Canada', '多伦多'],
   ['Vancouver, Canada', '温哥华'],
   ['London', '伦敦'],
-  ['Not stated', '没写校区'],
 ]);
+// A class with a time whose campus the schedule leaves out: it may well be in Boston.
+const UNSTATED = 'Not stated';
 
 const orNull = (v: unknown, check: (v: unknown) => boolean) =>
   v === null || check(v);
@@ -234,18 +235,23 @@ export function courseCounts({ sections, arranged }: CourseSchedule): Counts {
     else counts.elsewhere += count;
   return counts;
 }
-// The sections of the course page's three places; elsewhere only says how many classes each campus has.
+// The sections of the course page's places; elsewhere only says how many classes each campus has.
 export function sectionsByPlace({ sections }: CourseSchedule) {
+  const at = (place: string) => sections.filter((s) => s.campus === place);
   const elsewhere = new Map<string, number>();
   for (const { campus, count } of sections)
-    if (campus !== BOSTON && campus !== ONLINE)
+    if (![BOSTON, ONLINE, UNSTATED].includes(campus))
       elsewhere.set(campus, (elsewhere.get(campus) ?? 0) + count);
   return {
-    boston: sections.filter((s) => s.campus === BOSTON),
-    online: sections.filter((s) => s.campus === ONLINE),
+    boston: at(BOSTON),
+    online: at(ONLINE),
+    unstated: at(UNSTATED),
     elsewhere: [...elsewhere],
   };
 }
+// A co-op registration that is not taught: the schedule says nothing useful of it, its earlier terms included.
+export const onlyRegistration = ({ coop, sections }: CourseSchedule) =>
+  coop && sections.length === 0;
 
 // Every code a plan names anywhere, its exclusions too, as explicitly_named in schemas/course_program_context.py has
 // it: a named code is never also said to count by its subject or number. By kind, as only the fields of a node's own

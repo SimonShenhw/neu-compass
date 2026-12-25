@@ -56,7 +56,7 @@ from api.models import ResolveCourseResponse, ResolvedCourseOut, ScheduledCourse
 from db.alias_repository import AliasRepository
 from db.repository import CourseRepository
 from rag.class_schedule import course_schedule
-from rag.query_normalizer import ref_course_codes, resolve_course_ref
+from rag.query_normalizer import MAX_COURSE_REF_LEN, ref_course_codes, resolve_course_ref
 from schemas.class_schedule import ClassSchedule
 
 router = APIRouter(prefix="/resolve", tags=["resolve"])
@@ -146,7 +146,7 @@ def resolve_course(
     # A plan page lists every course with a class, the catalog's saved copy or not, and links here.
     # 中文：方案页列出有班的课，不管本站目录里有没有，点的都是这里。
     scheduled = None
-    if schedule is not None and not matches:
+    if schedule is not None and not matches and len(ref.strip()) <= MAX_COURSE_REF_LEN:
         code = next((code for code in ref_course_codes(ref) if code in schedule.courses), None)
         if code is not None:
             name = schedule.courses[code].title

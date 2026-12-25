@@ -41,6 +41,9 @@ COURSES = {
     "ZZ 6100": {"title": "Knot Theory", "credits": 4, "sections": [classes("Online", meetings=[
         {"days": "S", "begin": "09:00", "end": "17:00", "dates": 8}], starts_on="2027-03-15", ends_on="2027-05-02")]},
     "ZZ 6200": {"title": "Ropes", "credits": 4, "sections": [classes("London", mode="live_cast")]},
+    # A time without a campus: it may well be here. 中文：写了时间、没写校区，说不定就在波士顿。
+    "ZZ 4250": {"title": "Lost Knots", "credits": 4, "sections": [
+        classes("Not stated", meetings=[MONDAY], count=2), classes("London")]},
     "ZZ 6300": {"title": "Old Knots", "credits": 4, "past": [term("summer 2026", "boston")]},
     "ZZ 7000": {"title": None, "credits": 4, "sections": [
         classes(title="Knots in Space", meetings=[MONDAY]), classes(title="Untying", mode="live_cast"), classes("Online")]},
@@ -186,6 +189,8 @@ def test_a_found_course_lists_its_classes_by_place():
     # Special topics: the class's own title tells them apart. 中文：专题课靠班自己的题目区分。
     assert found("ZZ 7000")["class_schedule"]["boston"] == (
         "Knots in Space (Mon 18:00-21:20); Untying (time not listed, live cast)")
+    assert found("ZZ 4250")["class_schedule"] == {
+        "campus_not_listed": "Mon 18:00-21:20, 2 classes", "other_campuses": "London (1)", "past_terms": "none"}
     assert found("ZZ 6300")["class_schedule"] == {"classes": "none", "past_terms": "Summer 2026 (Boston)"}
     assert found("ZZ 9999")["class_schedule"] == {"classes": "none", "past_terms": "none"}
     thesis = found("ZZ 7990")["class_schedule"]
@@ -225,9 +230,11 @@ def test_the_day_in_the_prompt_is_bostons(monkeypatch):
 
 def test_many_classes_are_cut_with_the_number_left():
     many = SCHEDULE.model_copy(update={"courses": {"ZZ 5010": SCHEDULE.courses["ZZ 5010"].model_copy(update={"sections": [
-        SCHEDULE.courses["ZZ 5010"].sections[0].model_copy(update={"title": f"T{i}"}) for i in range(10)]})}})
+        SCHEDULE.courses["ZZ 5010"].sections[0].model_copy(update={"title": f"T{i}", "count": 1 + i % 3})
+        for i in range(10)]})}})
     text = json.loads(format_courses_block([hit("ZZ 5010")], schedule=many, today=DAY))[0]["class_schedule"]["boston"]
-    assert text.count("Mon, Thu") == 8 and "T7 (" in text and "T8 (" not in text and text.endswith("; and 2 more")
+    # Classes, not the lines they are listed on. 中文：剩下的数的是班，不是行。
+    assert text.count("Mon, Thu") == 8 and "T7 (" in text and "T8 (" not in text and text.endswith("; and 4 more classes")
 
 
 def test_empty_term_and_delivery_mode_go_only_with_a_schedule():
@@ -263,6 +270,7 @@ def test_chat_puts_the_schedule_into_the_prompt_and_leaves_it_out_without_a_file
 
 @pytest.mark.parametrize("query,asked", [
     ("ZZ 7000 春季什么时候上", ["ZZ 7000"]), ("zz7000和ＺＺ 6100有班吗", ["ZZ 7000", "ZZ 6100"]),
+    ("ZZ-7000 春季什么时候上", ["ZZ 7000"]),  # As a course page's address has it. 中文：课程页的网址里就这么写。
     ("CS 5800 和 ZZ 6300 选哪个", ["ZZ 6300"]),  # The catalog has CS 5800. 中文：CS 5800 目录里有。
     ("ZZ 9999 开吗", None), ("7000 开吗", None), ("graph algorithms BFS", None),
 ])

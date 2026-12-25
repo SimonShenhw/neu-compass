@@ -292,15 +292,15 @@ it('unrelated column updates do not steal focus after a remove', async () => {
 });
 const rowNames = () =>
   screen.getAllByRole('rowheader').map((th) => th.textContent);
+const scheduled = (
+  body: object,
+  overrides: Parameters<typeof courseSchedule>[0],
+) =>
+  ({
+    status: 'ready',
+    body: { ...body, class_schedule: courseSchedule(overrides) },
+  }) as const;
 it('a row of classes comes first once a course has a schedule', () => {
-  const scheduled = (
-    body: object,
-    overrides: Parameters<typeof courseSchedule>[0],
-  ) =>
-    ({
-      status: 'ready',
-      body: { ...body, class_schedule: courseSchedule(overrides) },
-    }) as const;
   const terms = [2026, 2025, 2024].flatMap((year) => [
     past('fall', year),
     past('spring', year),
@@ -359,6 +359,23 @@ it('a row of classes comes first once a course has a schedule', () => {
   expect(container.querySelector('caption')).toHaveTextContent(
     /^按七项已记录信息/,
   );
+});
+it('a co-op registration has no earlier terms: they would read as a course that was taught', () => {
+  const coop = { coop: true, past: [past('fall', 2025)] };
+  page({
+    columns: {
+      [cs5800.body.course_id]: scheduled(cs5800.body, coop),
+      [cs6140.body.course_id]: scheduled(cs6140.body, {
+        ...coop,
+        sections: [section()],
+      }),
+    },
+  });
+  const [registration, taught] = within(
+    screen.getByRole('rowheader', { name: '开课' }).closest('tr')!,
+  ).getAllByRole('cell');
+  expect(registration).toHaveTextContent(/^2027 春季：Co-op 登记，问项目$/);
+  expect(taught).toHaveTextContent('以前开过');
 });
 it('without any schedule the row is not there', () => {
   page({

@@ -143,8 +143,9 @@ it('with a schedule the candidates are grouped by place, none lost, and areas ma
       node={program({
         kind: 'select',
         min_courses: 1,
-        course_codes: ['CS 1', 'CS 2', 'CS 3', 'CS 4', 'CS 5', 'CS 6', 'CS 7'],
-        excluded_course_codes: ['CS 1'],
+        course_codes: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `CS ${n}`),
+        // Named and ruled out by the same list: it is no candidate.
+        excluded_course_codes: ['CS 8'],
         areas: { 甲: ['CS 1', 'CS 2', 'CS 3'], 乙: ['CS 4', 'CS 5', 'CS 7'] },
       })}
       schedule={read({
@@ -154,6 +155,7 @@ it('with a schedule the candidates are grouped by place, none lost, and areas ma
         'CS 4': offer({ arranged: 1 }),
         'CS 5': offer(),
         'CS 6': offer({ last: past('fall', 2026) }),
+        'CS 8': offer({ boston: 2 }),
       })}
     />,
   );
@@ -168,8 +170,8 @@ it('with a schedule the candidates are grouped by place, none lost, and areas ma
     '只在别的校区有班：CS 3',
     '课表上没有：CS 5（往前查到 2024 秋季都没有）、CS 6（上次 2026 秋季）',
     '没有课表数据：CS 7',
-    '排除：CS 1',
-    '领域 甲（没标的波士顿有班）：CS 1、CS 2（只有线上）、CS 3（只在别的校区）',
+    '排除：CS 8',
+    '领域 甲（没标的波士顿有班）：CS 1、CS 2（线上有，波士顿没有）、CS 3（只在别的校区）',
     '领域 乙（没标的波士顿有班）：CS 4（单独安排）、CS 5（课表上没有）、CS 7（没有课表数据）',
   ]);
   expect(screen.getAllByRole('link', { name: 'CS 2' })[0]).toHaveAttribute(

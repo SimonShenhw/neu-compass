@@ -94,7 +94,7 @@ from rag.answer_evidence import build_answer_evidence, build_plan_context
 from rag.filters import scope_filters
 from rag.followup import is_followup_query
 from rag.hybrid import HybridRetriever
-from rag.query_normalizer import asks_for_alternatives, course_code_candidates, normalize_query_to_course_ids
+from rag.query_normalizer import asks_for_alternatives, normalize_query_to_course_ids, ref_course_codes
 from rag.rejection import build_gate_fn
 from rag.reranker import CrossEncoderReranker
 from rag.retriever import SearchHit
@@ -331,7 +331,7 @@ def chat(
         plan_context = build_plan_context(plan, [hit.course for hit in hits]) if plan is not None else None
         # Codes in the question that the catalog lacks; the prompt gives the classes of those on the schedule (new
         # courses, special topics). 中文：问题里写了、本站目录却没有的课号；课表上有的（新课、专题课），提示词里给出它的班。
-        asked_codes = [code for code in course_code_candidates(unicodedata.normalize("NFKC", req.query))
+        asked_codes = [code for code in ref_course_codes(unicodedata.normalize("NFKC", req.query))
                        if schedule is not None and not normalize_query_to_course_ids(code, alias_repo=alias_repo)]
         prompt = None if tokens is not None else build_prompt(
             req.query, hits,

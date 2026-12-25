@@ -568,7 +568,7 @@ def generate_text(
     return _extract_text(response)
 
 
-_MODEL_VERSION = re.compile(r"[A-Za-z0-9._/@-]{1,100}")
+_MODEL_VERSION = re.compile(r"[A-Za-z0-9._/-]{1,100}")
 
 
 def _note_model(chunk: Any, log_fields: dict[str, Any]) -> None:
@@ -678,6 +678,7 @@ def _text_chunks(prompt: str, client: _ClientLike | None, model_name: str | None
                 saw_any_text = True
                 yield str(text)
     except Exception as e:
+        # A reader who went away ends in the `finally` below. 中文：读的人走了，直接到下面的 finally。
         if saw_any_text:
             raise GeminiError(
                 f"Gemini stream interrupted: {type(e).__name__}: {e}", kind="stream_interrupted"
@@ -685,6 +686,10 @@ def _text_chunks(prompt: str, client: _ClientLike | None, model_name: str | None
         raise GeminiError(
             f"Gemini stream init failed: {type(e).__name__}: {e}", kind="stream_init_failed"
         ) from e
+    finally:
+        close = getattr(stream, "close", None)  # A plain iterator has none. 中文：普通迭代器没有 close。
+        if callable(close):
+            close()
 
     if not saw_any_text:
         raise GeminiError(

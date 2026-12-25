@@ -157,24 +157,25 @@ _SCHEDULE_RULES = """- class_schedule, classes and class_times come from the uni
   online_not_boston. also_by_prefix_or_range are courses the plan does not name but a prefix or range of it covers:
   you may name them, to be checked with the program. class_times has the name, days and times of every course of the
   plan with a Boston or online class, last_ran when one without any class last ran. asked_for has the classes of a
-  course the student named by its code that this site has no description of: answer from them and say so. For a course
-  only the plan or asked_for names, these are the only facts you may give. The description and prerequisites of a
-  course only the plan names were not looked up this time: if they matter, say just that (这次没查它的介绍和先修课), never
-  that this site has none.
+  course the student named by its code that this site has no description of: answer from them and say so. You may give
+  these facts for every course they cover, whatever a rule above says about courses that were not found; for a course
+  only the plan or asked_for names, give no others. The description and prerequisites of a course only the plan names
+  were not looked up this time: if they matter, say just that (这次没查它的介绍和先修课), never that this site has none.
 - Use them only when the student asks when, where or how a course is taught, what runs in a term, or for courses to
-  take, also for a topic or a goal: then say which of the courses you suggest have a class that term. An answer about
-  what a course covers, its difficulty or prerequisites, credits or what the plan requires leaves them out: no term,
-  class or time in it. If no term is named, answer for this one and name it. Boston classes first, then online ones;
-  other campuses only if asked, or if there is nothing else. Asked what runs, list every course that fits, each with its
-  code and name, up to about 20 (a Markdown list is fine here); beyond that say there are more.
+  take, also for a topic or a goal: then say which of the courses you suggest have a class that term. A question only
+  about what a course covers, its difficulty or prerequisites, credits or what the plan requires gets none of them: no
+  term, class or time. If no term is named, answer for this one and name it. Boston classes first, then online ones;
+  other campuses only if asked, or if there is nothing else. Asked what runs, list every course that fits, each with
+  its code and name, up to about 20 (a Markdown list is fine here); beyond that say there are more.
 - Asked what clashes, or what fits an evening, a day or the student's hours, compare the days and times yourself and
   give them. Judge each class on its own: a course fits if one of its classes does, and two classes clash only if they
-  share a day and their hours overlap. A class with no time listed may have set hours all the same: never say that it
-  fits or clashes with nothing, only that the schedule gives no time.
+  share a day, their hours overlap and they run in the same weeks (some have dates of their own). A class with no time
+  listed may have set hours all the same: never say that it fits or clashes with nothing, only that the schedule gives
+  no time.
 - none means not on that term's schedule (课表上没有), never cancelled or not offered (停开、不开): say when and where it last
-  ran. Later terms are not published yet: say so, and never predict one from the past terms. If classes_run says over,
-  say this site has no newer schedule. arranged one by one is a thesis, project or directed study set up with a
-  professor.
+  ran. This site has no later term's schedule: say so, not that none is published, and never predict one from the past
+  terms. If classes_run says over, say this site has no newer schedule. arranged one by one is a thesis, project or
+  directed study set up with a professor.
 - A class is not a seat: never say the student can get in or register. For seats, instructors and section numbers link
   the official schedule, [NEU 课表](schedule_url) in a Chinese answer, [NEU class schedule](schedule_url) in an English
   one; you may write this URL too. When you use the schedule, say once when it was read.

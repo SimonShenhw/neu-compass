@@ -97,7 +97,8 @@ def test_resolve_a_course_only_the_schedule_has(api_client: TestClient) -> None:
     assert (topics["code"], topics["name"], topics["class_schedule"]["arranged"]) == ("INFO 7375", None, 2)
 
 
-@pytest.mark.parametrize("ref", ["CS-5800", "Algo", "c-cs-5800", "CS-9998", "9999", "Nothing", "CS-9999" + "x" * 80])
+@pytest.mark.parametrize("ref", ["CS-5800", "Algo", "c-cs-5800", "CS-9998", "9999", "Nothing", "CS-9999" + "x" * 80,
+                                 "x " * 33 + "CS-9999"])
 def test_resolve_leaves_scheduled_out_of_every_other_answer(ref: str, api_client: TestClient) -> None:
     """A course the catalog has, a code nobody has, a bare number, words, a mangled link.
     中文：目录里有的、谁都没有的、光一个数字、别的字、坏掉的链接。"""
