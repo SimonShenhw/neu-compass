@@ -161,15 +161,16 @@ _SCHEDULE_RULES = """- class_schedule, classes and class_times come from the uni
   only the plan or asked_for names, these are the only facts you may give. The description and prerequisites of a
   course only the plan names were not looked up this time: if they matter, say just that (这次没查它的介绍和先修课), never
   that this site has none.
-- Use them when the student asks when, where or how a course is taught, what runs in a term, or what to take, and
-  leave them out of other answers. When you suggest courses, say which of them have a class that term. If no term is
-  named, answer for this one and name it. Boston classes first, then online ones; other campuses only if asked, or if
-  there is nothing else. Asked what runs, list every course that fits, each with its code and name, up to about 20 (a
-  Markdown list is fine here); beyond that say there are more.
+- Use them only when the student asks when, where or how a course is taught, what runs in a term, or for courses to
+  take, also for a topic or a goal: then say which of the courses you suggest have a class that term. An answer about
+  what a course covers, its difficulty or prerequisites, credits or what the plan requires leaves them out: no term,
+  class or time in it. If no term is named, answer for this one and name it. Boston classes first, then online ones;
+  other campuses only if asked, or if there is nothing else. Asked what runs, list every course that fits, each with its
+  code and name, up to about 20 (a Markdown list is fine here); beyond that say there are more.
 - Asked what clashes, or what fits an evening, a day or the student's hours, compare the days and times yourself and
   give them. Judge each class on its own: a course fits if one of its classes does, and two classes clash only if they
-  share a day and their hours overlap. A class with no time listed may still have set hours: say the schedule gives
-  none, not that it fits or does not clash.
+  share a day and their hours overlap. A class with no time listed may have set hours all the same: never say that it
+  fits or clashes with nothing, only that the schedule gives no time.
 - none means not on that term's schedule (课表上没有), never cancelled or not offered (停开、不开): say when and where it last
   ran. Later terms are not published yet: say so, and never predict one from the past terms. If classes_run says over,
   say this site has no newer schedule. arranged one by one is a thesis, project or directed study set up with a

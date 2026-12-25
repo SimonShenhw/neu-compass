@@ -44,7 +44,8 @@ COURSES = {
     "ZZ 6300": {"title": "Old Knots", "credits": 4, "past": [term("summer 2026", "boston")]},
     "ZZ 7000": {"title": None, "credits": 4, "sections": [
         classes(title="Knots in Space", meetings=[MONDAY]), classes(title="Untying", mode="live_cast"), classes("Online")]},
-    "ZZ 7100": {"title": "Open Knots", "credits": 4, "sections": [classes()]},
+    # Like most real courses: a class called what the course is called, and one on another campus. 中文：跟多数真课一样。
+    "ZZ 7100": {"title": "Open Knots", "credits": 4, "sections": [classes(title="Open Knots"), classes("Seattle, WA")]},
     "ZZ 7101": {"title": "Recitation for ZZ 7100", "credits": 0, "sections": [classes()]},
     "ZZ 7200": {"title": "Far Knots", "credits": 4, "sections": [classes("London")]},
     "ZZ 7300": {"title": "Dropped Knots", "credits": 4, "sections": [classes()]},
