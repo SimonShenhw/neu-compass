@@ -288,6 +288,8 @@ WEEKLY = {"days": "MR", "begin": "11:45", "end": "13:25", "dates": None}
     pytest.param([meets("", None, None)], [], None, id="online, no set time"),
     pytest.param([meets("M", None, None)], [], None, id="a day without a time"),
     pytest.param([meets("M", "1300", None)], [], None, id="no end"),
+    pytest.param([meets("", "1300", "1500")], [], None, id="a time without a day"),
+    pytest.param([meets("M", "0000", "0000")], [], None, id="ends when it starts"),
     pytest.param([{"meetingTime": None}], [], None, id="no meeting at all"),
 ])
 def test_what_a_class_says_about_its_times(meetings, expected, dates, tmp_path):
