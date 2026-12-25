@@ -86,15 +86,23 @@ export function DetailSchedule({
         <DetailText>{`从 ${termLabel(past_since)}起的课表上都没有。`}</DetailText>
       )}
       <DetailText kind="note">
-        {`课表是 ${dayLabel(schedule.checked_on)}查的。空位、任课老师和班号看 `}
-        <a
-          href={searchNeuUrl(schedule, code)}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          SearchNEU
-        </a>
-        （学生做的网站）或{' '}
+        {`课表是 ${dayLabel(schedule.checked_on)}查的`}
+        {/* SearchNEU has a page of classes only for a course that has some this term. */}
+        {sections.length > 0 ? (
+          <>
+            。空位、任课老师和班号看{' '}
+            <a
+              href={searchNeuUrl(schedule, code)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              SearchNEU
+            </a>
+            （学生做的网站）或{' '}
+          </>
+        ) : (
+          '，之后有没有变看 '
+        )}
         <a href={schedule.source_url} target="_blank" rel="noopener noreferrer">
           官方课表
         </a>

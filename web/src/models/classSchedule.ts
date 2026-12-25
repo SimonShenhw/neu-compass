@@ -18,7 +18,7 @@ type Counts = Pick<
 >;
 export type CourseOffer = Counts & {
   title: string | null;
-  last: TermRef | null;
+  last: Schemas['PastTerm'] | null;
 };
 export interface PlanSchedule extends ScheduleHead {
   courses: Record<string, CourseOffer>;
@@ -102,14 +102,6 @@ function head(v: Record<string, unknown>) {
     v.source_url.startsWith(OFFICIAL)
   );
 }
-const offer = (v: unknown) =>
-  object(v) &&
-  orNull(v.title, string) &&
-  integer(v.boston) &&
-  integer(v.online) &&
-  integer(v.elsewhere) &&
-  integer(v.arranged) &&
-  orNull(v.last, termRef);
 const meeting = (v: unknown) =>
   object(v) &&
   string(v.days) &&
@@ -131,6 +123,14 @@ const pastTerm = (v: unknown) =>
   object(v) &&
   all(v.places, (place) => oneOf(place, Object.keys(PLACES))) &&
   (v.places as unknown[]).length > 0;
+const offer = (v: unknown) =>
+  object(v) &&
+  orNull(v.title, string) &&
+  integer(v.boston) &&
+  integer(v.online) &&
+  integer(v.elsewhere) &&
+  integer(v.arranged) &&
+  orNull(v.last, pastTerm);
 
 export function parsePlanSchedule(value: unknown): PlanSchedule | null {
   return object(value) &&
@@ -172,15 +172,19 @@ export function offerText(offer: Counts & Pick<CourseOffer, 'last'>): string {
     case 'boston':
       return offer.online > 0 ? '波士顿、线上有班' : '波士顿有班';
     case 'online':
-      return '只有线上班';
+      return '线上有班、波士顿没有';
     case 'elsewhere':
       return '只在别的校区有班';
     case 'arranged':
       return '单独安排';
     case 'none':
-      return `课表上没有${offer.last ? `，上次是 ${termLabel(offer.last)}` : ''}`;
+      return `课表上没有${offer.last ? `，上次是 ${lastLabel(offer.last)}` : ''}`;
   }
 }
+// Where the last one was is said only when it was not in Boston, whose classes these pages are about.
+export const lastLabel = (last: Schemas['PastTerm']) =>
+  termLabel(last) +
+  (last.places.includes('boston') ? '' : `（${placesLabel(last.places)}）`);
 export function offerFor(schedule: PlanSchedule, code: string) {
   return Object.hasOwn(schedule.courses, code) ? schedule.courses[code]! : null;
 }

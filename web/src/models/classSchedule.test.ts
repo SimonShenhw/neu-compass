@@ -150,7 +150,7 @@ it.each([
     '波士顿、线上有班',
   ],
   [{ boston: 1, elsewhere: 2, arranged: 1 }, 'boston', '波士顿有班'],
-  [{ online: 1, elsewhere: 1, arranged: 1 }, 'online', '只有线上班'],
+  [{ online: 1, elsewhere: 1, arranged: 1 }, 'online', '线上有班、波士顿没有'],
   [{ elsewhere: 1, arranged: 1 }, 'elsewhere', '只在别的校区有班'],
   [{ arranged: 1 }, 'arranged', '单独安排'],
   [{}, 'none', '课表上没有'],
@@ -163,6 +163,13 @@ it('the last term is told only of a course with no class now', () => {
   expect(offerText(offer({ last }))).toBe('课表上没有，上次是 2026 秋季');
   expect(offerText(offer({ last, boston: 1 }))).toBe('波士顿有班');
   expect(offerText(offer({ last, arranged: 1 }))).toBe('单独安排');
+  // A last time without Boston says where it was.
+  const online = past('summer', 2026, ['online', 'elsewhere']);
+  expect(offerText(offer({ last: online }))).toBe(
+    '课表上没有，上次是 2026 夏季（线上、别的校区）',
+  );
+  const both = past('summer', 2026, ['boston', 'online']);
+  expect(offerText(offer({ last: both }))).toBe('课表上没有，上次是 2026 夏季');
 });
 it('finds a course by its own code only', () => {
   const schedule = parsePlanSchedule(plan)!;

@@ -56,8 +56,8 @@ def schedule_facts(schedule: ClassSchedule, *, today: date) -> dict[str, str]:
 
 
 def _group(offer: CourseOffer) -> str:
-    return ("boston" if offer.boston else "online_only" if offer.online else "other_campuses_only" if offer.elsewhere
-            else "arranged_one_by_one" if offer.arranged else "none")
+    return ("boston" if offer.boston else "online_not_boston" if offer.online
+            else "other_campuses_only" if offer.elsewhere else "arranged_one_by_one" if offer.arranged else "none")
 
 
 def leaf_classes(schedule: ClassSchedule, code: str) -> str:
@@ -75,10 +75,10 @@ def select_classes(schedule: ClassSchedule, node: RequirementNode, named: set[st
             groups.setdefault(_group(course_offer(schedule, code)), []).append(code)
     for code in open_pool_codes(schedule, node, named):
         group = _group(course_offer(schedule, code))
-        if group in ("boston", "online_only"):
+        if group in ("boston", "online_not_boston"):
             groups.setdefault(f"also_by_prefix_or_range_{group}", []).append(code)
-    order = ("boston", "online_only", "also_by_prefix_or_range_boston", "also_by_prefix_or_range_online_only",
-             "other_campuses_only", "arranged_one_by_one", "none")
+    order = ("boston", "online_not_boston", "also_by_prefix_or_range_boston",
+             "also_by_prefix_or_range_online_not_boston", "other_campuses_only", "arranged_one_by_one", "none")
     return {group: ", ".join(groups[group]) for group in order if group in groups}
 
 
@@ -90,7 +90,7 @@ def plan_courses(schedule: ClassSchedule, plan: ProgramPlan) -> dict[str, dict[s
         if offer.boston or offer.online:
             names[code] = offer.title or "special topics, each class has its own title"
         elif _group(offer) == "none":
-            last_ran[code] = offer.last.name if offer.last else "not in the past terms"
+            last_ran[code] = _past(offer.last) if offer.last else "not in the past terms"
     return {"course_names": names, "last_ran": last_ran}
 
 

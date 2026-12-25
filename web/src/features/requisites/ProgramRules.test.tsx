@@ -160,11 +160,11 @@ it('with a schedule the candidates are grouped by place, none lost, and areas ma
     '候选：',
     '波士顿有班（1 门）',
     'CS 1 Algorithms',
-    '只有线上班（1 门）',
+    '线上有班、波士顿没有（1 门）',
     'CS 2 各班题目不同',
     '只在别的校区有班：CS 3',
     '单独安排（论文、项目、独立研究这类）：CS 4',
-    '课表上没有：CS 5、CS 6',
+    '课表上没有：CS 5、CS 6（上次 2026 秋季）',
     '没有课表数据：CS 7',
     '排除：CS 1',
     '领域 甲：CS 1、CS 2（线上）、CS 3（别的校区）',
@@ -252,13 +252,13 @@ it('an open pool folds away what has classes in Boston or online, and is not the
   const pool = container.querySelector('details')!;
   expect(pool.open).toBe(false);
   expect(pool.querySelector('summary')).toHaveTextContent(
-    /^没点名、按科目或编号能选的，2027 春季波士顿有班的 2 门、只有线上班的 1 门$/,
+    /^没点名、按科目或编号能选的，2027 春季：波士顿有班 2 门；线上有班、波士顿没有 1 门$/,
   );
   expect(items(pool)).toEqual([
     '波士顿有班（2 门）',
     'CS 5100 AI',
     'CS 5200 DBMS',
-    '只有线上班（1 门）',
+    '线上有班、波士顿没有（1 门）',
     'INFO 6205 Structures',
   ]);
   expect(container).toHaveTextContent('科目前缀：INFO（仍需核实');
@@ -276,7 +276,7 @@ it('an open pool folds away what has classes in Boston or online, and is not the
     />,
   );
   expect(container.querySelector('summary')).toHaveTextContent(
-    /^没点名、按科目或编号能选的，2027 春季只有线上班的 1 门$/,
+    /^没点名、按科目或编号能选的，2027 春季：线上有班、波士顿没有 1 门$/,
   );
   rerender(
     <ProgramRules

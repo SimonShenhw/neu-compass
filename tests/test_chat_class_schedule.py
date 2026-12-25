@@ -42,11 +42,12 @@ COURSES = {
     "ZZ 6200": {"title": "Ropes", "credits": 4, "sections": [classes("London", mode="live_cast")]},
     "ZZ 6300": {"title": "Old Knots", "credits": 4, "past": [term("summer 2026", "boston")]},
     "ZZ 7000": {"title": None, "credits": 4, "sections": [
-        classes(title="Knots in Space", meetings=[MONDAY]), classes(title="Untying", mode="live_cast")]},
+        classes(title="Knots in Space", meetings=[MONDAY]), classes(title="Untying", mode="live_cast"), classes("Online")]},
     "ZZ 7100": {"title": "Open Knots", "credits": 4, "sections": [classes()]},
     "ZZ 7101": {"title": "Recitation for ZZ 7100", "credits": 0, "sections": [classes()]},
     "ZZ 7200": {"title": "Far Knots", "credits": 4, "sections": [classes("London")]},
     "ZZ 7300": {"title": "Dropped Knots", "credits": 4, "sections": [classes()]},
+    "ZZ 7400": {"title": "Knots No More", "credits": 4, "past": [term("fall 2026", "boston")]},
     "ZZ 7990": {"title": "Thesis", "credits": 4, "arranged": 12, "past": [
         term(f"{season} {year}", "arranged") for year in (2026, 2025) for season in ("fall", "summer", "spring", "winter")][:7]},
 }
@@ -62,7 +63,8 @@ RULES = {"kind": "all_of", "label": "Rules", "children": [
     {"kind": "optional", "label": "Thesis", "activate_when": "if chosen", "children": [
         {"kind": "course", "label": "Thesis", "course_code": "ZZ 7990"}]},
     {"kind": "any_of", "label": "One of", "children": [
-        {"kind": "select", "label": "Named", "min_courses": 1, "course_codes": ["ZZ 6300", "ZZ 6200", "ZZ 6100", "ZZ 7000", "ZZ 9999"]},
+        {"kind": "select", "label": "Named", "min_courses": 1, "excluded_course_codes": ["ZZ 7300"],
+         "course_codes": ["ZZ 6300", "ZZ 6200", "ZZ 6100", "ZZ 7000", "ZZ 7300", "ZZ 9999"]},
         {"kind": "select", "label": "Open", "min_credits": 8, "course_codes": ["ZZ 7990"], "excluded_course_codes": ["ZZ 7300"],
          "course_ranges": [{"start": "ZZ 5000", "end": "ZZ 7989"}]}]}]}
 
@@ -117,13 +119,13 @@ def test_plan_courses_are_sorted_by_where_they_have_a_class(plan):
     assert core["classes"] == "Boston, online, other campuses" and old["classes"] == "none"
     assert thesis["optional"]["classes"] == "arranged one by one"
     named, open_pool = (branch["select"]["classes"] for branch in either["any_of"])
-    assert named == {"boston": "ZZ 7000", "online_only": "ZZ 6100", "other_campuses_only": "ZZ 6200", "none": "ZZ 6300, ZZ 9999"}
+    assert named == {"boston": "ZZ 7000", "online_not_boston": "ZZ 6100", "other_campuses_only": "ZZ 6200", "none": "ZZ 6300, ZZ 9999"}
     # The open pool leaves out courses the plan names anywhere (ZZ 5010, 6100, 7000), its own exclusion (ZZ 7300), a
     # class without credit (ZZ 7101) and other campuses (ZZ 7200). 中文：开放候选不列方案点过名的、排除的、没学分的、别的校区的。
     assert open_pool == {"also_by_prefix_or_range_boston": "ZZ 7100", "arranged_one_by_one": "ZZ 7990"}
     assert data["course_names"] == {"ZZ 5010": "Applied Knots", "ZZ 6100": "Knot Theory", "ZZ 7100": "Open Knots",
                                     "ZZ 7000": "special topics, each class has its own title"}
-    assert data["last_ran"] == {"ZZ 6300": "Summer 2026", "ZZ 9999": "not in the past terms"}
+    assert data["last_ran"] == {"ZZ 6300": "Summer 2026 (Boston)", "ZZ 9999": "not in the past terms"}
     # The rules themselves are the same with and without the schedule. 中文：规则本身有没有课表都一样。
     plain = plan_block(plan, None)
 
@@ -209,6 +211,19 @@ def test_chat_puts_the_schedule_into_the_prompt_and_leaves_it_out_without_a_file
         gone = set(before["answer_evidence"]["missing_fields"]) - set(after["answer_evidence"]["missing_fields"])
         assert gone <= {"term", "delivery_mode"} and before["course_id"] == after["course_id"]
         assert not {"term", "delivery_mode"} & set(after["answer_evidence"]["missing_fields"])
+
+
+def test_chat_tells_the_evidence_whether_there_is_a_schedule(api_client, monkeypatch):
+    from api.routes import chat as chat_route
+
+    told = []
+    monkeypatch.setattr(chat_route, "build_answer_evidence", lambda *args, **kwargs: (
+        told.append(kwargs["schedule_known"]), build_answer_evidence(*args, **kwargs))[1])
+    api_client.app.dependency_overrides[get_chat_stream_fn] = lambda: lambda prompt: iter(["ok"])
+    for schedule in (None, SCHEDULE):
+        api_client.app.dependency_overrides[get_class_schedule] = lambda schedule=schedule: schedule
+        assert api_client.post("/chat", json={"query": "graph algorithms BFS"}).status_code == 200
+    assert told == [False, True]
 
 
 def test_evidence_for_a_batch_takes_the_same_switch(empty_db):

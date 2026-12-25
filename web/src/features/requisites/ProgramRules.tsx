@@ -4,6 +4,7 @@ import type { ProgramNode } from '../../api/requisites';
 import { OfferTag } from '../../components/OfferTag';
 import {
   groupOf,
+  lastLabel,
   namedCodes,
   offerFor,
   offerText,
@@ -43,7 +44,7 @@ interface Scheduled {
 }
 const WITH_CLASSES = [
   ['boston', '波士顿有班'],
-  ['online', '只有线上班'],
+  ['online', '线上有班、波士顿没有'],
 ] as const;
 const WITHOUT = [
   ['elsewhere', '只在别的校区有班'],
@@ -98,6 +99,11 @@ function Candidates({
   codes: string[];
   schedule: PlanSchedule;
 }) {
+  // When it last ran tells a student whether waiting a term may help.
+  const last = (code: string) => {
+    const term = offerFor(schedule, code)?.last;
+    return term ? `（上次 ${lastLabel(term)}）` : null;
+  };
   return (
     <ul>
       <OfferLists codes={codes} schedule={schedule} />
@@ -106,7 +112,11 @@ function Candidates({
         return (
           own.length > 0 && (
             <li key={label}>
-              {label}：<CourseLinks codes={own} />
+              {label}：
+              <CourseLinks
+                codes={own}
+                {...(group === 'none' && { note: last })}
+              />
             </li>
           )
         );
@@ -134,10 +144,8 @@ function OpenPool({
     <li>
       <details>
         <summary>
-          没点名、按科目或编号能选的，{termLabel(schedule.term)}
-          {counts
-            .map(({ label, count }) => `${label}的 ${count} 门`)
-            .join('、')}
+          没点名、按科目或编号能选的，{termLabel(schedule.term)}：
+          {counts.map(({ label, count }) => `${label} ${count} 门`).join('；')}
         </summary>
         <ul>
           <OfferLists codes={codes} schedule={schedule} />

@@ -22,6 +22,7 @@ const said = () =>
   );
 const FOOT =
   '课表是 12 月 25 日查的。空位、任课老师和班号看 SearchNEU（学生做的网站）或 官方课表。';
+const FOOT_WITHOUT = '课表是 12 月 25 日查的，之后有没有变看 官方课表。';
 
 it('lists the classes by place, the earlier terms and where to look further', () => {
   page(
@@ -90,16 +91,17 @@ it('says when all of it is arranged one by one', () => {
   expect(said()).toEqual([
     '2027 春季开课',
     '单独安排，没有固定时间（论文、项目、独立研究这类），要自己联系老师或项目。',
-    FOOT,
+    FOOT_WITHOUT,
   ]);
 });
 it('says when there is no class, with the earlier terms or that there were none', () => {
   const { unmount } = page(courseSchedule({ past: [past('fall', 2025)] }));
+  expect(within(block()).getAllByRole('link')).toHaveLength(1);
   expect(said()).toEqual([
     '2027 春季开课',
     '2027 春季的课表上没有这门课。',
     '以前开过：2025 秋季（波士顿）',
-    FOOT,
+    FOOT_WITHOUT,
   ]);
   unmount();
   page(courseSchedule());
@@ -107,7 +109,7 @@ it('says when there is no class, with the earlier terms or that there were none'
     '2027 春季开课',
     '2027 春季的课表上没有这门课。',
     '从 2024 秋季起的课表上都没有。',
-    FOOT,
+    FOOT_WITHOUT,
   ]);
 });
 it('lists six earlier terms and counts the others', () => {
