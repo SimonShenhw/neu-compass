@@ -192,6 +192,7 @@ export function parseCourseDetail(value: unknown): ParsedCourseDetail {
       answer_evidence: evidence(value.answer_evidence),
       course_requisites: value.course_requisites,
       prerequisites: value.prerequisites,
+      class_schedule: value.class_schedule,
     },
   };
 }

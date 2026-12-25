@@ -1,0 +1,337 @@
+import { describe, expect, it } from 'vitest';
+import type { ProgramNode } from '../api/requisites';
+import {
+  courseSchedule,
+  offer,
+  past,
+  planSchedule,
+  section,
+} from '../test/classScheduleData';
+import {
+  campusLabel,
+  courseCounts,
+  dayLabel,
+  groupOf,
+  namedCodes,
+  offerFor,
+  offerText,
+  openPool,
+  parseCourseSchedule,
+  parsePlanSchedule,
+  placesLabel,
+  searchNeuUrl,
+  sectionLine,
+  sectionsByPlace,
+  termLabel,
+  timesText,
+} from './classSchedule';
+
+// A copy of `value` with one field replaced, or taken out (undefined).
+function edited(value: unknown, path: string, replacement: unknown) {
+  const copy = structuredClone(value) as Record<string, unknown>;
+  const keys = path.split('.');
+  let at = copy;
+  for (const key of keys.slice(0, -1)) at = at[key] as Record<string, unknown>;
+  if (replacement === undefined) delete at[keys.at(-1)!];
+  else at[keys.at(-1)!] = replacement;
+  return copy;
+}
+const plan = planSchedule({
+  'CS 5010': offer({ boston: 2, last: past('fall', 2026) }),
+});
+const course = courseSchedule({
+  sections: [
+    section({ title: 'T', starts_on: '2027-03-15', ends_on: '2027-05-02' }),
+  ],
+  past: [past('fall', 2026, ['boston', 'online'])],
+});
+
+describe('what counts as a schedule', () => {
+  it('takes the API’s answers, and ignores fields it does not show', () => {
+    expect(parsePlanSchedule(plan)).toEqual(plan);
+    expect(parseCourseSchedule(course)).toEqual(course);
+    expect(parsePlanSchedule({ ...plan, later: 1 })).not.toBeNull();
+    expect(
+      parseCourseSchedule(edited(course, 'sections.0.later', 1)),
+    ).not.toBeNull();
+    expect(
+      parsePlanSchedule(edited(plan, 'term.starts_on', undefined)),
+    ).not.toBeNull();
+    expect(parsePlanSchedule(planSchedule({}))).not.toBeNull();
+    expect(parseCourseSchedule(courseSchedule())).not.toBeNull();
+    expect(
+      parseCourseSchedule(courseSchedule({ past_since: null })),
+    ).not.toBeNull();
+  });
+  it.each([null, undefined, [], 'x', 1, {}])('%j is none', (value) => {
+    expect(parsePlanSchedule(value)).toBeNull();
+    expect(parseCourseSchedule(value)).toBeNull();
+  });
+  it.each([
+    ['term', undefined],
+    ['term', null],
+    ['term.season', undefined],
+    ['term.season', 'autumn'],
+    ['term.season', 'toString'],
+    ['term.year', '2027'],
+    ['term.year', 20.5],
+    ['term.code', undefined],
+    ['term.code', 202730],
+    ['term.code', '20273'],
+    ['term.code', '2027300'],
+    ['term.code', '20273/'],
+    ['ended', undefined],
+    ['ended', 'false'],
+    ['checked_on', undefined],
+    ['checked_on', '2026-02-30'],
+    ['checked_on', '2026-12-25T00:00:00'],
+    ['source_url', undefined],
+    ['source_url', 'https://example.com/https://nubanner.neu.edu/'],
+    ['source_url', 'http://nubanner.neu.edu/'],
+    ['source_url', 'https://nubanner.neu.edu.example.com/'],
+  ])('%s = %j makes either answer none', (path, value) => {
+    expect(parsePlanSchedule(edited(plan, path, value))).toBeNull();
+    expect(parseCourseSchedule(edited(course, path, value))).toBeNull();
+  });
+  it.each([
+    ['courses', undefined],
+    ['courses', []],
+    ['courses.CS 5010', null],
+    ['courses.CS 5010.title', undefined],
+    ['courses.CS 5010.title', 5],
+    ['courses.CS 5010.boston', undefined],
+    ['courses.CS 5010.boston', '2'],
+    ['courses.CS 5010.online', -1],
+    ['courses.CS 5010.elsewhere', 0.5],
+    ['courses.CS 5010.arranged', null],
+    ['courses.CS 5010.last', undefined],
+    ['courses.CS 5010.last', { season: 'fall' }],
+  ])('%s = %j makes a plan’s answer none', (path, value) => {
+    expect(parsePlanSchedule(edited(plan, path, value))).toBeNull();
+  });
+  it.each([
+    ['sections', undefined],
+    ['sections', {}],
+    ['sections.0', null],
+    ['sections.0.campus', ''],
+    ['sections.0.campus', undefined],
+    ['sections.0.mode', 'hybird'],
+    ['sections.0.title', undefined],
+    ['sections.0.count', 0],
+    ['sections.0.count', '1'],
+    ['sections.0.starts_on', undefined],
+    ['sections.0.starts_on', '2027-02-29'],
+    ['sections.0.ends_on', '2027-13-01'],
+    ['sections.0.meetings', null],
+    ['sections.0.meetings.0.days', ''],
+    ['sections.0.meetings.0.days', 'MX'],
+    ['sections.0.meetings.0.begin', '24:00'],
+    ['sections.0.meetings.0.end', '1:25'],
+    ['sections.0.meetings.0.dates', 0],
+    ['sections.0.meetings.0.dates', undefined],
+    ['arranged', undefined],
+    ['arranged', -1],
+    ['past', undefined],
+    ['past.0.season', 'x'],
+    ['past.0.places', undefined],
+    ['past.0.places', []],
+    ['past.0.places', ['mars']],
+    ['past_since', undefined],
+    ['past_since', '2024'],
+  ])('%s = %j makes a course’s answer none', (path, value) => {
+    expect(parseCourseSchedule(edited(course, path, value))).toBeNull();
+  });
+});
+
+it.each([
+  [
+    { boston: 1, online: 1, elsewhere: 1, arranged: 1 },
+    'boston',
+    '波士顿、线上有班',
+  ],
+  [{ boston: 1, elsewhere: 2, arranged: 1 }, 'boston', '波士顿有班'],
+  [{ online: 1, elsewhere: 1, arranged: 1 }, 'online', '只有线上班'],
+  [{ elsewhere: 1, arranged: 1 }, 'elsewhere', '只在别的校区有班'],
+  [{ arranged: 1 }, 'arranged', '单独安排'],
+  [{}, 'none', '课表上没有'],
+] as const)('%j is in group %s: %s', (counts, group, text) => {
+  expect(groupOf(offer(counts))).toBe(group);
+  expect(offerText(offer(counts))).toBe(text);
+});
+it('the last term is told only of a course with no class now', () => {
+  const last = past('fall', 2026);
+  expect(offerText(offer({ last }))).toBe('课表上没有，上次是 2026 秋季');
+  expect(offerText(offer({ last, boston: 1 }))).toBe('波士顿有班');
+  expect(offerText(offer({ last, arranged: 1 }))).toBe('单独安排');
+});
+it('finds a course by its own code only', () => {
+  const schedule = parsePlanSchedule(plan)!;
+  expect(offerFor(schedule, 'CS 5010')?.boston).toBe(2);
+  expect(offerFor(schedule, 'CS 5800')).toBeNull();
+  expect(offerFor(schedule, 'constructor')).toBeNull();
+});
+
+it('names terms, days, places and campuses', () => {
+  expect(
+    (['winter', 'spring', 'summer', 'fall'] as const).map((season) =>
+      termLabel({ season, year: 2027 }),
+    ),
+  ).toEqual(['2027 冬季', '2027 春季', '2027 夏季', '2027 秋季']);
+  expect(dayLabel('2027-03-05')).toBe('3 月 5 日');
+  expect(placesLabel(['boston', 'online', 'elsewhere', 'arranged'])).toBe(
+    '波士顿、线上、别的校区、单独安排',
+  );
+  expect(
+    [
+      'Boston',
+      'Online',
+      'Seattle, WA',
+      'Silicon Valley, CA',
+      'Oakland, CA',
+      'New York, NY',
+      'Arlington, VA',
+      'Miami, FL',
+      'Portland, Maine',
+      'Charlotte, NC',
+      'Burlington',
+      'Toronto, Canada',
+      'Vancouver, Canada',
+      'London',
+      'Nahant, MA',
+    ].map(campusLabel),
+  ).toEqual([
+    '波士顿',
+    '线上',
+    '西雅图',
+    '硅谷',
+    '奥克兰',
+    '纽约',
+    '阿灵顿',
+    '迈阿密',
+    '波特兰',
+    '夏洛特',
+    '伯灵顿',
+    '多伦多',
+    '温哥华',
+    '伦敦',
+    'Nahant, MA',
+  ]);
+});
+it('writes times by weekday, says how many single days, and what has no set time', () => {
+  const at = { begin: '09:00', end: '10:30', dates: null };
+  expect(timesText([{ ...at, days: 'MTWRFSU' }])).toBe(
+    '周一、周二、周三、周四、周五、周六、周日 09:00–10:30',
+  );
+  expect(
+    timesText([
+      { ...at, days: 'M' },
+      { days: 'S', begin: '13:00', end: '17:00', dates: 8 },
+    ]),
+  ).toBe('周一 09:00–10:30；周六 13:00–17:00（共 8 次）');
+  expect(timesText([])).toBe('没有固定时间');
+});
+it.each([
+  [{}, '周一、周四 11:45–13:25 · 面授'],
+  [{ mode: 'hybrid' }, '周一、周四 11:45–13:25 · 大部分到教室、一部分线上'],
+  [{ mode: 'live_cast' }, '周一、周四 11:45–13:25 · 到教室，老师远程直播'],
+  [{ mode: 'other' }, '周一、周四 11:45–13:25'],
+  [{ mode: 'online' }, '周一、周四 11:45–13:25 · 线上'],
+  [{ campus: 'Online', mode: 'online', meetings: [] }, '没有固定时间'],
+  [
+    { campus: 'Online', mode: 'hybrid', meetings: [] },
+    '没有固定时间 · 大部分到教室、一部分线上',
+  ],
+  [
+    {
+      title: 'Geometric Deep Learning',
+      count: 2,
+      starts_on: '2027-03-15',
+      ends_on: '2027-05-02',
+    },
+    '周一、周四 11:45–13:25 · 面授（2 个班） · 只上 3 月 15 日–5 月 2 日 · Geometric Deep Learning',
+  ],
+  [
+    { ends_on: '2027-03-02' },
+    '周一、周四 11:45–13:25 · 面授 · 只上 开学–3 月 2 日',
+  ],
+  [
+    { starts_on: '2027-03-02' },
+    '周一、周四 11:45–13:25 · 面授 · 只上 3 月 2 日–期末',
+  ],
+] as const)('a class with %j reads %s', (overrides, text) => {
+  const item = section(overrides as Parameters<typeof section>[0]);
+  expect(sectionLine(item)).toBe(text);
+});
+it('counts classes, not lines, at each place and campus', () => {
+  const schedule = parseCourseSchedule(
+    courseSchedule({
+      arranged: 4,
+      sections: [
+        section({ count: 2 }),
+        section(),
+        section({ campus: 'Online', count: 5 }),
+        section({ campus: 'Seattle, WA' }),
+        section({ campus: 'Seattle, WA', mode: 'hybrid' }),
+        section({ campus: 'London', count: 3 }),
+      ],
+    }),
+  )!;
+  expect(courseCounts(schedule)).toEqual({
+    boston: 3,
+    online: 5,
+    elsewhere: 5,
+    arranged: 4,
+  });
+  const places = sectionsByPlace(schedule);
+  expect(places.boston).toHaveLength(2);
+  expect(places.online).toHaveLength(1);
+  expect(places.elsewhere).toEqual([
+    ['Seattle, WA', 2],
+    ['London', 3],
+  ]);
+});
+it('the SearchNEU address has the term code, a 1, and the encoded course code', () => {
+  expect(searchNeuUrl(parsePlanSchedule(plan)!, 'CS 5010')).toBe(
+    'https://searchneu.com/catalog/2027301/CS%205010',
+  );
+});
+
+it('a selection’s open pool: its subjects and ranges, graduate codes only, without the named and the excluded', () => {
+  const schedule = parsePlanSchedule(
+    planSchedule(
+      Object.fromEntries(
+        [
+          'INFO 6205',
+          'INFO 5100A',
+          'INFO 4999',
+          'INFO 5000',
+          'INFO 6105',
+          'INFO 7390',
+          'CS 5099',
+          'CS 5100',
+          'CS 5200A',
+          'CS 7980',
+          'CS 7981',
+          'DS 5500',
+        ].map((code) => [code, offer({ boston: 1 })]),
+      ),
+    ),
+  )!;
+  const node = {
+    kind: 'select',
+    course_codes: ['INFO 6105'],
+    excluded_course_codes: ['INFO 7390'],
+    subject_codes: ['INFO'],
+    course_ranges: [{ start: 'CS 5100', end: 'CS 7980' }],
+  } as unknown as ProgramNode;
+  expect(openPool(schedule, node, namedCodes(node))).toEqual([
+    'INFO 6205',
+    'INFO 5100A',
+    'INFO 5000',
+    'CS 5100',
+    'CS 7980',
+  ]);
+  expect(
+    openPool(schedule, { ...node, subject_codes: [], course_ranges: [] }, []),
+  ).toEqual([]);
+});

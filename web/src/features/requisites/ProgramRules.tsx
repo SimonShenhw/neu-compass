@@ -1,22 +1,162 @@
 import { Fragment, useContext } from 'react';
 import { Link } from 'react-router-dom';
 import type { ProgramNode } from '../../api/requisites';
+import { OfferTag } from '../../components/OfferTag';
+import {
+  groupOf,
+  namedCodes,
+  offerFor,
+  offerText,
+  openPool,
+  termLabel,
+  type PlanSchedule,
+} from '../../models/classSchedule';
 import { coursePath } from '../../models/coursePath';
 import { PanelContext } from './PanelPrimitives';
 import styles from './ProgramRules.module.css';
 
-export function CourseLinks({ codes }: { codes: string[] }) {
-  return codes.map((code, i) => (
-    <Fragment key={i}>
-      {i > 0 && '、'}
-      <Link className={styles.code} to={coursePath(code)}>
-        {code}
-      </Link>
-    </Fragment>
-  ));
+// `note`: a few words after a code, or null for none.
+export function CourseLinks({
+  codes,
+  note,
+}: {
+  codes: string[];
+  note?: (code: string) => string | null;
+}) {
+  return codes.map((code, i) => {
+    const words = note?.(code);
+    return (
+      <Fragment key={i}>
+        {i > 0 && '、'}
+        <Link className={styles.code} to={coursePath(code)}>
+          {code}
+        </Link>
+        {words && <small className={styles.mark}>{words}</small>}
+      </Fragment>
+    );
+  });
 }
 
-function Selection({ node }: { node: ProgramNode }) {
+// With a class schedule (the program page only) a selection's candidates are grouped by where they have classes.
+interface Scheduled {
+  schedule?: PlanSchedule | null | undefined;
+}
+const WITH_CLASSES = [
+  ['boston', '波士顿有班'],
+  ['online', '只有线上班'],
+] as const;
+const WITHOUT = [
+  ['elsewhere', '只在别的校区有班'],
+  ['arranged', '单独安排（论文、项目、独立研究这类）'],
+  ['none', '课表上没有'],
+  // The API covers every code a plan names; should one be missing, it is still a candidate and must not vanish.
+  [null, '没有课表数据'],
+] as const;
+const AREA_MARKS = {
+  boston: null,
+  online: '（线上）',
+  elsewhere: '（别的校区）',
+  arranged: '（单独安排）',
+  none: '（没有班）',
+};
+function groupIn(schedule: PlanSchedule, code: string) {
+  const offer = offerFor(schedule, code);
+  return offer && groupOf(offer);
+}
+
+function OfferLists({
+  codes,
+  schedule,
+}: {
+  codes: string[];
+  schedule: PlanSchedule;
+}) {
+  return WITH_CLASSES.map(([group, label]) => {
+    const own = codes.filter((code) => groupIn(schedule, code) === group);
+    return (
+      own.length > 0 && (
+        <li key={group}>
+          {label}（{own.length} 门）
+          <ul className={styles.offers}>
+            {own.map((code) => (
+              <li key={code}>
+                <CourseLinks codes={[code]} />{' '}
+                {offerFor(schedule, code)?.title ?? '各班题目不同'}
+              </li>
+            ))}
+          </ul>
+        </li>
+      )
+    );
+  });
+}
+
+function Candidates({
+  codes,
+  schedule,
+}: {
+  codes: string[];
+  schedule: PlanSchedule;
+}) {
+  return (
+    <ul>
+      <OfferLists codes={codes} schedule={schedule} />
+      {WITHOUT.map(([group, label]) => {
+        const own = codes.filter((code) => groupIn(schedule, code) === group);
+        return (
+          own.length > 0 && (
+            <li key={label}>
+              {label}：<CourseLinks codes={own} />
+            </li>
+          )
+        );
+      })}
+    </ul>
+  );
+}
+
+function OpenPool({
+  node,
+  schedule,
+  named,
+}: {
+  node: ProgramNode;
+  schedule: PlanSchedule;
+  named: readonly string[];
+}) {
+  const codes = openPool(schedule, node, named);
+  const counts = WITH_CLASSES.map(([group, label]) => ({
+    label,
+    count: codes.filter((code) => groupIn(schedule, code) === group).length,
+  })).filter(({ count }) => count > 0);
+  if (counts.length === 0) return null;
+  return (
+    <li>
+      <details>
+        <summary>
+          没点名、按科目或编号能选的，{termLabel(schedule.term)}
+          {counts
+            .map(({ label, count }) => `${label}的 ${count} 门`)
+            .join('、')}
+        </summary>
+        <ul>
+          <OfferLists codes={codes} schedule={schedule} />
+        </ul>
+      </details>
+    </li>
+  );
+}
+
+// `named`: the codes the whole plan names, not only this node.
+interface RuleProps extends Scheduled {
+  node: ProgramNode;
+  named: readonly string[];
+}
+function Selection({ node, schedule, named }: RuleProps) {
+  const areaMark = (code: string) => {
+    const group = schedule && groupIn(schedule, code);
+    return group ? AREA_MARKS[group] : null;
+  };
   const minima: string[] = [];
   if (node.min_courses) minima.push(`至少 ${node.min_courses} 门`);
   if (node.min_credits) minima.push(`至少 ${node.min_credits} 学分`);
@@ -28,7 +168,11 @@ function Selection({ node }: { node: ProgramNode }) {
         {node.course_codes.length > 0 && (
           <li>
             候选：
-            <CourseLinks codes={node.course_codes} />
+            {schedule ? (
+              <Candidates codes={node.course_codes} schedule={schedule} />
+            ) : (
+              <CourseLinks codes={node.course_codes} />
+            )}
           </li>
         )}
         {node.subject_codes.length > 0 && (
@@ -43,6 +187,7 @@ function Selection({ node }: { node: ProgramNode }) {
             （不证明每个编号都有课程或当前开课）
           </li>
         ))}
+        {schedule && <OpenPool node={node} schedule={schedule} named={named} />}
         {node.excluded_course_codes.length > 0 && (
           <li>
             排除：
@@ -51,7 +196,7 @@ function Selection({ node }: { node: ProgramNode }) {
         )}
         {Object.entries(node.areas).map(([name, codes]) => (
           <li key={name}>
-            领域 {name}：<CourseLinks codes={codes} />
+            领域 {name}：<CourseLinks codes={codes} note={areaMark} />
           </li>
         ))}
       </ul>
@@ -59,20 +204,28 @@ function Selection({ node }: { node: ProgramNode }) {
   );
 }
 
-function Rule({ node }: { node: ProgramNode }) {
+function Rule({ node, schedule, named }: RuleProps) {
   switch (node.kind) {
-    case 'course':
+    case 'course': {
+      const offer = schedule && offerFor(schedule, node.course_code!);
       return (
         <>
           <CourseLinks codes={[node.course_code!]} />：{node.label}
+          {offer && (
+            <>
+              {' '}
+              <OfferTag>{offerText(offer)}</OfferTag>
+            </>
+          )}
         </>
       );
+    }
     case 'condition':
       return <>条件（要自己核实）：{node.label}</>;
     case 'unmodeled':
       return <>本站没有收录：{node.label}</>;
     case 'select':
-      return <Selection node={node} />;
+      return <Selection node={node} schedule={schedule} named={named} />;
     default:
       return (
         <>
@@ -88,7 +241,7 @@ function Rule({ node }: { node: ProgramNode }) {
           <ul>
             {node.children.map((child, i) => (
               <li key={i}>
-                <Rule node={child} />
+                <Rule node={child} schedule={schedule} named={named} />
               </li>
             ))}
           </ul>
@@ -97,8 +250,12 @@ function Rule({ node }: { node: ProgramNode }) {
   }
 }
 
-export function ProgramRules({ node }: { node: ProgramNode }) {
+export function ProgramRules({
+  node,
+  schedule,
+}: { node: ProgramNode } & Scheduled) {
   const { part, depth } = useContext(PanelContext);
+  const named = schedule ? namedCodes(node) : [];
   return (
     <ul
       className={styles.rules}
@@ -107,7 +264,7 @@ export function ProgramRules({ node }: { node: ProgramNode }) {
       data-depth={depth}
     >
       <li>
-        <Rule node={node} />
+        <Rule node={node} schedule={schedule} named={named} />
       </li>
     </ul>
   );

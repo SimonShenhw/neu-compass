@@ -5,6 +5,14 @@ import type { DraftAnswer } from '../../api/draft';
 import type { ApiFailure } from '../../api/load';
 import type { ProgramPlanDoc } from '../../api/programs';
 import { Button } from '../../components/Button';
+import { OfferTag } from '../../components/OfferTag';
+import {
+  offerFor,
+  offerText,
+  parsePlanSchedule,
+  termLabel,
+  type PlanSchedule,
+} from '../../models/classSchedule';
 import {
   canRetryDraft,
   creditsText,
@@ -62,6 +70,25 @@ function Notices({ answer }: { answer: DraftAnswer }) {
   ));
 }
 
+// Only what the schedule lists; the check itself never reads it.
+function CourseOfferTag({
+  schedule,
+  code,
+}: {
+  schedule: PlanSchedule | null;
+  code: string;
+}) {
+  const offer = schedule && offerFor(schedule, code);
+  return (
+    offer && (
+      <>
+        {' '}
+        <OfferTag>{`${termLabel(schedule.term)}：${offerText(offer)}`}</OfferTag>
+      </>
+    )
+  );
+}
+
 function Result({
   answer,
   plan,
@@ -77,6 +104,7 @@ function Result({
 }) {
   const { met, missing, unknown } = answer.result.summary_counts;
   const lines = draftTreeLines(answer.result.root);
+  const schedule = parsePlanSchedule(answer.class_schedule);
   return (
     <>
       <ul className={styles.courses}>
@@ -84,6 +112,7 @@ function Result({
           <li key={c.code} ref={keepFocus} className={styles.course}>
             <p data-kind="course" className={styles.courseText}>
               {`${c.code} · ${c.name} · ${creditsText(c.credits)}`}
+              <CourseOfferTag schedule={schedule} code={c.code} />
             </p>
             <div className={styles.courseActions}>
               <Button

@@ -15,7 +15,24 @@
   font-family: var(--font-mono);
   white-space: nowrap;
 }
+.mark {
+  color: var(--ink3);
+  font-size: var(--text-sm);
+}
+.rules summary {
+  display: list-item;
+  list-style-position: inside;
+  cursor: pointer;
+}
+.offers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--space-6);
+}
 @media (max-width: 767px) {
+  .offers {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .rules,
   .rules ul {
     padding-inline-start: var(--space-4);

@@ -80,4 +80,5 @@ export interface CourseDetailBody {
   answer_evidence?: AnswerEvidence | null;
   course_requisites?: unknown;
   prerequisites: unknown;
+  class_schedule?: unknown;
 }

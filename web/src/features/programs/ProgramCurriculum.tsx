@@ -4,6 +4,11 @@ import type { Load } from '../../api/load';
 import type { ProgramNode } from '../../api/requisites';
 import { Button } from '../../components/Button';
 import { Select } from '../../components/Select';
+import {
+  dayLabel,
+  parsePlanSchedule,
+  termLabel,
+} from '../../models/classSchedule';
 import { parseCurriculum } from '../../models/programs';
 import { availablePlans } from '../../models/programPlans';
 import { hash } from '../../models/programGuard';
@@ -72,6 +77,7 @@ function CurriculumBody({
   const data = parsed.data;
   const { plans, notes } = availablePlans(data.plans, programId);
   const plan = plans.find((p) => p.plan_id === props.selectedPlanId);
+  const schedule = plan ? parsePlanSchedule(data.class_schedule) : null;
   const revision =
     plan && Object.hasOwn(props.planRevisions, plan.plan_id)
       ? props.planRevisions[plan.plan_id]
@@ -176,7 +182,13 @@ function CurriculumBody({
           </Line>
           <Line kind="note">{`${plan.coverage === 'partial' ? '仅规则片段，不是完整培养方案' : '完整性由导入方声明，仍非个人资格审核'} · ${plan.review_status === 'source_checked' ? '来源片段已对照' : '尚未完成来源对照'}`}</Line>
           <Line>{plan.notes}</Line>
-          <ProgramRules node={plan.requirements} />
+          {schedule && (
+            <Line kind="note">
+              {`${termLabel(schedule.term)}课表${schedule.ended ? '（这学期已经结束）' : ''}：每组候选按波士顿校区有没有班分好了。课表是 ${dayLabel(schedule.checked_on)}查的，有班不等于选得上；空位和任课老师看`}
+              <SourceLink href={schedule.source_url}>官方课表</SourceLink>。
+            </Line>
+          )}
+          <ProgramRules node={plan.requirements} schedule={schedule} />
           <SourceLink href={plan.source_url}>官方目录来源</SourceLink>
           <Line kind="note">{`来源版次 ${plan.source_catalog_year} · 摘录日期 ${plan.captured_on} · 不证明当前班次开课`}</Line>
           {plan.source_html_sha256 !== null && (

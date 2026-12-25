@@ -1,6 +1,10 @@
 import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { it, expect } from 'vitest';
+import { axe } from 'vitest-axe';
 import type { ProgramNode } from '../../api/requisites';
+import { parsePlanSchedule } from '../../models/classSchedule';
+import { offer, past, planSchedule } from '../../test/classScheduleData';
 import { renderWithRouter } from '../../test/renderWithRouter';
 import { ProgramRules } from './ProgramRules';
 
@@ -98,4 +102,187 @@ it('all seven program kinds preserve pools ranges exclusions area order and opti
     />,
   );
   expect(container).toHaveTextContent('从下面选：不是每门都要修（条款）');
+});
+
+// Each item's own words, without its nested lists.
+const items = (root: Element) =>
+  [...root.querySelectorAll('li')].map((li) => {
+    const own = li.cloneNode(true) as Element;
+    own.querySelectorAll('ul').forEach((ul) => ul.remove());
+    return own.textContent;
+  });
+const read = (courses: Parameters<typeof planSchedule>[0]) =>
+  parsePlanSchedule(planSchedule(courses));
+it('with a schedule each course says whether it has classes, in words', () => {
+  const { container } = renderWithRouter(
+    <ProgramRules
+      node={program({
+        kind: 'all_of',
+        children: ['CS 1', 'CS 2', 'CS 3'].map((course_code) =>
+          program({ kind: 'course', label: '主课', course_code }),
+        ),
+      })}
+      schedule={read({
+        'CS 1': offer({ boston: 1, online: 2 }),
+        'CS 2': offer({ last: past('summer', 2026) }),
+      })}
+    />,
+  );
+  expect(items(container)).toEqual([
+    '以下都要：条款',
+    'CS 1：主课 波士顿、线上有班',
+    'CS 2：主课 课表上没有，上次是 2026 夏季',
+    'CS 3：主课',
+  ]);
+});
+it('with a schedule the candidates are grouped by place, none lost, and areas mark what Boston lacks', () => {
+  const { container } = renderWithRouter(
+    <ProgramRules
+      node={program({
+        kind: 'select',
+        min_courses: 1,
+        course_codes: ['CS 1', 'CS 2', 'CS 3', 'CS 4', 'CS 5', 'CS 6', 'CS 7'],
+        excluded_course_codes: ['CS 1'],
+        areas: { 甲: ['CS 1', 'CS 2', 'CS 3'], 乙: ['CS 4', 'CS 5', 'CS 7'] },
+      })}
+      schedule={read({
+        'CS 1': offer({ boston: 1, online: 1, title: 'Algorithms' }),
+        'CS 2': offer({ online: 1, title: null }),
+        'CS 3': offer({ elsewhere: 1 }),
+        'CS 4': offer({ arranged: 1 }),
+        'CS 5': offer(),
+        'CS 6': offer({ last: past('fall', 2026) }),
+      })}
+    />,
+  );
+  expect(items(container)).toEqual([
+    '从下面选：至少 1 门，不是每门都要修（条款）',
+    '候选：',
+    '波士顿有班（1 门）',
+    'CS 1 Algorithms',
+    '只有线上班（1 门）',
+    'CS 2 各班题目不同',
+    '只在别的校区有班：CS 3',
+    '单独安排（论文、项目、独立研究这类）：CS 4',
+    '课表上没有：CS 5、CS 6',
+    '没有课表数据：CS 7',
+    '排除：CS 1',
+    '领域 甲：CS 1、CS 2（线上）、CS 3（别的校区）',
+    '领域 乙：CS 4（单独安排）、CS 5（没有班）、CS 7',
+  ]);
+  expect(screen.getAllByRole('link', { name: 'CS 2' })[0]).toHaveAttribute(
+    'href',
+    '/course/CS-2',
+  );
+  expect(container.querySelector('details')).toBeNull();
+});
+it('an open pool leaves out every code the shown plan names anywhere, and only that plan’s', () => {
+  const pool = program({ kind: 'select', subject_codes: ['INFO'] });
+  const whole = program({
+    kind: 'all_of',
+    children: [
+      program({ kind: 'course', course_code: 'INFO 5100' }),
+      pool,
+      program({
+        kind: 'any_of',
+        children: [
+          program({
+            kind: 'select',
+            course_codes: ['INFO 6105'],
+            excluded_course_codes: ['INFO 7390'],
+          }),
+        ],
+      }),
+    ],
+  });
+  const schedule = read(
+    Object.fromEntries(
+      ['INFO 5100', 'INFO 6105', 'INFO 6205', 'INFO 7390'].map((code) => [
+        code,
+        offer({ boston: 1 }),
+      ]),
+    ),
+  );
+  const { container, rerender } = renderWithRouter(
+    <ProgramRules node={whole} schedule={schedule} />,
+  );
+  const listed = () => items(container.querySelector('details')!);
+  expect(listed()).toEqual(['波士顿有班（1 门）', 'INFO 6205 A Course']);
+  // The same schedule under a plan that names none of them, as another plan of the program would be.
+  rerender(<ProgramRules node={pool} schedule={schedule} />);
+  expect(listed()).toEqual([
+    '波士顿有班（4 门）',
+    'INFO 5100 A Course',
+    'INFO 6105 A Course',
+    'INFO 6205 A Course',
+    'INFO 7390 A Course',
+  ]);
+});
+it('empty groups are not shown', () => {
+  const { container } = renderWithRouter(
+    <ProgramRules
+      node={program({ kind: 'select', course_codes: ['CS 1'] })}
+      schedule={read({ 'CS 1': offer({ boston: 1 }) })}
+    />,
+  );
+  expect(items(container).slice(1)).toEqual([
+    '候选：',
+    '波士顿有班（1 门）',
+    'CS 1 A Course',
+  ]);
+});
+it('an open pool folds away what has classes in Boston or online, and is not there without any', async () => {
+  const node = program({
+    kind: 'select',
+    subject_codes: ['INFO'],
+    course_ranges: [{ start: 'CS 5100', end: 'CS 7980' }],
+  });
+  const { container, rerender } = renderWithRouter(
+    <ProgramRules
+      node={node}
+      schedule={read({
+        'CS 5100': offer({ boston: 1, title: 'AI' }),
+        'CS 5200': offer({ boston: 1, title: 'DBMS' }),
+        'CS 6000': offer({ elsewhere: 1 }),
+        'INFO 6205': offer({ online: 1, title: 'Structures' }),
+        'DS 5110': offer({ boston: 1 }),
+      })}
+    />,
+  );
+  const pool = container.querySelector('details')!;
+  expect(pool.open).toBe(false);
+  expect(pool.querySelector('summary')).toHaveTextContent(
+    /^没点名、按科目或编号能选的，2027 春季波士顿有班的 2 门、只有线上班的 1 门$/,
+  );
+  expect(items(pool)).toEqual([
+    '波士顿有班（2 门）',
+    'CS 5100 AI',
+    'CS 5200 DBMS',
+    '只有线上班（1 门）',
+    'INFO 6205 Structures',
+  ]);
+  expect(container).toHaveTextContent('科目前缀：INFO（仍需核实');
+  expect(container).toHaveTextContent('编号范围：CS 5100–CS 7980（不证明');
+  await userEvent.setup().click(pool.querySelector('summary')!);
+  expect(screen.getByRole('link', { name: 'INFO 6205' })).toBeVisible();
+  expect(
+    (await axe(container, { rules: { 'color-contrast': { enabled: false } } }))
+      .violations,
+  ).toEqual([]);
+  rerender(
+    <ProgramRules
+      node={node}
+      schedule={read({ 'INFO 6205': offer({ online: 1 }) })}
+    />,
+  );
+  expect(container.querySelector('summary')).toHaveTextContent(
+    /^没点名、按科目或编号能选的，2027 春季只有线上班的 1 门$/,
+  );
+  rerender(
+    <ProgramRules
+      node={node}
+      schedule={read({ 'CS 6000': offer({ elsewhere: 1 }) })}
+    />,
+  );
+  expect(container.querySelector('details')).toBeNull();
 });
