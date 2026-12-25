@@ -561,8 +561,13 @@
       },
       "ClassTerm": {
         "additionalProperties": false,
-        "description": "The current term with the dates most of its classes run. 中文：当前学期，日期取大多数班的起止。",
+        "description": "The current term: the registrar's code (202730 is Spring 2027) and the dates most of its classes run.\n中文：当前学期：学校的学期代码（202730 是 2027 春季），日期取大多数班的起止。",
         "properties": {
+          "code": {
+            "pattern": "^20\\d{4}$",
+            "title": "Code",
+            "type": "string"
+          },
           "ends_on": {
             "format": "date",
             "title": "Ends On",
@@ -593,6 +598,7 @@
         "required": [
           "season",
           "year",
+          "code",
           "starts_on",
           "ends_on"
         ],

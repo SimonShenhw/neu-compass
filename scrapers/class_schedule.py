@@ -225,5 +225,5 @@ def build_schedule(folders: Iterable[Path], current: str) -> ClassSchedule:
                   for order in sorted(earlier, reverse=True) for places in [{_place(row) for row in earlier[order]}]])
     return ClassSchedule(
         format=1, source_url=SOURCE_URL, checked_on=min(day for ref, _, day in terms.values() if ref == now),
-        term=ClassTerm(**now.model_dump(), starts_on=term_dates[0], ends_on=term_dates[1]),
+        term=ClassTerm(**now.model_dump(), code=current, starts_on=term_dates[0], ends_on=term_dates[1]),
         past_terms=[past_refs[order] for order in sorted(past_refs, reverse=True)], courses=courses)

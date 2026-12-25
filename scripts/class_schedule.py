@@ -58,9 +58,17 @@ def with_classes(schedule: ClassSchedule) -> int:
     return sum(bool(course.sections or course.arranged) for course in schedule.courses.values())
 
 
+def readable(path: Path) -> ClassSchedule | None:
+    """None for no file, or one an earlier format wrote. 中文：没有文件，或者是旧格式写的，都给 None。"""
+    try:
+        return ClassSchedule.model_validate_json(path.read_bytes())
+    except (FileNotFoundError, ValueError):
+        return None
+
+
 def build(raw_dir: Path, current: str, out: Path, *, allow_fewer: bool = False) -> dict:
     schedule = build_schedule(newest_folders(raw_dir, current), current)
-    previous = ClassSchedule.model_validate_json(out.read_bytes()) if out.exists() else None
+    previous = readable(out)
     if previous and previous.term.order() == schedule.term.order() and not allow_fewer:
         if with_classes(schedule) < SMALLEST_SHARE * with_classes(previous):
             raise ValueError(f"Only {with_classes(schedule)} courses have classes, {with_classes(previous)} before; "

@@ -716,9 +716,12 @@ export interface components {
     };
     /**
      * ClassTerm
-     * @description The current term with the dates most of its classes run. 中文：当前学期，日期取大多数班的起止。
+     * @description The current term: the registrar's code (202730 is Spring 2027) and the dates most of its classes run.
+     *     中文：当前学期：学校的学期代码（202730 是 2027 春季），日期取大多数班的起止。
      */
     ClassTerm: {
+      /** Code */
+      code: string;
       /**
        * Ends On
        * Format: date
