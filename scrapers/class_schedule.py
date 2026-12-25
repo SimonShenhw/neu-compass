@@ -39,7 +39,9 @@ PAGE_SIZE = 500
 PAUSE_SECONDS = 1.0
 DONE = "done.json"
 _DAY_FIELDS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-_MODES: dict[str, Mode] = {"TR": "in_person", "HY": "hybrid", "OL": "online", "VS": "recorded", "LC": "live_cast"}
+# VS ("Video Streaming") has no public definition; those classes are all filed under the online campus.
+# 中文：VS（Video Streaming）学校没有公开定义，这些班都挂在线上校区，就算线上。
+_MODES: dict[str, Mode] = {"TR": "in_person", "HY": "hybrid", "OL": "online", "VS": "online", "LC": "live_cast"}
 
 
 def _pages(folder: Path) -> list[Path]:

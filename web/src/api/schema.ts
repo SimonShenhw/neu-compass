@@ -707,8 +707,7 @@ export interface components {
        * Mode
        * @enum {string}
        */
-      mode:
-        'in_person' | 'hybrid' | 'online' | 'recorded' | 'live_cast' | 'other';
+      mode: 'in_person' | 'hybrid' | 'online' | 'live_cast' | 'other';
       /** Starts On */
       starts_on: string | null;
       /** Title */

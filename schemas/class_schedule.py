@@ -30,7 +30,9 @@ Season = Literal["winter", "spring", "summer", "fall"]
 # 论文、项目、实习这类一对一安排的，或者没写校区的。
 Place = Literal["boston", "online", "elsewhere", "arranged"]
 PLACES: tuple[Place, ...] = ("boston", "online", "elsewhere", "arranged")
-Mode = Literal["in_person", "hybrid", "online", "recorded", "live_cast", "other"]
+# As the catalog defines them: hybrid meets mostly in the room, live_cast in the room with the instructor on video.
+# 中文：照学校目录的定义：hybrid 大部分到教室、一部分线上；live_cast 人到教室，老师在别处同步直播。
+Mode = Literal["in_person", "hybrid", "online", "live_cast", "other"]
 BOSTON, ONLINE = "Boston", "Online"
 WEEKDAYS = "MTWRFSU"  # Monday to Sunday, the letters the registrar uses. 中文：周一到周日，学校自己用的字母。
 _SEASON_ORDER = {"winter": 0, "spring": 1, "summer": 2, "fall": 3}
