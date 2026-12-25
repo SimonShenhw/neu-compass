@@ -7,6 +7,7 @@ GenerativeModel.generate_content), so the fake mirrors that surface.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -213,6 +214,57 @@ def test_generate_text_stream_interruption_keeps_the_earlier_chunks() -> None:
             received.append(chunk)
     assert received == ["partial "]
     assert info.value.kind == "stream_interrupted"
+
+
+class _Unreadable:
+    """Every attribute but the text fails. 中文：除了文字，读哪个属性都会出错。"""
+
+    text = "hi"
+
+    def __getattr__(self, name: str) -> Any:
+        raise RuntimeError("synthetic")
+
+
+def _chunk(text: str = "hi", version: Any = None, thinking: Any = None) -> Any:
+    return SimpleNamespace(text=text, model_version=version,
+                           usage_metadata=SimpleNamespace(thoughts_token_count=thinking))
+
+
+@pytest.mark.parametrize(("chunks", "expected"), [
+    ([_chunk(version="gemini-3.8-flash", thinking=12)], {"model_version": "gemini-3.8-flash", "thinking_tokens": 12}),
+    # Counted so far: the last one stands, on a chunk without text too. 中文：累计的，以最后一块为准，没有文字的块也算。
+    ([_chunk(version="m-1", thinking=5), _chunk(), _chunk("", "m-1", 90)],
+     {"model_version": "m-1", "thinking_tokens": 90}),
+    ([_chunk(version="m-1")], {"model_version": "m-1"}), ([_chunk(thinking=0)], {"thinking_tokens": 0}),
+    ([_chunk()], {}), ([_FakeResponse(text="hi")], {}), ([_Unreadable()], {}), ([MagicMock(text="hi")], {}),
+    # Nothing but a version name or a count. 中文：不是型号、不是个数的都不收。
+    ([_chunk(version="Which course is easy?", thinking="12")], {}), ([_chunk(version="x" * 101, thinking=True)], {}),
+])
+def test_the_stream_tells_which_model_wrote_it_and_never_fails_for_it(chunks: list, expected: dict) -> None:
+    stream = generate_text_stream("p", client=_FakeClient(chunks))
+    assert stream.log_fields == {}
+    assert "".join(stream) in ("hi", "hihi") and stream.log_fields == expected
+
+
+def test_a_cut_stream_still_tells_the_model_and_a_closed_one_closes_geminis() -> None:
+    closed = []
+
+    def chunks() -> Any:
+        try:
+            yield _chunk(version="m-1")
+            raise RuntimeError("connection reset")
+        finally:
+            closed.append(True)
+
+    stream = generate_text_stream("p", client=_FakeClient(chunks()))
+    with pytest.raises(GeminiError, match="stream interrupted"):
+        list(stream)
+    assert stream.log_fields == {"model_version": "m-1"} and closed == [True]
+    upstream = chunks()
+    stream = generate_text_stream("p", client=_FakeClient(upstream))
+    assert next(stream) == "hi"
+    stream.close()
+    assert list(stream) == []
 
 
 # === error kinds and log-safe fields ===

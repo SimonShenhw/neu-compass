@@ -186,6 +186,61 @@ def _plans():
     )
 
 
+def class_schedule():
+    """A made-up class schedule of the courses above, with one of each thing the pages can show: weekly, two times a
+    week, half a term, single days, no set time, one by one, classes with titles of their own, elsewhere only, earlier
+    terms only (CS 5200) and no class in any term (PJM 5900).
+    中文：上面这些课的假课表，页面能显示的各有一个：每周上课、一周两段、半学期、单独几天、没有固定时间、单独安排、各班有自己
+    的题目、只在外地、只有以前开过（CS 5200）、哪个学期都没有（PJM 5900）。"""
+    from schemas.class_schedule import ClassSchedule  # noqa: PLC0415
+
+    names = {code: name for _, code, name, _ in COURSES} | {"AAI 6600": "Applied AI", "CS 5800": "Algorithms",
+                                                           "DS 5220": "Supervised ML"}
+    terms = {"F": {"season": "fall", "year": 2026}, "U": {"season": "summer", "year": 2026},
+             "S": {"season": "spring", "year": 2026}}
+    boston, online = {"campus": "Boston", "mode": "in_person"}, {"campus": "Online", "mode": "online"}
+
+    def at(days, begin, end, **more):
+        return {"days": days, "begin": begin, "end": end, **more}
+
+    def course(*sections, arranged=0, credits=4, **past):  # past: F=["boston"] and so on. 中文：以前的学期和地点。
+        return {"credits": credits, "arranged": arranged, "sections": list(sections),
+                "past": [{**terms[key], "places": past[key]} for key in terms if key in past]}
+
+    courses = {
+        "AAI 5025": course(online, F=["online"], S=["online"]),
+        "AAI 6600": course({**boston, "mode": "hybrid", "meetings": [at("W", "18:00", "20:00")]}, credits=3,
+                           F=["boston"]),
+        "AAI 7980": course({"campus": "Seattle, WA", "mode": "in_person", "meetings": [at("T", "18:00", "21:20")]}),
+        "CS 5010": course({**boston, "count": 2, "meetings": [at("T", "11:45", "13:25"), at("R", "14:50", "16:30")]},
+                          F=["boston", "elsewhere"], S=["boston"]),
+        "CS 5100": course({**boston, "mode": "live_cast", "meetings": [at("MW", "14:50", "16:30")]}, F=["boston"]),
+        "CS 5200": course(F=["boston", "online"], U=["online"]),
+        "CS 5800": course({**boston, "count": 3, "meetings": [at("MR", "11:45", "13:25")]},
+                          {**boston, "meetings": [at("F", "09:00", "12:20")]}, online,
+                          {"campus": "Oakland, CA", "mode": "in_person", "meetings": [at("MW", "09:50", "11:30")]},
+                          F=["boston", "online", "elsewhere"], U=["boston"], S=["boston", "online"]),
+        "CS 6140": course({**boston, "meetings": [at("TF", "09:50", "11:30")], "starts_on": "2027-01-13",
+                           "ends_on": "2027-03-02"}, F=["boston"]),
+        "CS 6220": course({**boston, "meetings": [at("S", "09:00", "17:00", dates=8)], "starts_on": "2027-01-16",
+                           "ends_on": "2027-04-24"}, S=["boston"]),
+        "CS 7800": course({**boston, "title": "Approximation (synthetic)", "meetings": [at("M", "18:00", "21:20")]},
+                          {**boston, "title": "Streaming (synthetic)", "meetings": [at("R", "18:00", "21:20")]}),
+        "CS 7990": course(arranged=4, F=["arranged"]),
+        "DS 5110": course({**boston, "meetings": [at("MW", "14:50", "16:30")]}, F=["boston"]),
+        "DS 5220": course({**boston, "meetings": [at("TF", "13:35", "15:15")]}, online, F=["boston"]),
+    }
+    for code, entry in courses.items():
+        if code != "CS 7800":  # Its classes are named one by one. 中文：它的班各有各的题目。
+            entry["title"] = names[code]
+            entry["sections"] = [{"title": names[code], **section} for section in entry["sections"]]
+    return ClassSchedule.model_validate({
+        "format": 1, "source_url": "https://nubanner.neu.edu/StudentRegistrationSsb/ssb/term/termSelection?mode=search",
+        "checked_on": "2026-12-20", "past_terms": list(terms.values()), "courses": courses,
+        "term": {"season": "spring", "year": 2027, "code": "202730", "starts_on": "2027-01-13",
+                 "ends_on": "2027-05-02"}})
+
+
 def _details(fields: dict) -> dict:
     """DETAILS' shorthand as Course's fields. 中文：把 DETAILS 的简写换成 Course 的字段。"""
     from schemas.course import AIPolicy, EvidenceSnippet, GradingComponent  # noqa: PLC0415

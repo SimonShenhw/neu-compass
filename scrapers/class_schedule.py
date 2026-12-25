@@ -98,7 +98,14 @@ def fetch_term(term: str, folder: Path, *, client: httpx.Client | None = None, m
     finally:
         if own:
             client.close()
-    rows = read_term(folder)
+    try:
+        rows = read_term(folder)
+    except ValueError:
+        # The schedule moved between two pages. Kept, they would never add up; the next run starts over.
+        # 中文：抓的途中课表变了。这些页留着永远对不上，下次从头抓。
+        for page in _pages(folder):
+            page.unlink()
+        raise
     (folder / DONE).write_text(json.dumps({"term": term, "name": rows[0]["termDesc"], "classes": len(rows),
                                            "read_on": (today or date.today()).isoformat()}), encoding="utf-8")
     logger.info("class_schedule.fetched", term=term, classes=len(rows), requests=sent)
@@ -125,13 +132,13 @@ def term_ref(name: str) -> TermRef:
     return TermRef(season=season[0].lower(), year=int(year[0]))
 
 
-def _clean(text: str) -> str:
-    return " ".join(html.unescape(text).split())
+def _clean(text: str | None) -> str | None:
+    return " ".join(html.unescape(text or "").split()) or None
 
 
 def _place(row: dict[str, Any]) -> Place:
     campus = row["campusDescription"]
-    if campus.startswith("No campus") or row["scheduleTypeDescription"] == "Individual Instruction":
+    if not campus or campus.startswith("No campus") or row["scheduleTypeDescription"] == "Individual Instruction":
         return "arranged"
     return "boston" if campus == BOSTON else "online" if campus == ONLINE else "elsewhere"
 
@@ -144,13 +151,16 @@ def _times(row: dict[str, Any]) -> list[dict[str, Any]]:
     return [item["meetingTime"] for item in row["meetingsFaculty"] if item.get("meetingTime")]
 
 
+def _dates(item: dict[str, Any]) -> tuple[date, date]:
+    return _day(item["startDate"]), _day(item["endDate"])
+
+
 def _section(row: dict[str, Any], term_dates: tuple[date, date]) -> ClassSection:
     weekly: dict[tuple[str, str, str], list[bool]] = defaultdict(list)
-    spans = []
+    spans, single_days = [], []
     for item in _times(row):
-        first, last = _day(item["startDate"]), _day(item["endDate"])
-        if first != last:
-            spans.append((first, last))
+        first, last = _dates(item)
+        (single_days if first == last else spans).append((first, last))
         days = "".join(letter for letter, field in zip(WEEKDAYS, _DAY_FIELDS, strict=True) if item[field])
         begin, end = (f"{value[:2]}:{value[2:]}" if value else "" for value in (item["beginTime"], item["endTime"]))
         if days and begin and begin < end:
@@ -158,7 +168,10 @@ def _section(row: dict[str, Any], term_dates: tuple[date, date]) -> ClassSection
     meetings = [ClassMeeting(days=days, begin=begin, end=end, dates=len(single) if all(single) else None)
                 for (days, begin, end), single in weekly.items()]
     meetings.sort(key=lambda item: (WEEKDAYS.index(item.days[0]), item.begin, item.days, item.end))
-    span = (min(first for first, _ in spans), max(last for _, last in spans)) if spans else term_dates
+    # Single days (an exam) say when a class runs only when it has nothing else: two weekends are not the whole term.
+    # 中文：有每周的课时，单独的日子（考试）不算起止；只有单独几天的班才看它们，两个周末不等于整个学期。
+    runs = spans or single_days
+    span = (min(first for first, _ in runs), max(last for _, last in runs)) if runs else term_dates
     own_dates = {} if span == term_dates else {"starts_on": span[0], "ends_on": span[1]}
     return ClassSection(campus=row["campusDescription"], mode=_MODES.get(row["instructionalMethod"], "other"),
                         title=_clean(row["courseTitle"]), meetings=meetings, **own_dates)
@@ -205,7 +218,12 @@ def build_schedule(folders: Iterable[Path], current: str) -> ClassSchedule:
     if any(ref.order() > now.order() for ref, _, _ in terms.values()):
         raise ValueError("A folder holds a term after the current one")
     now_rows = [row for ref, rows, _ in terms.values() if ref == now for row in rows]
-    term_dates = Counter((_day(item["startDate"]), _day(item["endDate"])) for row in now_rows for item in _times(row)).most_common(1)[0][0]
+    # Of the code named only: a summer's first half can have more classes than the full summer and would end it in June.
+    # 中文：只看写明的那个代码：暑期前半段的班可能比整个暑期的还多，混在一起学期就成了六月结束。
+    spans = Counter(span for row in terms[current][1] for span in map(_dates, _times(row)) if span[0] < span[1])
+    if not spans:
+        raise ValueError(f"Term {current} has no class with dates")
+    term_dates = spans.most_common(1)[0][0]
 
     this_term: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in now_rows:

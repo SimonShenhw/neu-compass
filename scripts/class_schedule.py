@@ -26,6 +26,7 @@ from datetime import date
 from pathlib import Path
 
 import httpx
+import structlog
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -33,7 +34,7 @@ if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from schemas.class_schedule import ClassSchedule  # noqa: E402
-from scrapers.class_schedule import DONE, build_schedule, fetch_term  # noqa: E402
+from scrapers.class_schedule import DONE, build_schedule, fetch_term, term_ref  # noqa: E402
 
 # A refresh loses a few classes; losing a tenth of the courses means pages are missing.
 # 中文：正常更新只会少几个班；课少了一成，多半是没抓全。
@@ -46,12 +47,13 @@ def fetch(raw_dir: Path, terms: list[str], *, today: date | None = None, **optio
 
 
 def newest_folders(raw_dir: Path, current: str) -> list[Path]:
-    """The newest complete folder of each term up to `current`. 中文：不晚于 `current` 的每个学期最新的一份完整数据。"""
-    newest = {}
-    for done in sorted(raw_dir.glob(f"20[0-9][0-9][0-9][0-9]/*/{DONE}")):
-        if done.parent.parent.name <= current or done.parent.parent.name[:4] == current[:4]:
-            newest[done.parent.parent.name] = done.parent
-    return list(newest.values())
+    """The newest complete folder of each term up to `current`. By the terms' names: the codes of one year hold spring
+    and summer, and a spring's second code is higher than its first. 中文：不晚于 `current` 的每个学期最新的一份完整数据。
+    按学期名比，不按代码：同一年的代码里春夏都有，春季的第二个代码又比第一个大。"""
+    newest = {done.parent.parent.name: done for done in sorted(raw_dir.glob(f"20[0-9][0-9][0-9][0-9]/*/{DONE}"))}
+    order = {term: term_ref(json.loads(done.read_text(encoding="utf-8"))["name"]).order()
+             for term, done in newest.items()}
+    return [done.parent for term, done in newest.items() if current in order and order[term] <= order[current]]
 
 
 def with_classes(schedule: ClassSchedule) -> int:
@@ -98,6 +100,8 @@ def cli(argv: list[str] | None = None) -> int:
     for command in (fetching, building):
         command.add_argument("--raw-dir", type=Path, required=True)
     args = parser.parse_args(argv)
+    # The scraper's log goes to stderr: stdout is the JSON report. 中文：日志走标准错误，标准输出只有 JSON 报告。
+    structlog.configure(logger_factory=structlog.PrintLoggerFactory(file=sys.stderr))
     try:
         report = (fetch(args.raw_dir, args.terms) if args.command == "fetch"
                   else build(args.raw_dir, args.current, args.out, allow_fewer=args.allow_fewer))

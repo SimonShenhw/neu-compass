@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 import threading
 from collections.abc import Iterable, Iterator
-from datetime import UTC, date, datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import structlog
@@ -37,7 +37,7 @@ class ClassScheduleReader:
     def __init__(self, path: Path):
         self.path = Path(path)
         self._lock = threading.Lock()
-        self._stamp: tuple[int, int, int] | None = None
+        self._stamp: tuple[int, int, int, int] | None = None
         self._schedule: ClassSchedule | None = None
 
     def read(self) -> ClassSchedule | None:
@@ -50,7 +50,8 @@ class ClassScheduleReader:
             except OSError as exc:
                 log.warning("class_schedule.unreadable", error_type=type(exc).__name__)
                 return self._schedule
-            stamp = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+            # ctime too: putting the file's permissions right changes nothing else. 中文：只改对权限时，别的都不变。
+            stamp = (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_ino)
             if stamp != self._stamp:
                 self._stamp = stamp
                 self._load()
@@ -72,7 +73,9 @@ class ClassScheduleReader:
 
 
 def _today() -> date:
-    return datetime.now(UTC).date()
+    # Boston's standard time all year, so no time-zone data is needed: in UTC a term would be over on its last evening.
+    # 中文：全年按波士顿标准时间，不用时区数据；按 UTC 算，最后一天晚上就成了「已结束」。
+    return datetime.now(timezone(timedelta(hours=-5))).date()
 
 
 def schedule_info(schedule: ClassSchedule, *, today: date | None = None) -> ScheduleInfo:
