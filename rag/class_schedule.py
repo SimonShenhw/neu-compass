@@ -18,7 +18,7 @@ from pathlib import Path
 import structlog
 
 from schemas.class_schedule import (
-    ClassSchedule, CourseOffer, CourseScheduleOut, PlanScheduleOut, ScheduleInfo, number_of,
+    ClassSchedule, CourseOffer, CourseScheduleOut, PlanScheduleOut, ScheduleInfo, is_coop, number_of,
 )
 from schemas.program_plan import ProgramPlan, RequirementNode
 
@@ -72,14 +72,14 @@ class ClassScheduleReader:
                  courses=len(schedule.courses))
 
 
-def _today() -> date:
+def boston_today() -> date:
     # Boston's standard time all year, so no time-zone data is needed: in UTC a term would be over on its last evening.
     # 中文：全年按波士顿标准时间，不用时区数据；按 UTC 算，最后一天晚上就成了「已结束」。
     return datetime.now(timezone(timedelta(hours=-5))).date()
 
 
 def schedule_info(schedule: ClassSchedule, *, today: date | None = None) -> ScheduleInfo:
-    return ScheduleInfo(term=schedule.term, ended=schedule.term.ends_on < (today or _today()),
+    return ScheduleInfo(term=schedule.term, ended=schedule.term.ends_on < (today or boston_today()),
                         checked_on=schedule.checked_on, source_url=str(schedule.source_url),
                         past_since=schedule.past_terms[-1] if schedule.past_terms else None)
 
@@ -88,13 +88,14 @@ def _plain(title: str) -> str:
     return re.sub(r"[\W_]+", "", title.replace("&", "and")).lower()
 
 
-def course_schedule(schedule: ClassSchedule, code: str, name: str, *, today: date | None = None) -> CourseScheduleOut:
+def course_schedule(schedule: ClassSchedule, code: str, name: str | None, *, today: date | None = None) -> CourseScheduleOut:
     """A class's title stays only when it says more than the course's `name`. 中文：班的题目跟课名一样时不给。"""
     course = schedule.courses.get(code)
-    sections = [item.model_copy(update={"title": None}) if item.title and _plain(item.title) == _plain(name) else item
+    sections = [item.model_copy(update={"title": None}) if item.title and _plain(item.title) == _plain(name or "") else item
                 for item in (course.sections if course else [])]
     return CourseScheduleOut(**dict(schedule_info(schedule, today=today)), sections=sections,
-                             arranged=course.arranged if course else 0, past=course.past if course else [])
+                             arranged=course.arranged if course else 0, past=course.past if course else [],
+                             coop=is_coop(code))
 
 
 def course_offer(schedule: ClassSchedule, code: str) -> CourseOffer:
@@ -103,7 +104,7 @@ def course_offer(schedule: ClassSchedule, code: str) -> CourseOffer:
     for section in course.sections if course else ():
         places[section.place] += section.count
     return CourseOffer(title=course.title if course else None, last=course.past[0] if course and course.past else None,
-                       **places)
+                       coop=is_coop(code), **places)
 
 
 def plan_nodes(node: RequirementNode) -> Iterator[RequirementNode]:

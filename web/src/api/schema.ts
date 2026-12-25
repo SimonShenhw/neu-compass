@@ -435,6 +435,8 @@ export interface paths {
      *
      *     Always 200. An unresolvable ref returns `matches: []` — a dead link is a normal outcome, not an error. `matches` may hold more than one course when the ref is ambiguous.
      *
+     *     `scheduled` is null unless nothing matched and the ref is the code of a course on the university's class schedule that this site's catalog lacks (a new course, or special topics): then it has the same `class_schedule` as `GET /course/{id}`.
+     *
      *     **Not** logged to `query_log`: deep-link resolution is machine traffic and must not contaminate organic-query telemetry.
      */
     get: operations['resolve_course_resolve_course_get'];
@@ -937,13 +939,16 @@ export interface components {
     /**
      * CourseOffer
      * @description How many classes one course has this term, by place; all 0 means none on the schedule. `last`: its latest earlier
-     *     term. 中文：一门课这学期在各处有几个班；全是 0 就是课表上没有。`last` 是最近一次开的学期。
+     *     term. `coop`: a co-op registration (is_coop). 中文：一门课这学期在各处有几个班；全是 0 就是课表上没有。`last` 是最近
+     *     一次开的学期。`coop` 是 Co-op 登记用的课号（见 is_coop）。
      */
     CourseOffer: {
       /** Arranged */
       arranged: number;
       /** Boston */
       boston: number;
+      /** Coop */
+      coop: boolean;
       /** Elsewhere */
       elsewhere: number;
       last: components['schemas']['PastTerm'] | null;
@@ -1154,6 +1159,8 @@ export interface components {
        * Format: date
        */
       checked_on: string;
+      /** Coop */
+      coop: boolean;
       /** Ended */
       ended: boolean;
       /** Past */
@@ -2188,13 +2195,15 @@ export interface components {
      *     so surfacing "no such course" as an exception would misreport it.
      *     没解析出任何结果时 `matches` 为空 —— 失效的深链是正常结果，不是 404。
      *     客户端把 ApiError 一律理解为「API 挂了」，若把「查无此课」抛成异常
-     *     就会误报。
+     *     就会误报。`scheduled` only when `matches` is empty.
+     *     `scheduled` 只在 `matches` 为空时才可能有。
      */
     ResolveCourseResponse: {
       /** Matches */
       matches: components['schemas']['ResolvedCourseOut'][];
       /** Ref */
       ref: string;
+      scheduled?: components['schemas']['ScheduledCourseOut'] | null;
     };
     /**
      * ResolvedCourseOut
@@ -2211,6 +2220,18 @@ export interface components {
       primary_code: string;
       /** Primary Name */
       primary_name: string;
+    };
+    /**
+     * ScheduledCourseOut
+     * @description A course this site's catalog lacks but the class schedule lists. `name`: null when each class has its own title.
+     *     中文：本站目录里没有、课表上却有的课。各班题目不同时 `name` 为 null。
+     */
+    ScheduledCourseOut: {
+      class_schedule: components['schemas']['CourseScheduleOut'];
+      /** Code */
+      code: string;
+      /** Name */
+      name: string | null;
     };
     /** ScopeCandidate */
     ScopeCandidate: {

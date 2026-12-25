@@ -20,6 +20,7 @@ type Counts = Pick<
 export type CourseOffer = Counts & {
   title: string | null;
   last: Schemas['PastTerm'] | null;
+  coop: boolean;
 };
 export interface PlanSchedule extends ScheduleHead {
   courses: Record<string, CourseOffer>;
@@ -29,6 +30,7 @@ export interface CourseSchedule extends ScheduleHead {
   sections: ClassSection[];
   arranged: number;
   past: Schemas['PastTerm'][];
+  coop: boolean;
 }
 
 const BOSTON = 'Boston';
@@ -77,6 +79,7 @@ const CAMPUSES = new Map([
   ['Toronto, Canada', '多伦多'],
   ['Vancouver, Canada', '温哥华'],
   ['London', '伦敦'],
+  ['Not stated', '没写校区'],
 ]);
 
 const orNull = (v: unknown, check: (v: unknown) => boolean) =>
@@ -131,7 +134,8 @@ const offer = (v: unknown) =>
   integer(v.online) &&
   integer(v.elsewhere) &&
   integer(v.arranged) &&
-  orNull(v.last, pastTerm);
+  orNull(v.last, pastTerm) &&
+  typeof v.coop === 'boolean';
 
 export function parsePlanSchedule(value: unknown): PlanSchedule | null {
   return object(value) &&
@@ -146,7 +150,8 @@ export function parseCourseSchedule(value: unknown): CourseSchedule | null {
     head(value) &&
     all(value.sections, section) &&
     integer(value.arranged) &&
-    all(value.past, pastTerm)
+    all(value.past, pastTerm) &&
+    typeof value.coop === 'boolean'
     ? (value as unknown as CourseSchedule)
     : null;
 }
@@ -157,17 +162,25 @@ export function dayLabel(day: string) {
   const [, month, date] = day.split('-').map(Number);
   return `${month} 月 ${date} 日`;
 }
+// The day the schedule was read, with its year: it is often read before the new year and looked at after.
+export const checkedLabel = ({ checked_on }: ScheduleHead) =>
+  `${checked_on.slice(0, 4)} 年 ${dayLabel(checked_on)}`;
 export const campusLabel = (campus: string) => CAMPUSES.get(campus) ?? campus;
 export const placesLabel = (places: Schemas['PastTerm']['places']) =>
   places.map((place) => PLACES[place]).join('、');
 
-// The one group a course belongs to, seen from Boston: the first that applies.
-export type Group = 'boston' | 'online' | 'elsewhere' | 'arranged' | 'none';
+// The one group a course belongs to, seen from Boston: the first that applies. Arranged before elsewhere: a student
+// here can set up a project whose only classes are on another campus.
+export type Group = 'boston' | 'online' | 'arranged' | 'elsewhere' | 'none';
 export function groupOf(offer: Counts): Group {
-  const order = ['boston', 'online', 'elsewhere', 'arranged'] as const;
+  const order = ['boston', 'online', 'arranged', 'elsewhere'] as const;
   return order.find((place) => offer[place] > 0) ?? 'none';
 }
-export function offerText(offer: Counts & Pick<CourseOffer, 'last'>): string {
+// `since`: how far back the schedule goes, for a course it has never listed; null leaves that out.
+export function offerText(
+  offer: Counts & Pick<CourseOffer, 'last' | 'coop'>,
+  since: TermRef | null,
+): string {
   switch (groupOf(offer)) {
     case 'boston':
       return offer.online > 0 ? '波士顿、线上有班' : '波士顿有班';
@@ -176,15 +189,38 @@ export function offerText(offer: Counts & Pick<CourseOffer, 'last'>): string {
     case 'elsewhere':
       return '只在别的校区有班';
     case 'arranged':
-      return '单独安排';
-    case 'none':
-      return `课表上没有${offer.last ? `，上次是 ${lastLabel(offer.last)}` : ''}`;
+      return '单独安排，要自己联系老师或项目';
+    case 'none': {
+      // The public schedule often leaves these codes out, so when one was last on it says nothing.
+      if (offer.coop) return '公开课表上没列，Co-op 登记问项目';
+      const before = beforeText(offer.last, since);
+      return `课表上没有${before ? `（${before}）` : ''}`;
+    }
   }
 }
+// When a course without a class now last had one, which tells a student whether waiting a term may help.
+export const beforeText = (
+  last: Schemas['PastTerm'] | null,
+  since: TermRef | null,
+) =>
+  last
+    ? `上次 ${lastLabel(last)}`
+    : since && `往前查到 ${termLabel(since)}都没有`;
 // Where the last one was is said only when it was not in Boston, whose classes these pages are about.
-export const lastLabel = (last: Schemas['PastTerm']) =>
+const lastLabel = (last: Schemas['PastTerm']) =>
   termLabel(last) +
   (last.places.includes('boston') ? '' : `，${placesLabel(last.places)}`);
+// The earlier terms with a class, newest first, `most` of them; it says how far back the schedule goes, or the list would
+// read as the course's whole history.
+export function pastText({ past, past_since }: CourseSchedule, most: number) {
+  const terms = past
+    .slice(0, most)
+    .map((term) => `${termLabel(term)}（${placesLabel(term.places)}）`)
+    .join('、');
+  const since = past_since && `（往前查到 ${termLabel(past_since)}）`;
+  const all = past.length > most ? `，共 ${past.length} 个学期` : '';
+  return `以前开过${since ?? ''}：${terms}${all}`;
+}
 export function offerFor(schedule: PlanSchedule, code: string) {
   return Object.hasOwn(schedule.courses, code) ? schedule.courses[code]! : null;
 }
@@ -252,7 +288,7 @@ export function timesText(meetings: ClassSection['meetings']) {
           `${Array.from(days, (day) => DAYS[day]).join('、')} ${begin}–${end}` +
           (dates === null ? '' : `（共 ${dates} 次）`),
       )
-      .join('；') || '没有固定时间'
+      .join('；') || '课表没写上课时间'
   );
 }
 export function sectionLine(section: ClassSection) {

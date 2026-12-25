@@ -26,6 +26,7 @@ CLASS = {"campus": "Boston", "mode": "in_person"}
 FALL, SUMMER = {"season": "fall", "year": 2026}, {"season": "summer", "year": 2026}
 SCHEDULE = {
     "format": 1, "source_url": "https://example.edu/classes", "checked_on": "2026-12-20", "past_terms": [FALL, SUMMER],
+    "term_codes": ["202650", "202710", "202730"],
     "term": {"season": "spring", "year": 2027, "code": "202730", "starts_on": "2027-01-13", "ends_on": "2027-05-02"},
     "courses": {
         "CS 5800": {"title": "Algorithms", "credits": 4, "arranged": 1, "sections": [
@@ -63,13 +64,13 @@ PLAN = plans()[0].model_copy(update={"requirements": RequirementNode(kind="all_o
 ])})
 COURSE, PROGRAM = "/course/c-cs-5800", f"/programs/{PLAN.program_id}"
 DRAFT = f"{PROGRAM}/plans/{PLAN.plan_id}/draft"
-NO_CLASS = {"title": None, "boston": 0, "online": 0, "elsewhere": 0, "arranged": 0, "last": None}
+NO_CLASS = {"title": None, "boston": 0, "online": 0, "elsewhere": 0, "arranged": 0, "last": None, "coop": False}
 
 
 @pytest.fixture()
 def path(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "class_schedule_path", tmp_path / "class_schedule.json")
-    monkeypatch.setattr(reading, "_today", lambda: date(2027, 5, 2))
+    monkeypatch.setattr(reading, "boston_today", lambda: date(2027, 5, 2))
     return tmp_path / "class_schedule.json"
 
 
@@ -129,7 +130,8 @@ def test_a_program_page_has_the_named_courses_and_the_open_choices_with_a_class(
     assert info(body) == INFO
     assert list(body["courses"]) == sorted([*OPEN, "CS 5010", "CS 7999", "AAI 6600"])
     assert body["courses"]["CS 5800"] == {"title": "Algorithms", "boston": 2, "online": 1, "elsewhere": 3,
-                                          "arranged": 1, "last": {**FALL, "places": ["boston", "online"]}}
+                                          "arranged": 1, "last": {**FALL, "places": ["boston", "online"]},
+                                          "coop": False}
     assert body["courses"]["CS 5010"] == {**NO_CLASS, "last": {**SUMMER, "places": ["elsewhere"]}}
     assert body["courses"]["CS 7999"] == NO_CLASS
     assert client.get("/programs/no-plans").json()["class_schedule"] is None
@@ -182,7 +184,7 @@ def test_a_new_file_shows_without_a_restart_and_a_bad_one_keeps_the_last(client,
 
 @pytest.mark.parametrize(("today", "ended"), [(date(2027, 5, 2), False), (date(2027, 5, 3), True)])
 def test_every_page_says_when_the_term_is_over(today, ended, client, path, monkeypatch):
-    monkeypatch.setattr(reading, "_today", lambda: today)
+    monkeypatch.setattr(reading, "boston_today", lambda: today)
     write(path)
     assert [response.json()["class_schedule"]["ended"] for response in answers(client)] == [ended] * 3
 

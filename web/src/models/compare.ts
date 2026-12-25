@@ -3,6 +3,7 @@ import {
   courseCounts,
   offerText,
   parseCourseSchedule,
+  pastText,
   termLabel,
 } from './classSchedule';
 
@@ -561,19 +562,13 @@ const MAX_PAST = 4;
 function scheduleCell(body: JsonObject): DetailCell {
   const schedule = parseCourseSchedule(body.class_schedule);
   if (!schedule) return { lines: [main('没有课表数据')] };
-  const { term, past } = schedule;
+  const { term, past, coop } = schedule;
   // The earlier terms have a line of their own here, so the sentence leaves out the last one.
-  const now = offerText({ ...courseCounts(schedule), last: null });
+  const now = offerText({ ...courseCounts(schedule), last: null, coop }, null);
   return {
     lines: [
       main(`${termLabel(term)}：${now}`),
-      ...(past.length
-        ? [
-            note(
-              `以前：${past.slice(0, MAX_PAST).map(termLabel).join('、')}${past.length > MAX_PAST ? '…' : ''}`,
-            ),
-          ]
-        : []),
+      ...(past.length ? [note(pastText(schedule, MAX_PAST))] : []),
     ],
   };
 }

@@ -1,8 +1,8 @@
 import {
   campusLabel,
-  dayLabel,
+  checkedLabel,
   parseCourseSchedule,
-  placesLabel,
+  pastText,
   searchNeuUrl,
   sectionLine,
   sectionsByPlace,
@@ -55,42 +55,44 @@ export function DetailSchedule({
 }) {
   const schedule = parseCourseSchedule(value);
   if (!schedule) return null;
-  const { sections, arranged, past, past_since } = schedule;
+  const { sections, arranged, past, past_since, coop } = schedule;
   const term = termLabel(schedule.term);
-  const heading = `${term}开课${schedule.ended ? '（这学期已经结束）' : ''}`;
+  const heading = `${term}课表${schedule.ended ? '（这学期已经结束）' : ''}`;
   const { boston, online, elsewhere } = sectionsByPlace(schedule);
   const none = sections.length === 0 && arranged === 0;
-  const earlier = past
-    .slice(0, MAX_PAST)
-    .map((p) => `${termLabel(p)}（${placesLabel(p.places)}）`)
-    .join('、');
-  const more = past.length - MAX_PAST;
   return (
     <section aria-label={heading} className={styles.schedule}>
       <DetailText kind="heading">{heading}</DetailText>
       <Campus name="波士顿" sections={boston} />
+      {!none && boston.length === 0 && arranged === 0 && (
+        <DetailText>波士顿校区没有班。</DetailText>
+      )}
       <Campus name="线上" sections={online} />
       {elsewhere.length > 0 && (
         <DetailText>{`别的校区：${elsewhere.map(([campus, count]) => `${campusLabel(campus)} ${count} 个班`).join('、')}`}</DetailText>
       )}
-      {sections.length === 0 && arranged > 0 && (
+      {arranged > 0 && (
         <DetailText>
-          单独安排，没有固定时间（论文、项目、独立研究这类），要自己联系老师或项目。
+          {`${sections.length > 0 ? '另外还有' : ''}单独安排的，没有固定时间（论文、项目、独立研究这类），要自己联系老师或项目。`}
         </DetailText>
       )}
-      {none && <DetailText>{`${term}的课表上没有这门课。`}</DetailText>}
+      {none && (
+        <DetailText>
+          {`${term}的课表上没有这门课。${coop ? '这是 Co-op 登记用的课号，公开课表常常不列，登记问项目或 Co-op 顾问。' : ''}`}
+        </DetailText>
+      )}
       {past.length > 0 && (
-        <DetailText>{`以前开过：${earlier}${more > 0 ? `；更早还有 ${more} 个学期` : ''}`}</DetailText>
+        <DetailText>{pastText(schedule, MAX_PAST)}</DetailText>
       )}
       {none && past.length === 0 && past_since && (
-        <DetailText>{`从 ${termLabel(past_since)}起的课表上都没有。`}</DetailText>
+        <DetailText>{`往前查到 ${termLabel(past_since)}，课表上都没有。`}</DetailText>
       )}
       <DetailText kind="note">
-        {`课表是 ${dayLabel(schedule.checked_on)}查的`}
+        {`课表是 ${checkedLabel(schedule)}查的`}
         {/* SearchNEU has a page of classes only for a course that has some this term. */}
         {sections.length > 0 ? (
           <>
-            。空位、任课老师和班号看{' '}
+            ，有班不等于选得上。空位、任课老师和班号看{' '}
             <a
               href={searchNeuUrl(schedule, code)}
               target="_blank"

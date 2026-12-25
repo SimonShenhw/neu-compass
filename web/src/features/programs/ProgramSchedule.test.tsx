@@ -27,7 +27,7 @@ const lead = () => screen.queryByText(/^2027 春季课表/);
 it('the selected plan says which term’s schedule it is read against, when it was read and where the rest is', () => {
   const { container } = render(<ProgramCurriculum {...program(schedule())} />);
   expect(lead()!.textContent).toBe(
-    '2027 春季课表：每组候选按波士顿校区有没有班分好了。课表是 12 月 25 日查的：有班不等于选得上，没有也不等于停开；空位和任课老师看官方课表。',
+    '2027 春季课表：每组候选按波士顿校区有没有班分好了。课表是 2026 年 12 月 25 日查的：有班不等于选得上，没有也不等于停开；空位和任课老师看官方课表。',
   );
   expect(screen.getByRole('link', { name: '官方课表' })).toHaveAttribute(
     'href',
@@ -73,7 +73,7 @@ it('each course of the draft says what this term’s schedule has, and nothing e
   plain.unmount();
   const tags = new Map([
     [codes[0], ' 2027 春季：波士顿有班'],
-    [codes[1], ' 2027 春季：课表上没有，上次是 2026 夏季'],
+    [codes[1], ' 2027 春季：课表上没有（上次 2026 夏季）'],
   ]);
   answer.class_schedule = planSchedule({
     [codes[0]!]: offer({ boston: 1 }),
@@ -84,7 +84,11 @@ it('each course of the draft says what this term’s schedule has, and nothing e
   );
   const courses = readDraftDom(container).filter((i) => i.kind === 'course');
   expect(courses).toHaveLength(codes.length);
-  expect(texts(container)).toEqual(
+  const note =
+    '有没有班照 2027 春季课表，2026 年 12 月 25 日查的；有班不等于选得上。';
+  const after = texts(container);
+  expect(after.filter((text) => text === note)).toHaveLength(1);
+  expect(after.filter((text) => text !== note)).toEqual(
     before.map((text) => {
       const code = codes.find((c) => String(text).startsWith(`${c} · `));
       const isCourse = courses.some((c) =>

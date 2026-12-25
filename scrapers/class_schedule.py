@@ -2,12 +2,12 @@
 
 Source: the "Browse Classes" page of the registration system, readable without an account. It answers in JSON, at most
 500 classes a page, about 9,000 classes a term. Two steps, so the parsing never needs the network:
-  fetch_term      saves the pages as they came, one request at a time; run again, it goes on where it stopped.
+  fetch_term      saves the pages as they came, one request at a time; a term cut short is read again from the start.
   build_schedule  reads saved terms only when complete, and returns the ClassSchedule (schemas/class_schedule.py).
 
 中文：学校公开的课表：抓一个学期的原始页，再把存好的各学期整理成课表文件。来源是选课系统的「Browse Classes」页，不用登录，
-回的是 JSON，一页最多 500 个班，一学期约 9,000 个班。分两步，整理时不用联网：fetch_term 原样存页，一次一个请求，断了重跑会
-接着抓；build_schedule 只读抓完整的学期，给出 ClassSchedule（schemas/class_schedule.py）。
+回的是 JSON，一页最多 500 个班，一学期约 9,000 个班。分两步，整理时不用联网：fetch_term 原样存页，一次一个请求，没抓完
+的学期重跑时从头来；build_schedule 只读抓完整的学期，给出 ClassSchedule（schemas/class_schedule.py）。
 """
 
 from __future__ import annotations
@@ -26,8 +26,8 @@ from typing import Any
 import httpx
 
 from schemas.class_schedule import (
-    BOSTON, ONLINE, PLACES, WEEKDAYS, ClassMeeting, ClassSchedule, ClassSection, ClassTerm, CourseClasses, Mode, PastTerm,
-    Place, TermRef,
+    BOSTON, NOT_STATED, PLACES, WEEKDAYS, ClassMeeting, ClassSchedule, ClassSection, ClassTerm, CourseClasses, Mode,
+    PastTerm, Place, TermRef, place_of,
 )
 from schemas.course import canonical_course_code
 from scrapers._base import create_client, fetch_with_retry, logger
@@ -39,6 +39,7 @@ PAGE_SIZE = 500
 PAUSE_SECONDS = 1.0
 DONE = "done.json"
 _DAY_FIELDS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_ONE_BY_ONE = {"Individual Instruction", "COOP Placement"}
 # VS ("Video Streaming") has no public definition; those classes are all filed under the online campus.
 # 中文：VS（Video Streaming）学校没有公开定义，这些班都挂在线上校区，就算线上。
 _MODES: dict[str, Mode] = {"TR": "in_person", "HY": "hybrid", "OL": "online", "VS": "online", "LC": "live_cast"}
@@ -54,13 +55,17 @@ def _page(path: Path) -> dict[str, Any]:
 
 def fetch_term(term: str, folder: Path, *, client: httpx.Client | None = None, max_requests: int = 60,
                sleep: Callable[[float], None] = time.sleep, today: date | None = None) -> int:
-    """Save every page of one term under `folder` and mark it done; returns the number of requests. Pages already there
-    are not asked for again. 中文：把一个学期的每一页存到 `folder`，存全了写 done.json；返回发了几次请求。已有的页不再请求。"""
+    """Save every page of one term under `folder` and mark it done; returns the number of requests, 0 for a term done
+    before. 中文：把一个学期的每一页存到 `folder`，存全了写 done.json；返回发了几次请求，已经抓完的学期是 0。"""
     if not re.fullmatch(r"20\d{4}", term):
         raise ValueError("A term code has six digits, e.g. 202730")
     if (folder / DONE).exists():
         return 0
     folder.mkdir(parents=True, exist_ok=True)
+    # Pages of a run that was cut short may be older than a change of the schedule that leaves its total the same.
+    # 中文：上次没抓完留下的页不用：课表可能一删一增，总数看不出来。
+    for page in _pages(folder):
+        page.unlink()
     # No contact or project details in the headers. 中文：请求头里不带联系方式和项目信息。
     own, client = client is None, client or create_client(extra_headers={"User-Agent": "class-schedule-reader/1.0"})
     sent = 0
@@ -68,7 +73,7 @@ def fetch_term(term: str, folder: Path, *, client: httpx.Client | None = None, m
     def ask(method: str, path: str, **kwargs: Any) -> httpx.Response:
         nonlocal sent
         if sent >= max_requests:
-            raise RuntimeError(f"Stopped after {sent} requests; run again to go on")
+            raise RuntimeError(f"Stopped after {sent} requests; a term should need about 20")
         if sent:
             sleep(PAUSE_SECONDS)
         sent += 1
@@ -79,18 +84,13 @@ def fetch_term(term: str, folder: Path, *, client: httpx.Client | None = None, m
         ask("POST", "/term/search", params={"mode": "search"}, data={"term": term})
         offset, total = 0, None
         while total is None or offset < total:
-            page = folder / f"{offset:05d}.json.gz"
-            if not page.exists():
-                answer = ask("GET", "/searchResults/searchResults", params={
-                    "txt_term": term, "startDatepicker": "", "endDatepicker": "", "pageOffset": offset,
-                    "pageMaxSize": PAGE_SIZE, "sortColumn": "subjectDescription", "sortDirection": "asc"})
-                body = answer.json()
-                if not body.get("success") or not isinstance(body.get("data"), list):
-                    raise ValueError(f"No class list for term {term} from row {offset}")
-                partial = page.with_suffix(".tmp")
-                partial.write_bytes(gzip.compress(answer.content, mtime=0))
-                partial.replace(page)
-            body = _page(page)
+            answer = ask("GET", "/searchResults/searchResults", params={
+                "txt_term": term, "startDatepicker": "", "endDatepicker": "", "pageOffset": offset,
+                "pageMaxSize": PAGE_SIZE, "sortColumn": "subjectDescription", "sortDirection": "asc"})
+            body = answer.json()
+            if not body.get("success") or not isinstance(body.get("data"), list):
+                raise ValueError(f"No class list for term {term} from row {offset}")
+            (folder / f"{offset:05d}.json.gz").write_bytes(gzip.compress(answer.content, mtime=0))
             total = body["totalCount"]
             if not body["data"]:
                 break
@@ -98,14 +98,7 @@ def fetch_term(term: str, folder: Path, *, client: httpx.Client | None = None, m
     finally:
         if own:
             client.close()
-    try:
-        rows = read_term(folder)
-    except ValueError:
-        # The schedule moved between two pages. Kept, they would never add up; the next run starts over.
-        # 中文：抓的途中课表变了。这些页留着永远对不上，下次从头抓。
-        for page in _pages(folder):
-            page.unlink()
-        raise
+    rows = read_term(folder)  # Fails when the schedule moved between two pages. 中文：抓的途中课表变了就报错。
     (folder / DONE).write_text(json.dumps({"term": term, "name": rows[0]["termDesc"], "classes": len(rows),
                                            "read_on": (today or date.today()).isoformat()}), encoding="utf-8")
     logger.info("class_schedule.fetched", term=term, classes=len(rows), requests=sent)
@@ -136,11 +129,12 @@ def _clean(text: str | None) -> str | None:
     return " ".join(html.unescape(text or "").split()) or None
 
 
-def _place(row: dict[str, Any]) -> Place:
-    campus = row["campusDescription"]
-    if not campus or campus.startswith("No campus") or row["scheduleTypeDescription"] == "Individual Instruction":
-        return "arranged"
-    return "boston" if campus == BOSTON else "online" if campus == ONLINE else "elsewhere"
+def _campus(row: dict[str, Any]) -> str:
+    """Boston has gone by a second name, "Boston - Broad Street". 中文：波士顿以前还有一个名字，Boston - Broad Street。"""
+    campus = row["campusDescription"] or ""
+    if campus.startswith(BOSTON):
+        return BOSTON
+    return NOT_STATED if not campus or campus.startswith("No campus") else campus
 
 
 def _day(text: str) -> date:
@@ -155,16 +149,28 @@ def _dates(item: dict[str, Any]) -> tuple[date, date]:
     return _day(item["startDate"]), _day(item["endDate"])
 
 
+def _slot(item: dict[str, Any]) -> tuple[str, str, str] | None:
+    """Days, begin and end; None when the row gives no time. 中文：星期、开始、结束；没写时间就是 None。"""
+    days = "".join(letter for letter, field in zip(WEEKDAYS, _DAY_FIELDS, strict=True) if item[field])
+    begin, end = (f"{value[:2]}:{value[2:]}" if value else "" for value in (item["beginTime"], item["endTime"]))
+    return (days, begin, end) if days and begin and begin < end else None
+
+
+def _place(row: dict[str, Any]) -> Place:
+    """A project or practicum that meets at a set time is a class like any other. 中文：项目、实习课只要有固定时间，就是普通班。"""
+    campus = _campus(row)
+    one_by_one = campus == NOT_STATED or row["scheduleTypeDescription"] in _ONE_BY_ONE
+    return "arranged" if one_by_one and not any(map(_slot, _times(row))) else place_of(campus)
+
+
 def _section(row: dict[str, Any], term_dates: tuple[date, date]) -> ClassSection:
     weekly: dict[tuple[str, str, str], list[bool]] = defaultdict(list)
     spans, single_days = [], []
     for item in _times(row):
         first, last = _dates(item)
         (single_days if first == last else spans).append((first, last))
-        days = "".join(letter for letter, field in zip(WEEKDAYS, _DAY_FIELDS, strict=True) if item[field])
-        begin, end = (f"{value[:2]}:{value[2:]}" if value else "" for value in (item["beginTime"], item["endTime"]))
-        if days and begin and begin < end:
-            weekly[days, begin, end].append(first == last)
+        if slot := _slot(item):
+            weekly[slot].append(first == last)
     meetings = [ClassMeeting(days=days, begin=begin, end=end, dates=len(single) if all(single) else None)
                 for (days, begin, end), single in weekly.items()]
     meetings.sort(key=lambda item: (WEEKDAYS.index(item.days[0]), item.begin, item.days, item.end))
@@ -173,7 +179,7 @@ def _section(row: dict[str, Any], term_dates: tuple[date, date]) -> ClassSection
     runs = spans or single_days
     span = (min(first for first, _ in runs), max(last for _, last in runs)) if runs else term_dates
     own_dates = {} if span == term_dates else {"starts_on": span[0], "ends_on": span[1]}
-    return ClassSection(campus=row["campusDescription"], mode=_MODES.get(row["instructionalMethod"], "other"),
+    return ClassSection(campus=_campus(row), mode=_MODES.get(row["instructionalMethod"], "other"),
                         title=_clean(row["courseTitle"]), meetings=meetings, **own_dates)
 
 
@@ -246,4 +252,5 @@ def build_schedule(folders: Iterable[Path], current: str) -> ClassSchedule:
     return ClassSchedule(
         format=1, source_url=SOURCE_URL, checked_on=min(day for ref, _, day in terms.values() if ref == now),
         term=ClassTerm(**now.model_dump(), code=current, starts_on=term_dates[0], ends_on=term_dates[1]),
-        past_terms=[past_refs[order] for order in sorted(past_refs, reverse=True)], courses=courses)
+        past_terms=[past_refs[order] for order in sorted(past_refs, reverse=True)], term_codes=sorted(terms),
+        courses=courses)

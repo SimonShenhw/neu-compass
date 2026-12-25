@@ -8,13 +8,13 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from datetime import UTC, date, datetime
+from datetime import date
 from typing import Any, Mapping, Sequence
 
 from llm.prompts.chat_v3 import format_history_block
 from llm.prompts.schedule_block import course_classes, leaf_classes, plan_courses, schedule_facts, select_classes
 from rag.answer_evidence import build_plan_context, course_answer_evidence, source_kind
-from rag.class_schedule import named_codes
+from rag.class_schedule import boston_today, named_codes
 from rag.retriever import SearchHit
 from schemas.answer_evidence import CourseAnswerEvidence
 from schemas.class_schedule import ClassSchedule
@@ -154,8 +154,10 @@ _SCHEDULE_RULES = """- class_schedule and classes come from the university's pub
   term under "Class schedule". In a course found, class_schedule lists that term's classes by place, then the past
   terms the course ran in (they go back to past_terms_since). In the plan, classes says where a course has a class that
   term and sorts a select's courses by it; also_by_prefix_or_range are courses the plan does not name but a prefix or
-  range of it covers: you may name them, to be checked with the program. course_names and last_ran complete it. For a course only
-  the plan names, these are the only other facts you may give.
+  range of it covers: you may name them, to be checked with the program. course_names and last_ran complete it. asked_for
+  has the classes of a course the student named by its code that this site has no description of: answer from them, and
+  say that its content and prerequisites are not on this site. For a course only the plan or asked_for names, these are
+  the only facts you may give.
 - Use them when the student asks when, where or how a course is taught, what runs in a term, or what to take, and leave
   them out of other answers. If no term is named, answer for this one and name it. Boston classes first, then online
   ones; other campuses only if asked, or if there is nothing else. Asked what runs, list every course that fits, each
@@ -650,7 +652,8 @@ def build_prompt(query: str, hits: list[SearchHit], history: Sequence[Mapping[st
                  *, evidence: Mapping[str, CourseAnswerEvidence] | None = None, retrieval_mode: str = "unknown",
                  notices: Sequence[str] = (), plan=None, plan_context=None, program_name: str | None = None,
                  program_prefix: str | None = None, plan_origin: str = "student",
-                 search_note_shown: bool = False, schedule: ClassSchedule | None = None, today: date | None = None) -> str:
+                 search_note_shown: bool = False, schedule: ClassSchedule | None = None, asked_codes: Sequence[str] = (),
+                 today: date | None = None) -> str:
     language = _answer_language(query, history)
     template = PROMPT_TEMPLATE if language else _PROMPT_WITHOUT_ANSWER_LANGUAGE
     program = ""
@@ -664,8 +667,9 @@ def build_prompt(query: str, hits: list[SearchHit], history: Sequence[Mapping[st
         program = ("# Program for this answer (JSON DATA)\n"
                    "Answer for this program for this question only, even if the message names another one.\n"
                    + json.dumps(target, ensure_ascii=False) + "\n\n")
-    today = today or datetime.now(UTC).date()
-    facts = ("# Class schedule (JSON DATA)\n" + json.dumps(schedule_facts(schedule, today=today), ensure_ascii=False)
+    today = today or boston_today()
+    facts = ("# Class schedule (JSON DATA)\n"
+             + json.dumps(schedule_facts(schedule, today=today, asked=asked_codes), ensure_ascii=False)
              + "\n\n") if schedule else ""
     return template.format(
         program=program, schedule=facts, schedule_rules=_SCHEDULE_RULES if schedule else "",

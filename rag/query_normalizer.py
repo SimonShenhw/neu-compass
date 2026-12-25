@@ -226,6 +226,11 @@ def resolve_course_ref(
     return []
 
 
+def ref_course_codes(ref: str) -> list[str]:
+    """The course codes a deep-link ref spells, known to the catalog or not. 中文：深链 ref 里写的课号，不管目录里有没有。"""
+    return course_code_candidates(_ref_candidates(ref)[0])
+
+
 def _ref_candidates(cleaned: str) -> list[str]:
     """Ordered alias-tier probes for a deep-link ref (de-separated first).
     中文:深链 ref 在别名层的候选探测串(去分隔符的形式排在前面)。"""
@@ -239,5 +244,6 @@ __all__ = [
     "asks_for_alternatives",
     "course_code_candidates",
     "normalize_query_to_course_ids",
+    "ref_course_codes",
     "resolve_course_ref",
 ]

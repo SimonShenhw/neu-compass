@@ -317,7 +317,7 @@ def test_the_pages_have_a_made_up_class_schedule_of_the_catalogs_own_courses(cli
     """One of each thing the pages can show (tests/support/dev_catalog.py). 中文：页面能显示的各有一个。"""
     known = {row[1] for row in dev_catalog.COURSES} | {"AAI 6600", "CS 5800", "DS 5220"}
     schedule = dev_catalog.class_schedule()
-    assert set(schedule.courses) == known - {"CS 5001", "CS 5008", "PJM 5900"}
+    assert set(schedule.courses) == known - {"CS 5001", "CS 5008", "PJM 5900"} | {"CS 5990"}
     pages = {code: client.get(f"/course/c-{code.lower().replace(' ', '-')}").json()["class_schedule"] for code in known}
     assert {page["term"]["season"] + str(page["term"]["year"]) for page in pages.values()} == {"spring2027"}
     sections = {code: page["sections"] for code, page in pages.items()}
@@ -330,6 +330,9 @@ def test_the_pages_have_a_made_up_class_schedule_of_the_catalogs_own_courses(cli
     assert sections["CS 5200"] == [] and pages["CS 5200"]["past"] and not pages["PJM 5900"]["past"]
     # The plans' open list ("any DS course") has something to show too. 中文：方案里开放的候选也有东西可看。
     assert client.get("/programs/cs-ms").json()["class_schedule"]["courses"]["DS 5110"]["boston"] == 1
+    # And a course only the schedule has. 中文：还有一门只有课表上有的课。
+    only = client.get("/resolve/course", params={"ref": "CS-5990"}).json()
+    assert only["matches"] == [] and len(only["scheduled"]["class_schedule"]["sections"]) == 1
 
 
 @pytest.mark.parametrize(("flags", "printed"), [

@@ -228,18 +228,31 @@ class ResolvedCourseOut(BaseModel):
     primary_name: str
 
 
+class ScheduledCourseOut(BaseModel):
+    """A course this site's catalog lacks but the class schedule lists. `name`: null when each class has its own title.
+    中文：本站目录里没有、课表上却有的课。各班题目不同时 `name` 为 null。"""
+
+    model_config = ConfigDict(extra="forbid", json_schema_serialization_defaults_required=True)
+
+    code: str
+    name: str | None
+    class_schedule: CourseScheduleOut
+
+
 class ResolveCourseResponse(BaseModel):
     """`matches` is empty when nothing resolved — a dead deep link is a
     normal outcome, not a 404. Clients treat ApiError as "API is down",
     so surfacing "no such course" as an exception would misreport it.
     没解析出任何结果时 `matches` 为空 —— 失效的深链是正常结果，不是 404。
     客户端把 ApiError 一律理解为「API 挂了」，若把「查无此课」抛成异常
-    就会误报。"""
+    就会误报。`scheduled` only when `matches` is empty.
+    `scheduled` 只在 `matches` 为空时才可能有。"""
 
     model_config = ConfigDict(extra="forbid")
 
     ref: str
     matches: list[ResolvedCourseOut]
+    scheduled: ScheduledCourseOut | None = None
 
 
 # === /chat ===

@@ -1,7 +1,8 @@
 // A course's page on the live API (R3e). /course/CS-6140 names the course by its code (models/coursePath.ts): resolved
 // with /resolve/course, unless a link inside the site handed the course ID along. The detail is R3b's CourseDetail, R3a's
 // requisites panel inside it, from one GET /course/{id}; 「加入对比」 adds the course to the comparison (R5b's list); the
-// share box gives this page's address on the site shared links name. Beside it, the search column (SearchWorkspace).
+// share box gives this page's address on the site shared links name. A code that only the class schedule has shows its
+// classes (ScheduledCourse). Beside it, the search column (SearchWorkspace).
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { useEffect, useRef } from 'react';
@@ -18,6 +19,7 @@ import {
   DetailDisclosure,
   DetailText,
 } from '../features/course-detail/DetailPrimitives';
+import { ScheduledCourse } from '../features/course-detail/ScheduledCourse';
 import { addToCompare, useCompareList } from '../models/compareList';
 import { oneLine } from '../models/courseDetailFormat';
 import { codeFromPath, courseShareUrl, refLabel } from '../models/coursePath';
@@ -48,6 +50,23 @@ function Retry({ onRetry }: { onRetry: () => void }) {
   );
 }
 
+// The browser's title is the course on the page, whatever the address calls it: a short name, an internal ID and some
+// codes open a course by another code. The shell gives a new address its page's own title in a layout effect (AppShell),
+// so before this effect and before its cleanup. The cleanup puts that title back when the course goes and the address
+// stays (gone after a refresh, or another course under the same code), not over a new address's own.
+function useCourseTitle(code: string | null) {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    if (!code) return;
+    const pageTitle = document.title;
+    document.title = `${code} · NEU-Compass`;
+    const courseTitle = document.title;
+    return () => {
+      if (document.title === courseTitle) document.title = pageTitle;
+    };
+  }, [code, pathname]);
+}
+
 function Detail({
   courseId,
   segment,
@@ -62,25 +81,12 @@ function Detail({
   const detail = useQuery(courseQuery(courseId));
   const compare = useCompareList();
   const openCourse = useOpenCourse();
-  const { pathname } = useLocation();
   const body = shownData(detail);
   const primary =
     isJsonObject(body) && typeof body.primary_code === 'string'
       ? body.primary_code
       : null;
-  // The browser's title is the course on the page, whatever the address calls it: a short name, an internal ID and some
-  // codes open a course by another code. The shell gives a new address its page's own title in a layout effect
-  // (AppShell), so before this effect and before its cleanup. The cleanup puts that title back when the course goes and
-  // the address stays (gone after a refresh, or another course under the same code), not over a new address's own.
-  useEffect(() => {
-    if (!primary) return;
-    const pageTitle = document.title;
-    document.title = `${primary} · NEU-Compass`;
-    const courseTitle = document.title;
-    return () => {
-      if (document.title === courseTitle) document.title = pageTitle;
-    };
-  }, [primary, pathname]);
+  useCourseTitle(primary);
   if (body === undefined) {
     if (!detail.isError || detail.isFetching)
       return <p role="status">正在加载课程详情…</p>;
@@ -166,6 +172,9 @@ function CoursePanel({
   // scrolling (R6).
   const panel = useRef<HTMLDivElement>(null);
   const keepFocus = () => panel.current?.focus({ preventScroll: true });
+  const resolved = known === null ? shownData(resolve) : undefined;
+  const scheduled = resolved?.matches.length === 0 ? resolved.scheduled : null;
+  useCourseTitle(scheduled?.code ?? null);
   let content;
   if (known !== null)
     content = (
@@ -177,8 +186,7 @@ function CoursePanel({
       />
     );
   else {
-    const matches = shownData(resolve);
-    if (matches === undefined) {
+    if (resolved === undefined) {
       if (!resolve.isError || resolve.isFetching)
         content = <p role="status">{`正在查找 ${label}…`}</p>;
       else {
@@ -200,14 +208,15 @@ function CoursePanel({
           <DetailText kind="warning">{notFound(label)}</DetailText>
         );
       }
-    } else if (matches.length === 0)
+    } else if (scheduled) content = <ScheduledCourse course={scheduled} />;
+    else if (resolved.matches.length === 0)
       content = <DetailText kind="warning">{notFound(label)}</DetailText>;
     else
       content = (
         <Detail
-          courseId={matches[0]!.course_id}
+          courseId={resolved.matches[0]!.course_id}
           segment={segment}
-          others={matches.slice(1)}
+          others={resolved.matches.slice(1)}
           keepFocus={keepFocus}
         />
       );

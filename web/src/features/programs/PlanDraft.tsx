@@ -7,6 +7,7 @@ import type { ProgramPlanDoc } from '../../api/programs';
 import { Button } from '../../components/Button';
 import { OfferTag } from '../../components/OfferTag';
 import {
+  checkedLabel,
   offerFor,
   offerText,
   parsePlanSchedule,
@@ -83,7 +84,7 @@ function CourseOfferTag({
     offer && (
       <>
         {' '}
-        <OfferTag>{`${termLabel(schedule.term)}：${offerText(offer)}`}</OfferTag>
+        <OfferTag>{`${termLabel(schedule.term)}：${offerText(offer, schedule.past_since)}`}</OfferTag>
       </>
     )
   );
@@ -138,6 +139,11 @@ function Result({
           </li>
         ))}
       </ul>
+      {schedule && answer.courses.length > 0 && (
+        <p data-kind="note" className={styles.note}>
+          {`有没有班照 ${termLabel(schedule.term)}课表，${checkedLabel(schedule)}查的；有班不等于选得上。`}
+        </p>
+      )}
       <p data-kind="summary">
         {`按记录到的规则：${met} 组满足、${missing} 组还缺、${unknown} 组不确定。`}
       </p>

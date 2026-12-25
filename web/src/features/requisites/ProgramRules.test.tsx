@@ -111,6 +111,8 @@ const items = (root: Element) =>
     own.querySelectorAll('ul').forEach((ul) => ul.remove());
     return own.textContent;
   });
+const POOL_NOTE =
+  '方案别处写过的课不列在这里，也不列只在别的校区有班的；哪些能算进这一组，问项目。';
 const read = (courses: Parameters<typeof planSchedule>[0]) =>
   parsePlanSchedule(planSchedule(courses));
 it('with a schedule each course says whether it has classes, in words', () => {
@@ -131,7 +133,7 @@ it('with a schedule each course says whether it has classes, in words', () => {
   expect(items(container)).toEqual([
     '以下都要：条款',
     'CS 1：主课 波士顿、线上有班',
-    'CS 2：主课 课表上没有，上次是 2026 夏季',
+    'CS 2：主课 课表上没有（上次 2026 夏季）',
     'CS 3：主课',
   ]);
 });
@@ -161,14 +163,14 @@ it('with a schedule the candidates are grouped by place, none lost, and areas ma
     '波士顿有班（1 门）',
     'CS 1 Algorithms',
     '线上有班、波士顿没有（1 门）',
-    'CS 2 各班题目不同',
+    'CS 2 专题课，各班题目不同，点进去看',
+    '单独安排（论文、项目、独立研究这类，要自己联系老师或项目）：CS 4',
     '只在别的校区有班：CS 3',
-    '单独安排（论文、项目、独立研究这类）：CS 4',
-    '课表上没有：CS 5（从 2024 秋季起都没有）、CS 6（上次 2026 秋季）',
+    '课表上没有：CS 5（往前查到 2024 秋季都没有）、CS 6（上次 2026 秋季）',
     '没有课表数据：CS 7',
     '排除：CS 1',
-    '领域 甲：CS 1、CS 2（线上）、CS 3（别的校区）',
-    '领域 乙：CS 4（单独安排）、CS 5（没有班）、CS 7',
+    '领域 甲（没标的波士顿有班）：CS 1、CS 2（只有线上）、CS 3（只在别的校区）',
+    '领域 乙（没标的波士顿有班）：CS 4（单独安排）、CS 5（课表上没有）、CS 7（没有课表数据）',
   ]);
   expect(screen.getAllByRole('link', { name: 'CS 2' })[0]).toHaveAttribute(
     'href',
@@ -207,10 +209,15 @@ it('an open pool leaves out every code the shown plan names anywhere, and only t
     <ProgramRules node={whole} schedule={schedule} />,
   );
   const listed = () => items(container.querySelector('details')!);
-  expect(listed()).toEqual(['波士顿有班（1 门）', 'INFO 6205 A Course']);
+  expect(listed()).toEqual([
+    POOL_NOTE,
+    '波士顿有班（1 门）',
+    'INFO 6205 A Course',
+  ]);
   // The same schedule under a plan that names none of them, as another plan of the program would be.
   rerender(<ProgramRules node={pool} schedule={schedule} />);
   expect(listed()).toEqual([
+    POOL_NOTE,
     '波士顿有班（4 门）',
     'INFO 5100 A Course',
     'INFO 6105 A Course',
@@ -252,9 +259,10 @@ it('an open pool folds away what has classes in Boston or online, and is not the
   const pool = container.querySelector('details')!;
   expect(pool.open).toBe(false);
   expect(pool.querySelector('summary')).toHaveTextContent(
-    /^没点名、按科目或编号能选的，2027 春季：波士顿有班 2 门；线上有班、波士顿没有 1 门$/,
+    /^方案没写课号、在上面前缀或编号范围里的，2027 春季：波士顿有班 2 门；线上有班、波士顿没有 1 门$/,
   );
   expect(items(pool)).toEqual([
+    POOL_NOTE,
     '波士顿有班（2 门）',
     'CS 5100 AI',
     'CS 5200 DBMS',
@@ -276,7 +284,7 @@ it('an open pool folds away what has classes in Boston or online, and is not the
     />,
   );
   expect(container.querySelector('summary')).toHaveTextContent(
-    /^没点名、按科目或编号能选的，2027 春季：线上有班、波士顿没有 1 门$/,
+    /^方案没写课号、在上面前缀或编号范围里的，2027 春季：线上有班、波士顿没有 1 门$/,
   );
   rerender(
     <ProgramRules

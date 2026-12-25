@@ -14,15 +14,16 @@ const page = (class_schedule?: unknown) =>
       onOpenCourse={vi.fn()}
     />,
   );
-const block = (name = '2027 春季开课') => screen.getByRole('region', { name });
+const block = (name = '2027 春季课表') => screen.getByRole('region', { name });
 // What the block says: its paragraphs and headings, its list items and the summaries, in order.
 const said = () =>
   [...block().querySelectorAll('h3, h4, p, li, summary')].map(
     (e) => e.textContent,
   );
 const FOOT =
-  '课表是 12 月 25 日查的。空位、任课老师和班号看 SearchNEU（学生做的网站）或 官方课表。';
-const FOOT_WITHOUT = '课表是 12 月 25 日查的，之后有没有变看 官方课表。';
+  '课表是 2026 年 12 月 25 日查的，有班不等于选得上。空位、任课老师和班号看 SearchNEU（学生做的网站）或 官方课表。';
+const FOOT_WITHOUT =
+  '课表是 2026 年 12 月 25 日查的，之后有没有变看 官方课表。';
 
 it('lists the classes by place, the earlier terms and where to look further', () => {
   page(
@@ -42,14 +43,15 @@ it('lists the classes by place, the earlier terms and where to look further', ()
     }),
   );
   expect(said()).toEqual([
-    '2027 春季开课',
+    '2027 春季课表',
     '波士顿',
     '周一、周四 11:45–13:25 · 面授',
     '周二、周五 13:35–15:15 · 面授 · Geometric Deep Learning',
     '线上',
-    '没有固定时间',
+    '课表没写上课时间',
     '别的校区：西雅图 2 个班、硅谷 1 个班',
-    '以前开过：2026 秋季（波士顿、线上）、2026 春季（波士顿）',
+    '另外还有单独安排的，没有固定时间（论文、项目、独立研究这类），要自己联系老师或项目。',
+    '以前开过（往前查到 2024 秋季）：2026 秋季（波士顿、线上）、2026 春季（波士顿）',
     FOOT,
   ]);
   expect(
@@ -89,26 +91,52 @@ it('shows eight lines of a campus and folds the rest', () => {
 it('says when all of it is arranged one by one', () => {
   page(courseSchedule({ arranged: 2 }));
   expect(said()).toEqual([
-    '2027 春季开课',
-    '单独安排，没有固定时间（论文、项目、独立研究这类），要自己联系老师或项目。',
+    '2027 春季课表',
+    '单独安排的，没有固定时间（论文、项目、独立研究这类），要自己联系老师或项目。',
     FOOT_WITHOUT,
   ]);
+});
+it('says that Boston has none when only other places do, unless it can be arranged here', () => {
+  const online = section({ campus: 'Online', mode: 'online', meetings: [] });
+  const { unmount } = page(courseSchedule({ sections: [online] }));
+  expect(said()).toEqual([
+    '2027 春季课表',
+    '波士顿校区没有班。',
+    '线上',
+    '课表没写上课时间',
+    FOOT,
+  ]);
+  unmount();
+  page(
+    courseSchedule({
+      sections: [section({ campus: 'Seattle, WA' })],
+      arranged: 1,
+    }),
+  );
+  expect(said().join()).toMatch(/西雅图 1 个班,另外还有单独安排的/);
+  expect(said().join()).not.toContain('波士顿');
+});
+it('a co-op registration that is not listed says where to ask', () => {
+  page(courseSchedule({ coop: true, past: [past('spring', 2026)] }));
+  expect(said()[1]).toBe(
+    '2027 春季的课表上没有这门课。这是 Co-op 登记用的课号，公开课表常常不列，登记问项目或 Co-op 顾问。',
+  );
 });
 it('says when there is no class, with the earlier terms or that there were none', () => {
   const { unmount } = page(courseSchedule({ past: [past('fall', 2025)] }));
   expect(within(block()).getAllByRole('link')).toHaveLength(1);
   expect(said()).toEqual([
-    '2027 春季开课',
+    '2027 春季课表',
     '2027 春季的课表上没有这门课。',
-    '以前开过：2025 秋季（波士顿）',
+    '以前开过（往前查到 2024 秋季）：2025 秋季（波士顿）',
     FOOT_WITHOUT,
   ]);
   unmount();
   page(courseSchedule());
   expect(said()).toEqual([
-    '2027 春季开课',
+    '2027 春季课表',
     '2027 春季的课表上没有这门课。',
-    '从 2024 秋季起的课表上都没有。',
+    '往前查到 2024 秋季，课表上都没有。',
     FOOT_WITHOUT,
   ]);
 });
@@ -121,7 +149,7 @@ it('lists six earlier terms and counts the others', () => {
     courseSchedule({ sections: [section()], past: terms }),
   );
   expect(said().at(-2)).toBe(
-    '以前开过：2026 秋季（波士顿）、2026 春季（波士顿）、2025 秋季（波士顿）、2025 春季（波士顿）、2024 秋季（波士顿）、2024 春季（波士顿）；更早还有 2 个学期',
+    '以前开过（往前查到 2024 秋季）：2026 秋季（波士顿）、2026 春季（波士顿）、2025 秋季（波士顿）、2025 春季（波士顿）、2024 秋季（波士顿）、2024 春季（波士顿），共 8 个学期',
   );
   unmount();
   page(courseSchedule({ sections: [section()], past: terms.slice(0, 6) }));
@@ -131,7 +159,7 @@ it('says in the heading that the term is over', () => {
   page(courseSchedule({ ended: true, sections: [section()] }));
   expect(
     screen.getByRole('heading', {
-      name: '2027 春季开课（这学期已经结束）',
+      name: '2027 春季课表（这学期已经结束）',
       level: 3,
     }),
   ).toBeVisible();
@@ -147,7 +175,7 @@ it('without a usable schedule the page is what it was', () => {
     );
     unmount();
   }
-  expect(before).not.toContain('开课（');
+  expect(before).not.toContain('春季课表');
 });
 it('has no axe violations', async () => {
   const sections = Array.from({ length: 9 }, () => section());

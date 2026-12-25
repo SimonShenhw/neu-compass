@@ -804,6 +804,10 @@ Three answers carry `class_schedule`: `GET /course/{course_id}`, `GET /programs/
 `null` when the server has no usable class-schedule file, and nothing else in the answer changes. What the file holds and
 how it is refreshed: [class-schedule.md](class-schedule.md); the models are in `schemas/class_schedule.py`.
 
+`GET /resolve/course` has `scheduled`: null, unless nothing matched and the ref is the code of a course that is on the
+schedule and not in this site's catalog. Then it is `{code, name, class_schedule}`, with the course page's
+`class_schedule`; `name` is null when each class has its own title.
+
 Common to all three: `term` (`season`, `year`, the registrar's `code`, `starts_on`, `ends_on`), `ended` (the term is over
 and no newer file came), `checked_on` (the day the public schedule was read), `source_url` (the official schedule) and
 `past_since` (the earliest term covered, or null).
@@ -811,10 +815,11 @@ and no newer file came), `checked_on` (the day the public schedule was read), `s
 - **Course**: `sections`, the classes alike in campus, `mode` (`in_person`, `hybrid`, `online`, `live_cast`, `other`),
   `title`, `meetings`, `starts_on`/`ends_on`, with `count`. `title` is null when it only repeats the course name; the dates
   are null when they are the term's. A meeting's `days` are `MTWRFSU` letters (R is Thursday, U is Sunday); its `dates` is set when the
-  schedule lists single days. `arranged` counts work set up one student at a time (thesis, project, practicum). `past` lists the
-  earlier terms with classes, newest first, each with `places` (`boston`, `online`, `elsewhere`, `arranged`).
-- **Program and draft**: `courses`, a map from course code to `{title, boston, online, elsewhere, arranged, last}`: the number of
-  classes in each place, and the last earlier term it ran (null when none). `title` is null for special topics, whose classes each
+  schedule lists single days. `arranged` counts work without a set time that is set up one student at a time (thesis, project,
+  co-op). `past` lists the earlier terms with classes, newest first, each with `places` (`boston`, `online`, `elsewhere`,
+  `arranged`). `coop`: the code is a co-op registration, which the public schedule often leaves out, so no class says nothing.
+- **Program and draft**: `courses`, a map from course code to `{title, boston, online, elsewhere, arranged, last, coop}`: the
+  number of classes in each place, and the last earlier term it ran (null when none). `title` is null for special topics, whose classes each
   have their own. For a program the map has every course its plans name (not the ones they only rule out), plus the graduate courses with
   classes that a plan lets in by subject or number range. A code with four zeros is not on this term's schedule, which does not mean it is cancelled.
 

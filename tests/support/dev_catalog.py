@@ -189,12 +189,13 @@ def _plans():
 def class_schedule():
     """A made-up class schedule of the courses above, with one of each thing the pages can show: weekly, two times a
     week, half a term, single days, no set time, one by one, classes with titles of their own, elsewhere only, earlier
-    terms only (CS 5200) and no class in any term (PJM 5900).
+    terms only (CS 5200), no class in any term (PJM 5900) and a course the catalog above lacks (CS 5990).
     中文：上面这些课的假课表，页面能显示的各有一个：每周上课、一周两段、半学期、单独几天、没有固定时间、单独安排、各班有自己
-    的题目、只在外地、只有以前开过（CS 5200）、哪个学期都没有（PJM 5900）。"""
+    的题目、只在外地、只有以前开过（CS 5200）、哪个学期都没有（PJM 5900）、上面目录里没有的课（CS 5990）。"""
     from schemas.class_schedule import ClassSchedule  # noqa: PLC0415
 
     names = {code: name for _, code, name, _ in COURSES} | {"AAI 6600": "Applied AI", "CS 5800": "Algorithms",
+                                                           "CS 5990": "New This Term (synthetic)",
                                                            "DS 5220": "Supervised ML"}
     terms = {"F": {"season": "fall", "year": 2026}, "U": {"season": "summer", "year": 2026},
              "S": {"season": "spring", "year": 2026}}
@@ -220,6 +221,7 @@ def class_schedule():
                           {**boston, "meetings": [at("F", "09:00", "12:20")]}, online,
                           {"campus": "Oakland, CA", "mode": "in_person", "meetings": [at("MW", "09:50", "11:30")]},
                           F=["boston", "online", "elsewhere"], U=["boston"], S=["boston", "online"]),
+        "CS 5990": course({**boston, "meetings": [at("W", "13:35", "16:55")]}),
         "CS 6140": course({**boston, "meetings": [at("TF", "09:50", "11:30")], "starts_on": "2027-01-13",
                            "ends_on": "2027-03-02"}, F=["boston"]),
         "CS 6220": course({**boston, "meetings": [at("S", "09:00", "17:00", dates=8)], "starts_on": "2027-01-16",
@@ -237,6 +239,7 @@ def class_schedule():
     return ClassSchedule.model_validate({
         "format": 1, "source_url": "https://nubanner.neu.edu/StudentRegistrationSsb/ssb/term/termSelection?mode=search",
         "checked_on": "2026-12-20", "past_terms": list(terms.values()), "courses": courses,
+        "term_codes": ["202630", "202650", "202710", "202730"],
         "term": {"season": "spring", "year": 2027, "code": "202730", "starts_on": "2027-01-13",
                  "ends_on": "2027-05-02"}})
 

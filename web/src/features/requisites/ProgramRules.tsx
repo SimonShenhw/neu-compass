@@ -3,8 +3,8 @@ import { Link } from 'react-router-dom';
 import type { ProgramNode } from '../../api/requisites';
 import { OfferTag } from '../../components/OfferTag';
 import {
+  beforeText,
   groupOf,
-  lastLabel,
   namedCodes,
   offerFor,
   offerText,
@@ -47,18 +47,19 @@ const WITH_CLASSES = [
   ['online', '线上有班、波士顿没有'],
 ] as const;
 const WITHOUT = [
+  ['arranged', '单独安排（论文、项目、独立研究这类，要自己联系老师或项目）'],
   ['elsewhere', '只在别的校区有班'],
-  ['arranged', '单独安排（论文、项目、独立研究这类）'],
   ['none', '课表上没有'],
   // The API covers every code a plan names; should one be missing, it is still a candidate and must not vanish.
   [null, '没有课表数据'],
 ] as const;
+// After the codes of an area, which says that those without a mark have a class in Boston.
 const AREA_MARKS = {
   boston: null,
-  online: '（线上）',
-  elsewhere: '（别的校区）',
+  online: '（只有线上）',
   arranged: '（单独安排）',
-  none: '（没有班）',
+  elsewhere: '（只在别的校区）',
+  none: '（课表上没有）',
 };
 function groupIn(schedule: PlanSchedule, code: string) {
   const offer = offerFor(schedule, code);
@@ -82,7 +83,8 @@ function OfferLists({
             {own.map((code) => (
               <li key={code}>
                 <CourseLinks codes={[code]} />{' '}
-                {offerFor(schedule, code)?.title ?? '各班题目不同'}
+                {offerFor(schedule, code)?.title ??
+                  '专题课，各班题目不同，点进去看'}
               </li>
             ))}
           </ul>
@@ -99,12 +101,10 @@ function Candidates({
   codes: string[];
   schedule: PlanSchedule;
 }) {
-  // When it last ran tells a student whether waiting a term may help.
   const last = (code: string) => {
-    const term = offerFor(schedule, code)?.last;
-    if (term) return `（上次 ${lastLabel(term)}）`;
-    const since = schedule.past_since;
-    return since && `（从 ${termLabel(since)}起都没有）`;
+    const offer = offerFor(schedule, code);
+    const before = beforeText(offer?.last ?? null, schedule.past_since);
+    return before && `（${before}）`;
   };
   return (
     <ul>
@@ -146,10 +146,13 @@ function OpenPool({
     <li>
       <details>
         <summary>
-          没点名、按科目或编号能选的，{termLabel(schedule.term)}：
+          方案没写课号、在上面前缀或编号范围里的，{termLabel(schedule.term)}：
           {counts.map(({ label, count }) => `${label} ${count} 门`).join('；')}
         </summary>
         <ul>
+          <li>
+            方案别处写过的课不列在这里，也不列只在别的校区有班的；哪些能算进这一组，问项目。
+          </li>
           <OfferLists codes={codes} schedule={schedule} />
         </ul>
       </details>
@@ -165,7 +168,7 @@ interface RuleProps extends Scheduled {
 function Selection({ node, schedule, named }: RuleProps) {
   const areaMark = (code: string) => {
     const group = schedule && groupIn(schedule, code);
-    return group ? AREA_MARKS[group] : null;
+    return group ? AREA_MARKS[group] : schedule ? '（没有课表数据）' : null;
   };
   const minima: string[] = [];
   if (node.min_courses) minima.push(`至少 ${node.min_courses} 门`);
@@ -206,7 +209,9 @@ function Selection({ node, schedule, named }: RuleProps) {
         )}
         {Object.entries(node.areas).map(([name, codes]) => (
           <li key={name}>
-            领域 {name}：<CourseLinks codes={codes} note={areaMark} />
+            领域 {name}
+            {schedule && '（没标的波士顿有班）'}：
+            <CourseLinks codes={codes} note={areaMark} />
           </li>
         ))}
       </ul>
@@ -224,7 +229,7 @@ function Rule({ node, schedule, named }: RuleProps) {
           {offer && (
             <>
               {' '}
-              <OfferTag>{offerText(offer)}</OfferTag>
+              <OfferTag>{offerText(offer, schedule.past_since)}</OfferTag>
             </>
           )}
         </>

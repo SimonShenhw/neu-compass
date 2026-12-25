@@ -124,14 +124,18 @@ def test_every_page_is_saved_with_a_pause_between_requests_and_never_asked_for_a
     assert site.fetch(tmp_path) == 0 and len(site.requests) == 4
 
 
-def test_a_run_that_stopped_goes_on_with_the_missing_pages_only(tmp_path):
+def test_a_run_that_stopped_starts_over(tmp_path):
+    """Between the two runs one class went and another came: the total is the same and no number is there twice, so the
+    old page next to the new ones would pass every check. 中文：两次之间删了一个班、加了一个班：总数一样、班号也不重复，
+    旧页和新页拼在一起什么都查不出来。"""
     site = Site(1100)
     with pytest.raises(RuntimeError, match="Stopped after 2 requests"):
         site.fetch(tmp_path, max_requests=2)
     assert site.offsets() == [0] and not (tmp_path / DONE).exists()
     site.requests.clear()
-    assert site.fetch(tmp_path) == 3 and site.offsets() == [500, 1000]
-    assert (tmp_path / DONE).exists()
+    site.rows = [*site.rows[1:], row(crn="99999")]
+    assert site.fetch(tmp_path) == 4 and site.offsets() == [0, 500, 1000]
+    assert scraper.read_term(tmp_path) == site.rows and (tmp_path / DONE).exists()
 
 
 @pytest.mark.parametrize("answer", [
@@ -202,10 +206,11 @@ def test_the_codes_of_one_season_are_one_term_and_earlier_terms_say_only_where(t
     schedule = built(tmp_path, [
         row(), row(term="202735", campusDescription="Online", instructionalMethod="OL"),
         row(term="202650", campusDescription="Online"), row(term="202710", campusDescription="Seattle, WA"),
-        row(term="202710"), row(term="202725", scheduleTypeDescription="Individual Instruction"),
+        row(term="202710"), row("CS5800", meets(), term="202725", scheduleTypeDescription="Individual Instruction"),
         row("CS5010", term="202710", courseTitle="Design", creditHourLow=3),
     ])
     assert schedule.term.name == "Spring 2027" and schedule.term.code == "202730"
+    assert schedule.term_codes == ["202650", "202710", "202725", "202730", "202735"]
     assert [term.name for term in schedule.past_terms] == ["Winter 2027", "Fall 2026", "Summer 2026"]
     course = schedule.courses["CS 5800"]
     assert [section.campus for section in course.sections] == ["Boston", "Online"]
@@ -312,16 +317,27 @@ def test_a_terms_dates_are_those_of_the_code_named_not_of_a_busier_half(tmp_path
     assert (section.starts_on, section.ends_on, section.count) == (date(2027, 5, 5), date(2027, 6, 25), 3)
 
 
-@pytest.mark.parametrize(("fields", "place"), [
-    ({}, "boston"), ({"campusDescription": "Online"}, "online"), ({"campusDescription": "Seattle, WA"}, "elsewhere"),
-    ({"campusDescription": "No campus, no room needed"}, "arranged"), ({"campusDescription": None}, "arranged"),
-    ({"campusDescription": ""}, "arranged"), ({"scheduleTypeDescription": "Individual Instruction"}, "arranged"),
-    ({"scheduleTypeDescription": "Individual Instruction", "campusDescription": "Online"}, "arranged"),
+@pytest.mark.parametrize(("fields", "campus", "without_time"), [
+    ({}, "Boston", "boston"), ({"campusDescription": "Boston - Broad Street"}, "Boston", "boston"),
+    ({"campusDescription": "Online"}, "Online", "online"),
+    ({"campusDescription": "Seattle, WA"}, "Seattle, WA", "elsewhere"),
+    ({"campusDescription": "No campus, no room needed"}, "Not stated", "arranged"),
+    ({"campusDescription": None}, "Not stated", "arranged"), ({"campusDescription": ""}, "Not stated", "arranged"),
+    ({"scheduleTypeDescription": "Individual Instruction"}, "Boston", "arranged"),
+    ({"scheduleTypeDescription": "COOP Placement"}, "Boston", "arranged"),
+    ({"scheduleTypeDescription": "Individual Instruction", "campusDescription": "Online"}, "Online", "arranged"),
 ])
-def test_where_a_class_is(fields, place, tmp_path):
-    course = built(tmp_path, [row("CS5010"), row(**fields)]).courses["CS 5800"]
-    assert ([section.place for section in course.sections], course.arranged) == (
-        ([], 1) if place == "arranged" else ([place], 0))
+def test_where_a_class_is(fields, campus, without_time, tmp_path):
+    """With a set time it is a class like any other, a practicum too; without one a thesis, a co-op or a class without a
+    campus is arranged one by one. Past terms go by the same rule.
+    中文：有固定时间就是普通班，实习课也一样；没有时间的论文、co-op、没写校区的，才是单独安排。以前的学期也照这条。"""
+    timed, untimed = (built(tmp_path / name, [row("CS5010"), row("CS5800", meeting, **fields),
+                                              row("CS5800", meeting, term="202710", **fields)]).courses["CS 5800"]
+                      for name, meeting in (("timed", meets("T", "1800", "2120")), ("untimed", meets())))
+    assert [section.campus for section in timed.sections] == [campus] and timed.arranged == 0
+    assert timed.past[0].places == [timed.sections[0].place] and untimed.past[0].places == [without_time]
+    assert ([section.place for section in untimed.sections], untimed.arranged) == (
+        ([], 1) if without_time == "arranged" else ([without_time], 0))
 
 
 @pytest.mark.parametrize(("method", "mode"), [
@@ -398,7 +414,7 @@ def store(command, rows: list[dict], day: str = "2026-12-20", **options) -> Path
 
 
 def test_build_writes_the_file_the_site_reads_and_reports_it(command):
-    store(command, [row(), row(), row("CS7990", scheduleTypeDescription="Individual Instruction")])
+    store(command, [row(), row(), row("CS7990", meets(), scheduleTypeDescription="Individual Instruction")])
     store(command, [row("CS5010", term="202710")], "2026-09-01")
     code, report, _ = command()
     schedule = ClassScheduleReader(command.out).read()
@@ -467,6 +483,33 @@ def test_the_same_term_with_a_tenth_fewer_courses_is_refused(command, count, arg
         assert report["courses"] == count
 
 
+def test_a_term_never_read_to_its_end_is_refused(command):
+    """Skipped without a word, its courses would be said to have run last in an earlier term, or never.
+    中文：悄悄跳过的话，那学期开过的课会被说成更早才开过，或者从来没开过。"""
+    store(command, courses(3))
+    store(command, courses(3, "202710"), "2026-12-20", done=False)
+    code, _, error = command()
+    assert code == 1 and "Not read to the end: 202710" in error and not command.out.exists()
+    store(command, courses(3, "202710"), "2026-12-21")
+    assert command()[1]["past_terms"] == ["Fall 2026"]
+
+
+@pytest.mark.parametrize("current", ["202730", "202750"])
+def test_a_file_that_covers_a_term_the_new_one_lacks_is_kept(current, command):
+    """As on a machine where only the current term was fetched; also when a new term starts.
+    中文：比如换了台机器、只抓了当前学期；换到新学期时也一样。"""
+    store(command, courses(3))
+    store(command, courses(3, "202710"), "2026-09-01")
+    command()
+    before = command.out.read_bytes()
+    command.raw = command.raw.with_name("another")
+    store(command, courses(3))
+    store(command, courses(3, "202750"))
+    code, _, error = command(current)
+    assert code == 1 and "Terms 202710 are missing" in error and command.out.read_bytes() == before
+    assert command(current, "--allow-fewer")[0] == 0 and command.out.read_bytes() != before
+
+
 def test_courses_with_past_classes_only_do_not_hide_a_short_reading(command):
     store(command, courses(10, "202710"), "2026-09-01")
     store(command, courses(10))
@@ -528,6 +571,7 @@ def test_fetch_prints_its_report_and_nothing_else(tmp_path, capsys, monkeypatch,
 def schedule_text(year: int = 2027) -> str:
     return json.dumps({
         "format": 1, "source_url": "https://example.edu/", "checked_on": "2026-12-20", "past_terms": [],
+        "term_codes": [f"{year}30"],
         "term": {"season": "spring", "year": year, "code": f"{year}30", "starts_on": f"{year}-01-13",
                  "ends_on": f"{year}-05-02"},
         "courses": {"CS 5800": {"sections": [{"campus": "Boston", "mode": "in_person"}]}}})
@@ -642,10 +686,26 @@ def test_the_last_day_is_bostons_not_utcs(now, ended, monkeypatch):
 @pytest.mark.parametrize(("title", "name", "shown"), [
     ("Algorithms", "Algorithms", None), ("Data Mgmt & Systems", "Data Mgmt and Systems", None),
     ("Master’s Project", "Masters  project", None), ("Topics: Vision", "Special Topics", "Topics: Vision"),
-    (None, "Algorithms", None),
+    (None, "Algorithms", None), ("Topics: Vision", None, "Topics: Vision"),
 ])
 def test_a_class_title_is_given_only_when_it_says_more_than_the_course(title, name, shown):
     schedule = ClassSchedule.model_validate_json(schedule_text())
     schedule.courses["CS 5800"].sections = [ClassSection(campus="Boston", mode="in_person", title=title)]
     assert [item.title for item in reading.course_schedule(schedule, "CS 5800", name).sections] == [shown]
     assert schedule.courses["CS 5800"].sections[0].title == title  # The shared copy is untouched. 中文：共用的那份不动。
+
+
+@pytest.mark.parametrize(("code", "coop"), [
+    ("COP 6945", True), ("CS 6964", True), ("ENCP 6954", True), ("EEAM 6955", True), ("DS 6965", True),
+    ("ENCP 6100", False), ("INT 6943", False), ("CS 6960", False), ("COOP 0601", False),
+])
+def test_a_co_op_registration_is_known_by_its_code(code, coop):
+    """The school lists these only as students are placed, so "none" says nothing about them.
+    中文：学校等学生定了去处才把这些列上来，「没有」说明不了什么。"""
+    assert reading.course_offer(ClassSchedule.model_validate_json(schedule_text()), code).coop is coop
+
+
+def test_a_file_names_the_code_of_its_own_term():
+    broken = json.loads(schedule_text()) | {"term_codes": ["202710"]}
+    with pytest.raises(ValueError, match="current term is one of the schedules read"):
+        ClassSchedule.model_validate(broken)

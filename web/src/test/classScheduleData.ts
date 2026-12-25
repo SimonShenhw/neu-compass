@@ -24,6 +24,7 @@ export const offer = (
   elsewhere: 0,
   arranged: 0,
   last: null,
+  coop: false,
   ...overrides,
 });
 export const planSchedule = (
@@ -49,6 +50,7 @@ export const courseSchedule = (
   sections: [],
   arranged: 0,
   past: [],
+  coop: false,
   ...overrides,
 });
 export const past = (

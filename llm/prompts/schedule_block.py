@@ -8,6 +8,7 @@ sections: 4.12's plan block left "which electives can I take next term" to guess
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import date
 
 from rag.class_schedule import course_offer, course_schedule, open_pool_codes, plan_schedule, schedule_info
@@ -20,6 +21,7 @@ _PLACES = {"boston": "Boston", "online": "online", "elsewhere": "other campuses"
 _MODES = {"hybrid": "hybrid", "live_cast": "live cast"}
 CLASSES_PER_PLACE = 8
 PAST_TERMS = 6
+TOPICS = "special topics, each class has its own title"
 
 
 def _past(term: PastTerm) -> str:
@@ -32,7 +34,7 @@ def _meeting(meeting: ClassMeeting) -> str:
 
 
 def _class(section: ClassSection) -> str:
-    parts = [" and ".join(map(_meeting, section.meetings)) or "no set time"]
+    parts = [" and ".join(map(_meeting, section.meetings)) or "time not listed"]
     if section.mode in _MODES:
         parts.append(_MODES[section.mode])
     if section.starts_on and section.ends_on:
@@ -43,27 +45,36 @@ def _class(section: ClassSection) -> str:
     return f"{section.title} ({text})" if section.title else text
 
 
-def schedule_facts(schedule: ClassSchedule, *, today: date) -> dict[str, str]:
-    """The prompt's own section: which term, and where the student looks for what this site lacks.
-    中文：提示词里单独一节：是哪个学期、什么时候查的、本站没有的去哪儿看。"""
+def schedule_facts(schedule: ClassSchedule, *, today: date, asked: Iterable[str] = ()) -> dict[str, str | dict]:
+    """The prompt's own section: which term, and where the student looks for what this site lacks. `asked`: codes in the
+    message that this site's catalog lacks but the schedule has; their classes are all that can be said about them.
+    中文：提示词里单独一节：是哪个学期、什么时候查的、本站没有的去哪儿看。`asked` 是学生点了课号、本站目录里没有、课表上却有的
+    课，关于它们能说的只有这些班。"""
     info = schedule_info(schedule, today=today)
     state = "over" if info.ended else "running now" if info.term.starts_on <= today else "not started yet"
     facts = {"term": info.term.name, "classes_run": f"{info.term.starts_on} to {info.term.ends_on}, {state}",
              "today": today.isoformat(), "checked_on": info.checked_on.isoformat(), "schedule_url": info.source_url}
     if info.past_since:
         facts["past_terms_since"] = info.past_since.name
+    courses = {code: schedule.courses[code] for code in asked if code in schedule.courses}
+    if courses:
+        facts["asked_for"] = {code: {"name": course.title or TOPICS, **course_classes(schedule, code, course.title, today=today)}
+                              for code, course in courses.items()}
     return facts
 
 
 def _group(offer: CourseOffer) -> str:
+    # Arranged before elsewhere: a student here can set up a project whose only classes are on another campus.
+    # 中文：单独安排的排在别的校区前面：项目课就算只有外地开了班，这里的学生也能自己找老师做。
     return ("boston" if offer.boston else "online_not_boston" if offer.online
-            else "other_campuses_only" if offer.elsewhere else "arranged_one_by_one" if offer.arranged else "none")
+            else "arranged_one_by_one" if offer.arranged else "other_campuses_only" if offer.elsewhere else "none")
 
 
 def leaf_classes(schedule: ClassSchedule, code: str) -> str:
     """One required course of a plan. 中文：方案里单独一门课。"""
     offer = course_offer(schedule, code)
-    return ", ".join(name for place, name in _PLACES.items() if getattr(offer, place)) or "none"
+    return (", ".join(name for place, name in _PLACES.items() if getattr(offer, place))
+            or ("not listed: a co-op registration, often left off the schedule, ask the program" if offer.coop else "none"))
 
 
 def select_classes(schedule: ClassSchedule, node: RequirementNode, named: set[str]) -> dict[str, str]:
@@ -76,7 +87,7 @@ def select_classes(schedule: ClassSchedule, node: RequirementNode, named: set[st
     for code in open_pool_codes(schedule, node, named):
         groups.setdefault(f"also_by_prefix_or_range_{_group(course_offer(schedule, code))}", []).append(code)
     order = ("boston", "online_not_boston", "also_by_prefix_or_range_boston",
-             "also_by_prefix_or_range_online_not_boston", "other_campuses_only", "arranged_one_by_one", "none")
+             "also_by_prefix_or_range_online_not_boston", "arranged_one_by_one", "other_campuses_only", "none")
     return {group: ", ".join(groups[group]) for group in order if group in groups}
 
 
@@ -86,14 +97,14 @@ def plan_courses(schedule: ClassSchedule, plan: ProgramPlan) -> dict[str, dict[s
     names, last_ran = {}, {}
     for code, offer in plan_schedule(schedule, [plan]).courses.items():
         if offer.boston or offer.online:
-            names[code] = offer.title or "special topics, each class has its own title"
-        elif _group(offer) == "none":
+            names[code] = offer.title or TOPICS
+        elif _group(offer) == "none" and not offer.coop:
             last_ran[code] = _past(offer.last) if offer.last else "not in the past terms"
     return {"course_names": names, "last_ran": last_ran}
 
 
-def course_classes(schedule: ClassSchedule, code: str, name: str, *, today: date) -> dict[str, str]:
-    """One course found: its classes by place and the terms it ran before. 中文：搜到的一门课：各处的班，和以前开过的学期。"""
+def course_classes(schedule: ClassSchedule, code: str, name: str | None, *, today: date) -> dict[str, str]:
+    """One course: its classes by place and the terms it ran before. 中文：一门课：各处的班，和以前开过的学期。"""
     found = course_schedule(schedule, code, name, today=today)
     places: dict[str, list[ClassSection]] = {}
     for section in found.sections:

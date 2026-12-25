@@ -9,6 +9,7 @@ import {
 } from '../test/classScheduleData';
 import {
   campusLabel,
+  checkedLabel,
   courseCounts,
   dayLabel,
   groupOf,
@@ -18,6 +19,7 @@ import {
   openPool,
   parseCourseSchedule,
   parsePlanSchedule,
+  pastText,
   placesLabel,
   searchNeuUrl,
   sectionLine,
@@ -138,6 +140,8 @@ describe('what counts as a schedule', () => {
     ['past.0.places', ['mars']],
     ['past_since', undefined],
     ['past_since', '2024'],
+    ['coop', undefined],
+    ['coop', null],
   ])('%s = %j makes a course’s answer none', (path, value) => {
     expect(parseCourseSchedule(edited(course, path, value))).toBeNull();
   });
@@ -151,25 +155,58 @@ it.each([
   ],
   [{ boston: 1, elsewhere: 2, arranged: 1 }, 'boston', '波士顿有班'],
   [{ online: 1, elsewhere: 1, arranged: 1 }, 'online', '线上有班、波士顿没有'],
-  [{ elsewhere: 1, arranged: 1 }, 'elsewhere', '只在别的校区有班'],
-  [{ arranged: 1 }, 'arranged', '单独安排'],
+  // A project a student here can set up, whatever another campus has.
+  [{ elsewhere: 1, arranged: 1 }, 'arranged', '单独安排，要自己联系老师或项目'],
+  [{ elsewhere: 1 }, 'elsewhere', '只在别的校区有班'],
   [{}, 'none', '课表上没有'],
 ] as const)('%j is in group %s: %s', (counts, group, text) => {
   expect(groupOf(offer(counts))).toBe(group);
-  expect(offerText(offer(counts))).toBe(text);
+  expect(offerText(offer(counts), null)).toBe(text);
 });
-it('the last term is told only of a course with no class now', () => {
+it('the last term, or how far back there was none, is told only of a course with no class now', () => {
   const last = past('fall', 2026);
-  expect(offerText(offer({ last }))).toBe('课表上没有，上次是 2026 秋季');
-  expect(offerText(offer({ last, boston: 1 }))).toBe('波士顿有班');
-  expect(offerText(offer({ last, arranged: 1 }))).toBe('单独安排');
+  const since = { season: 'fall', year: 2024 } as const;
+  expect(offerText(offer({ last }), since)).toBe(
+    '课表上没有（上次 2026 秋季）',
+  );
+  expect(offerText(offer(), since)).toBe(
+    '课表上没有（往前查到 2024 秋季都没有）',
+  );
+  expect(offerText(offer({ last, boston: 1 }), since)).toBe('波士顿有班');
+  expect(offerText(offer({ arranged: 1 }), since)).toBe(
+    '单独安排，要自己联系老师或项目',
+  );
   // A last time without Boston says where it was.
   const online = past('summer', 2026, ['online', 'elsewhere']);
-  expect(offerText(offer({ last: online }))).toBe(
-    '课表上没有，上次是 2026 夏季，线上、别的校区',
+  expect(offerText(offer({ last: online }), since)).toBe(
+    '课表上没有（上次 2026 夏季，线上、别的校区）',
   );
   const both = past('summer', 2026, ['boston', 'online']);
-  expect(offerText(offer({ last: both }))).toBe('课表上没有，上次是 2026 夏季');
+  expect(offerText(offer({ last: both }), since)).toBe(
+    '课表上没有（上次 2026 夏季）',
+  );
+});
+it('a co-op registration missing from the schedule is not said to be missing', () => {
+  const coop = { coop: true, last: past('spring', 2026, ['arranged']) };
+  expect(offerText(offer(coop), null)).toBe('公开课表上没列，Co-op 登记问项目');
+  expect(offerText(offer({ ...coop, arranged: 1 }), null)).toBe(
+    '单独安排，要自己联系老师或项目',
+  );
+});
+it('the earlier terms say where, how far back the schedule goes, and how many there are when not all are listed', () => {
+  const past3 = [
+    past('fall', 2026, ['boston', 'online']),
+    past('spring', 2026, ['elsewhere']),
+    past('fall', 2025),
+  ];
+  const read = (overrides: Parameters<typeof courseSchedule>[0]) =>
+    parseCourseSchedule(courseSchedule({ past: past3, ...overrides }))!;
+  expect(pastText(read({}), 3)).toBe(
+    '以前开过（往前查到 2024 秋季）：2026 秋季（波士顿、线上）、2026 春季（别的校区）、2025 秋季（波士顿）',
+  );
+  expect(pastText(read({ past_since: null }), 2)).toBe(
+    '以前开过：2026 秋季（波士顿、线上）、2026 春季（别的校区），共 3 个学期',
+  );
 });
 it('finds a course by its own code only', () => {
   const schedule = parsePlanSchedule(plan)!;
@@ -185,6 +222,9 @@ it('names terms, days, places and campuses', () => {
     ),
   ).toEqual(['2027 冬季', '2027 春季', '2027 夏季', '2027 秋季']);
   expect(dayLabel('2027-03-05')).toBe('3 月 5 日');
+  expect(checkedLabel(courseSchedule({ checked_on: '2027-01-02' }))).toBe(
+    '2027 年 1 月 2 日',
+  );
   expect(placesLabel(['boston', 'online', 'elsewhere', 'arranged'])).toBe(
     '波士顿、线上、别的校区、单独安排',
   );
@@ -204,6 +244,7 @@ it('names terms, days, places and campuses', () => {
       'Toronto, Canada',
       'Vancouver, Canada',
       'London',
+      'Not stated',
       'Nahant, MA',
     ].map(campusLabel),
   ).toEqual([
@@ -221,10 +262,11 @@ it('names terms, days, places and campuses', () => {
     '多伦多',
     '温哥华',
     '伦敦',
+    '没写校区',
     'Nahant, MA',
   ]);
 });
-it('writes times by weekday, says how many single days, and what has no set time', () => {
+it('writes times by weekday, says how many single days, and when no time is given', () => {
   const at = { begin: '09:00', end: '10:30', dates: null };
   expect(timesText([{ ...at, days: 'MTWRFSU' }])).toBe(
     '周一、周二、周三、周四、周五、周六、周日 09:00–10:30',
@@ -235,7 +277,7 @@ it('writes times by weekday, says how many single days, and what has no set time
       { days: 'S', begin: '13:00', end: '17:00', dates: 8 },
     ]),
   ).toBe('周一 09:00–10:30；周六 13:00–17:00（共 8 次）');
-  expect(timesText([])).toBe('没有固定时间');
+  expect(timesText([])).toBe('课表没写上课时间');
 });
 it.each([
   [{}, '周一、周四 11:45–13:25 · 面授'],
@@ -243,10 +285,10 @@ it.each([
   [{ mode: 'live_cast' }, '周一、周四 11:45–13:25 · 到教室，老师远程直播'],
   [{ mode: 'other' }, '周一、周四 11:45–13:25'],
   [{ mode: 'online' }, '周一、周四 11:45–13:25 · 线上'],
-  [{ campus: 'Online', mode: 'online', meetings: [] }, '没有固定时间'],
+  [{ campus: 'Online', mode: 'online', meetings: [] }, '课表没写上课时间'],
   [
     { campus: 'Online', mode: 'hybrid', meetings: [] },
-    '没有固定时间 · 大部分到教室、一部分线上',
+    '课表没写上课时间 · 大部分到教室、一部分线上',
   ],
   [
     {

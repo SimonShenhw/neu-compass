@@ -39,6 +39,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+import unicodedata
 from collections.abc import Iterator as _Iter
 from typing import Annotated, Any, Callable, Iterator
 
@@ -93,7 +94,7 @@ from rag.answer_evidence import build_answer_evidence, build_plan_context
 from rag.filters import scope_filters
 from rag.followup import is_followup_query
 from rag.hybrid import HybridRetriever
-from rag.query_normalizer import asks_for_alternatives, normalize_query_to_course_ids
+from rag.query_normalizer import asks_for_alternatives, course_code_candidates, normalize_query_to_course_ids
 from rag.rejection import build_gate_fn
 from rag.reranker import CrossEncoderReranker
 from rag.retriever import SearchHit
@@ -328,6 +329,11 @@ def chat(
         # One placement result feeds the prompt and the meta, so the model and the evidence panel get the same positions.
         # 中文：提示词和 meta 用同一份课程位置结果，模型和证据面板拿到的位置相同。
         plan_context = build_plan_context(plan, [hit.course for hit in hits]) if plan is not None else None
+        # Courses named by code that the catalog lacks but the schedule has (new ones, special topics).
+        # 中文：学生点了课号、目录里没有、课表上却有的课（新课、专题课）。
+        asked_codes = [code for code in course_code_candidates(unicodedata.normalize("NFKC", req.query))
+                       if schedule is not None and code in schedule.courses
+                       and not normalize_query_to_course_ids(code, alias_repo=alias_repo)]
         prompt = None if tokens is not None else build_prompt(
             req.query, hits,
             history=[t.model_dump() for t in req.history],
@@ -339,7 +345,7 @@ def chat(
             # 4.10: the model is told only when that no-plan sentence is what goes above the answer.
             # 中文：只有回答前面加的就是「没用到培养方案」那句时，才告诉模型。
             search_note_shown=bool(note) and not notice,
-            schedule=schedule,
+            schedule=schedule, asked_codes=asked_codes,
         )
 
         # Meta first so the client can render evidence bubbles before LLM tokens land. It is built

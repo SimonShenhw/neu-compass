@@ -47,24 +47,26 @@ COURSES = {
     "ZZ 7101": {"title": "Recitation for ZZ 7100", "credits": 0, "sections": [classes()]},
     "ZZ 7200": {"title": "Far Knots", "credits": 4, "sections": [classes("London")]},
     "ZZ 7300": {"title": "Dropped Knots", "credits": 4, "sections": [classes()]},
+    "ZZ 7945": {"title": "Knot Project", "credits": 4, "arranged": 5, "sections": [classes("Seattle, WA")]},
     "ZZ 7400": {"title": "Knots No More", "credits": 4, "past": [term("fall 2026", "boston")]},
     "ZZ 7990": {"title": "Thesis", "credits": 4, "arranged": 12, "past": [
         term(f"{season} {year}", "arranged") for year in (2026, 2025) for season in ("fall", "summer", "spring", "winter")][:7]},
 }
 SCHEDULE = ClassSchedule.model_validate({
     "format": 1, "source_url": "https://nubanner.neu.edu/StudentRegistrationSsb/ssb/term/termSelection?mode=search",
-    "checked_on": "2026-12-25", "courses": COURSES, "past_terms": [
+    "checked_on": "2026-12-25", "courses": COURSES, "term_codes": ["202730"], "past_terms": [
         term(f"{season} {year}") for year in (2026, 2025) for season in ("fall", "summer", "spring", "winter")],
     "term": {"season": "spring", "year": 2027, "code": "202730", "starts_on": "2027-01-13", "ends_on": "2027-05-02"},
 })
 RULES = {"kind": "all_of", "label": "Rules", "children": [
     {"kind": "course", "label": "Core", "course_code": "ZZ 5010"},
     {"kind": "course", "label": "Old core", "course_code": "ZZ 6300"},
+    {"kind": "course", "label": "Co-op", "course_code": "ZZ 6964"},
     {"kind": "optional", "label": "Thesis", "activate_when": "if chosen", "children": [
         {"kind": "course", "label": "Thesis", "course_code": "ZZ 7990"}]},
     {"kind": "any_of", "label": "One of", "children": [
         {"kind": "select", "label": "Named", "min_courses": 1, "excluded_course_codes": ["ZZ 7300"],
-         "course_codes": ["ZZ 6300", "ZZ 6200", "ZZ 6100", "ZZ 7000", "ZZ 7300", "ZZ 9999"]},
+         "course_codes": ["ZZ 6300", "ZZ 6200", "ZZ 6100", "ZZ 7000", "ZZ 7300", "ZZ 7945", "ZZ 9999"]},
         {"kind": "select", "label": "Open", "min_credits": 8, "course_codes": ["ZZ 7990"], "excluded_course_codes": ["ZZ 7300"],
          "course_ranges": [{"start": "ZZ 5000", "end": "ZZ 7989"}]}]}]}
 
@@ -115,11 +117,14 @@ def test_the_term_is_not_started_running_or_over(today, state):
 
 def test_plan_courses_are_sorted_by_where_they_have_a_class(plan):
     data = plan_block(plan)
-    core, old, thesis, either = data["rules"]["all_of"]
+    core, old, coop, thesis, either = data["rules"]["all_of"]
     assert core["classes"] == "Boston, online, other campuses" and old["classes"] == "none"
+    # "none" would read as no co-op this term. 中文：写 none 会读成这学期不能做 Co-op。
+    assert coop["classes"] == "not listed: a co-op registration, often left off the schedule, ask the program"
     assert thesis["optional"]["classes"] == "arranged one by one"
     named, open_pool = (branch["select"]["classes"] for branch in either["any_of"])
-    assert named == {"boston": "ZZ 7000", "online_not_boston": "ZZ 6100", "other_campuses_only": "ZZ 6200", "none": "ZZ 6300, ZZ 9999"}
+    assert named == {"boston": "ZZ 7000", "online_not_boston": "ZZ 6100", "arranged_one_by_one": "ZZ 7945",
+                     "other_campuses_only": "ZZ 6200", "none": "ZZ 6300, ZZ 9999"}
     # The open pool leaves out courses the plan names anywhere (ZZ 5010, 6100, 7000), its own exclusion (ZZ 7300), a
     # class without credit (ZZ 7101) and other campuses (ZZ 7200). 中文：开放候选不列方案点过名的、排除的、没学分的、别的校区的。
     assert open_pool == {"also_by_prefix_or_range_boston": "ZZ 7100", "arranged_one_by_one": "ZZ 7990"}
@@ -140,7 +145,8 @@ def test_plan_courses_are_sorted_by_where_they_have_a_class(plan):
 def test_open_pool_needs_a_prefix_or_range_and_a_graduate_number(plan):
     named = named_codes(plan.requirements)
     # What a list rules out counts as named. 中文：某一组写明不算的课也算点过名。
-    assert named == {"ZZ 5010", "ZZ 6100", "ZZ 6200", "ZZ 6300", "ZZ 7000", "ZZ 7300", "ZZ 7990", "ZZ 9999"}
+    assert named == {"ZZ 5010", "ZZ 6100", "ZZ 6200", "ZZ 6300", "ZZ 6964", "ZZ 7000", "ZZ 7300", "ZZ 7945",
+                     "ZZ 7990", "ZZ 9999"}
     pools = {node.label: open_pool_codes(SCHEDULE, node, named) for node in plan.requirements.children[-1].children}
     assert pools == {"Named": [], "Open": ["ZZ 7100", "ZZ 7200"]}
     prefix = RequirementNode(kind="select", label="Any ZZ", min_credits=4, subject_codes=["ZZ"])
@@ -162,19 +168,36 @@ def test_classes_never_push_the_rules_out(plan, monkeypatch):
 
 def test_a_found_course_lists_its_classes_by_place():
     assert found("ZZ 5010", name="Applied Knots")["class_schedule"] == {
-        "boston": "Mon, Thu 11:45-13:25; Mon 18:00-21:20, hybrid, 2 classes", "online": "no set time",
+        "boston": "Mon, Thu 11:45-13:25; Mon 18:00-21:20, hybrid, 2 classes", "online": "time not listed",
         "other_campuses": "Seattle, WA (3), Oakland, CA (1)",
         "past_terms": "Fall 2026 (Boston, online), Spring 2026 (other campuses)"}
     assert found("ZZ 6100")["class_schedule"] == {
         "online": "Sat 09:00-17:00 on 8 dates, only 2027-03-15 to 2027-05-02", "past_terms": "none"}
     # Special topics: the class's own title tells them apart. 中文：专题课靠班自己的题目区分。
     assert found("ZZ 7000")["class_schedule"]["boston"] == (
-        "Knots in Space (Mon 18:00-21:20); Untying (no set time, live cast)")
+        "Knots in Space (Mon 18:00-21:20); Untying (time not listed, live cast)")
     assert found("ZZ 6300")["class_schedule"] == {"classes": "none", "past_terms": "Summer 2026 (Boston)"}
     assert found("ZZ 9999")["class_schedule"] == {"classes": "none", "past_terms": "none"}
     thesis = found("ZZ 7990")["class_schedule"]
     assert thesis["arranged_one_by_one"] == "yes" and "classes" not in thesis
     assert thesis["past_terms"].count("arranged one by one") == 6 and thesis["past_terms"].endswith("Summer 2025 (arranged one by one) and earlier")
+
+
+def test_a_course_the_student_names_that_the_catalog_lacks():
+    """Its classes are all this site has on it. 中文：本站关于它只有这些班。"""
+    prompt = build_prompt("ZZ 7000 and ZZ 6100?", [], schedule=SCHEDULE, asked_codes=["ZZ 7000", "ZZ 6100", "ZZ 9999"], today=DAY)
+    facts = json.loads(prompt.split("# Class schedule (JSON DATA)\n")[1].split("\n", 1)[0])
+    assert facts["asked_for"] == {
+        "ZZ 7000": {"name": "special topics, each class has its own title", "online": "time not listed", "past_terms": "none",
+                    "boston": "Knots in Space (Mon 18:00-21:20); Untying (time not listed, live cast)"},
+        "ZZ 6100": {"name": "Knot Theory", "past_terms": "none",
+                    "online": "Sat 09:00-17:00 on 8 dates, only 2027-03-15 to 2027-05-02"}}
+    assert chat_v4._SCHEDULE_RULES.count("asked_for") == 2
+
+
+def test_the_day_in_the_prompt_is_bostons(monkeypatch):
+    monkeypatch.setattr(chat_v4, "boston_today", lambda: date(2027, 5, 2))
+    assert 'running now", "today": "2027-05-02"' in build_prompt("q", [], schedule=SCHEDULE)
 
 
 def test_many_classes_are_cut_with_the_number_left():
@@ -213,6 +236,22 @@ def test_chat_puts_the_schedule_into_the_prompt_and_leaves_it_out_without_a_file
         gone = set(before["answer_evidence"]["missing_fields"]) - set(after["answer_evidence"]["missing_fields"])
         assert gone <= {"term", "delivery_mode"} and before["course_id"] == after["course_id"]
         assert not {"term", "delivery_mode"} & set(after["answer_evidence"]["missing_fields"])
+
+
+@pytest.mark.parametrize("query,asked", [
+    ("ZZ 7000 春季什么时候上", ["ZZ 7000"]), ("zz7000和ＺＺ 6100有班吗", ["ZZ 7000", "ZZ 6100"]),
+    ("CS 5800 和 ZZ 6300 选哪个", ["ZZ 6300"]),  # The catalog has CS 5800. 中文：CS 5800 目录里有。
+    ("ZZ 9999 开吗", None), ("7000 开吗", None), ("graph algorithms BFS", None),
+])
+def test_chat_finds_a_named_course_that_only_the_schedule_has(query, asked, api_client):
+    prompts = []
+    api_client.app.dependency_overrides[get_chat_stream_fn] = lambda: lambda prompt: prompts.append(prompt) or iter(["ok"])
+    both = SCHEDULE.model_copy(update={"courses": {**SCHEDULE.courses, "CS 5800": SCHEDULE.courses["ZZ 5010"]}})
+    for schedule in (both, None):
+        api_client.app.dependency_overrides[get_class_schedule] = lambda schedule=schedule: schedule
+        assert api_client.post("/chat", json={"query": query}).status_code == 200
+    facts = json.loads(prompts[0].split("# Class schedule (JSON DATA)\n")[1].split("\n", 1)[0])
+    assert (list(facts["asked_for"]) if "asked_for" in facts else None) == asked and "asked_for" not in prompts[1]
 
 
 def test_chat_tells_the_evidence_whether_there_is_a_schedule(api_client, monkeypatch):

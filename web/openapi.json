@@ -1212,7 +1212,7 @@
       },
       "CourseOffer": {
         "additionalProperties": false,
-        "description": "How many classes one course has this term, by place; all 0 means none on the schedule. `last`: its latest earlier\nterm. 中文：一门课这学期在各处有几个班；全是 0 就是课表上没有。`last` 是最近一次开的学期。",
+        "description": "How many classes one course has this term, by place; all 0 means none on the schedule. `last`: its latest earlier\nterm. `coop`: a co-op registration (is_coop). 中文：一门课这学期在各处有几个班；全是 0 就是课表上没有。`last` 是最近\n一次开的学期。`coop` 是 Co-op 登记用的课号（见 is_coop）。",
         "properties": {
           "arranged": {
             "title": "Arranged",
@@ -1221,6 +1221,10 @@
           "boston": {
             "title": "Boston",
             "type": "integer"
+          },
+          "coop": {
+            "title": "Coop",
+            "type": "boolean"
           },
           "elsewhere": {
             "title": "Elsewhere",
@@ -1258,7 +1262,8 @@
           "online",
           "elsewhere",
           "arranged",
-          "last"
+          "last",
+          "coop"
         ],
         "title": "CourseOffer",
         "type": "object"
@@ -1717,6 +1722,10 @@
             "title": "Checked On",
             "type": "string"
           },
+          "coop": {
+            "title": "Coop",
+            "type": "boolean"
+          },
           "ended": {
             "title": "Ended",
             "type": "boolean"
@@ -1761,7 +1770,8 @@
           "past_since",
           "sections",
           "arranged",
-          "past"
+          "past",
+          "coop"
         ],
         "title": "CourseScheduleOut",
         "type": "object"
@@ -4136,7 +4146,7 @@
       },
       "ResolveCourseResponse": {
         "additionalProperties": false,
-        "description": "`matches` is empty when nothing resolved — a dead deep link is a\nnormal outcome, not a 404. Clients treat ApiError as \"API is down\",\nso surfacing \"no such course\" as an exception would misreport it.\n没解析出任何结果时 `matches` 为空 —— 失效的深链是正常结果，不是 404。\n客户端把 ApiError 一律理解为「API 挂了」，若把「查无此课」抛成异常\n就会误报。",
+        "description": "`matches` is empty when nothing resolved — a dead deep link is a\nnormal outcome, not a 404. Clients treat ApiError as \"API is down\",\nso surfacing \"no such course\" as an exception would misreport it.\n没解析出任何结果时 `matches` 为空 —— 失效的深链是正常结果，不是 404。\n客户端把 ApiError 一律理解为「API 挂了」，若把「查无此课」抛成异常\n就会误报。`scheduled` only when `matches` is empty.\n`scheduled` 只在 `matches` 为空时才可能有。",
         "properties": {
           "matches": {
             "items": {
@@ -4148,6 +4158,16 @@
           "ref": {
             "title": "Ref",
             "type": "string"
+          },
+          "scheduled": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScheduledCourseOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -4180,6 +4200,37 @@
           "primary_name"
         ],
         "title": "ResolvedCourseOut",
+        "type": "object"
+      },
+      "ScheduledCourseOut": {
+        "additionalProperties": false,
+        "description": "A course this site's catalog lacks but the class schedule lists. `name`: null when each class has its own title.\n中文：本站目录里没有、课表上却有的课。各班题目不同时 `name` 为 null。",
+        "properties": {
+          "class_schedule": {
+            "$ref": "#/components/schemas/CourseScheduleOut"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "class_schedule"
+        ],
+        "title": "ScheduledCourseOut",
         "type": "object"
       },
       "ScopeCandidate": {
@@ -5781,7 +5832,7 @@
     },
     "/resolve/course": {
       "get": {
-        "description": "Turns a shareable course reference into internal `course_id`s so the UI can open a `?course=` deep link.\n\nAccepted forms: internal id (`neu-cs-5800`), canonical code with any URL separator (`CS-5800`, `CS_5800`, `CS+5800`, `CS 5800`), the space-free spelling (`cs5800`), and any **approved** alias (`Algo`) — the same `v_course_lookup` view `/search`'s alias stage uses, so `review_status='pending'` aliases are excluded.\n\nAlways 200. An unresolvable ref returns `matches: []` — a dead link is a normal outcome, not an error. `matches` may hold more than one course when the ref is ambiguous.\n\n**Not** logged to `query_log`: deep-link resolution is machine traffic and must not contaminate organic-query telemetry.",
+        "description": "Turns a shareable course reference into internal `course_id`s so the UI can open a `?course=` deep link.\n\nAccepted forms: internal id (`neu-cs-5800`), canonical code with any URL separator (`CS-5800`, `CS_5800`, `CS+5800`, `CS 5800`), the space-free spelling (`cs5800`), and any **approved** alias (`Algo`) — the same `v_course_lookup` view `/search`'s alias stage uses, so `review_status='pending'` aliases are excluded.\n\nAlways 200. An unresolvable ref returns `matches: []` — a dead link is a normal outcome, not an error. `matches` may hold more than one course when the ref is ambiguous.\n\n`scheduled` is null unless nothing matched and the ref is the code of a course on the university's class schedule that this site's catalog lacks (a new course, or special topics): then it has the same `class_schedule` as `GET /course/{id}`.\n\n**Not** logged to `query_log`: deep-link resolution is machine traffic and must not contaminate organic-query telemetry.",
         "operationId": "resolve_course_resolve_course_get",
         "parameters": [
           {
