@@ -815,8 +815,8 @@ and no newer file came), `checked_on` (the day the public schedule was read), `s
   earlier terms with classes, newest first, each with `places` (`boston`, `online`, `elsewhere`, `arranged`).
 - **Program and draft**: `courses`, a map from course code to `{title, boston, online, elsewhere, arranged, last}`: the number of
   classes in each place, and the last earlier term it ran (null when none). `title` is null for special topics, whose classes each
-  have their own. For a program the map has every course its plans name, plus the graduate courses with classes that a plan
-  lets in by subject or number range. A code with four zeros is not on this term's schedule, which does not mean it is cancelled.
+  have their own. For a program the map has every course its plans name (not the ones they only rule out), plus the graduate courses with
+  classes that a plan lets in by subject or number range. A code with four zeros is not on this term's schedule, which does not mean it is cancelled.
 
 ---
 

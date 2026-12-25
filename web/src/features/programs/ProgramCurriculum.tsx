@@ -184,7 +184,7 @@ function CurriculumBody({
           <Line>{plan.notes}</Line>
           {schedule && (
             <Line kind="note">
-              {`${termLabel(schedule.term)}课表${schedule.ended ? '（这学期已经结束）' : ''}：每组候选按波士顿校区有没有班分好了。课表是 ${dayLabel(schedule.checked_on)}查的，有班不等于选得上；空位和任课老师看`}
+              {`${termLabel(schedule.term)}课表${schedule.ended ? '（这学期已经结束）' : ''}：每组候选按波士顿校区有没有班分好了。课表是 ${dayLabel(schedule.checked_on)}查的：有班不等于选得上，没有也不等于停开；空位和任课老师看`}
               <SourceLink href={schedule.source_url}>官方课表</SourceLink>。
             </Line>
           )}

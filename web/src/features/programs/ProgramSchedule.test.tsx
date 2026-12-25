@@ -27,7 +27,7 @@ const lead = () => screen.queryByText(/^2027 春季课表/);
 it('the selected plan says which term’s schedule it is read against, when it was read and where the rest is', () => {
   const { container } = render(<ProgramCurriculum {...program(schedule())} />);
   expect(lead()!.textContent).toBe(
-    '2027 春季课表：每组候选按波士顿校区有没有班分好了。课表是 12 月 25 日查的，有班不等于选得上；空位和任课老师看官方课表。',
+    '2027 春季课表：每组候选按波士顿校区有没有班分好了。课表是 12 月 25 日查的：有班不等于选得上，没有也不等于停开；空位和任课老师看官方课表。',
   );
   expect(screen.getByRole('link', { name: '官方课表' })).toHaveAttribute(
     'href',
