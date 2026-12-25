@@ -526,7 +526,7 @@ One JSON object per line. Order of object types:
 
 1. **First line — meta**:
    ```json
-   {"type": "meta", "matched_via": "hybrid", "retrieval_ms": 47.8, "prompt_version":"4.12", "results": [{"course_id":"neu-ds-5220","primary_code":"DS 5220","primary_name":"Supervised ML","score":0.62,"answer_evidence":{"catalog":null,"field_evidence":[],"source_review_ids":[],"missing_fields":["professor"],"warnings":["catalog_source_unavailable"],"requisites":{"storage":"available","editions":[],"editions_omitted":0,"unusable_records":0}}}]}
+   {"type": "meta", "matched_via": "hybrid", "retrieval_ms": 47.8, "prompt_version":"4.13", "results": [{"course_id":"neu-ds-5220","primary_code":"DS 5220","primary_name":"Supervised ML","score":0.62,"answer_evidence":{"catalog":null,"field_evidence":[],"source_review_ids":[],"missing_fields":["professor"],"warnings":["catalog_source_unavailable"],"requisites":{"storage":"available","editions":[],"editions_omitted":0,"unusable_records":0}}}]}
    ```
    Render evidence bubbles before tokens land. The server sends `prompt_version` even on
    fixed responses and includes `answer_evidence` on every returned course.
@@ -786,6 +786,7 @@ Answer (200, `Cache-Control: no-store`):
   so the page can always send back the draft it gets.
 - `result` is `evaluate_draft` on those courses: the rule tree with statuses, `unplaced` codes and `summary_counts`.
   Recorded rules only, not eligibility. Every field of the answer is always present (the schema marks them required).
+- `class_schedule`: where the draft's courses have classes, or null; see "Class schedule" below.
 
 Errors: **404** program not found (`program_id not found`); **409** when the exact plan cannot be confirmed, with the
 SAFE-02 fields plus `reason`, one of `stale` (another content version or scope), `missing` (no such plan in this
@@ -794,6 +795,28 @@ now), and a fixed English detail; **422** body or path IDs out of bounds (not ec
 `The course records cannot be read right now.` when a program or course read fails, any sqlite3 error included (the
 log has `draft.storage_failed` with the error's type and location only). The 409 and the 503 carry
 `Cache-Control: no-store`.
+
+---
+
+## Class schedule
+
+Three answers carry `class_schedule`: `GET /course/{course_id}`, `GET /programs/{program_id}` and the draft check. It is
+`null` when the server has no usable class-schedule file, and nothing else in the answer changes. What the file holds and
+how it is refreshed: [class-schedule.md](class-schedule.md); the models are in `schemas/class_schedule.py`.
+
+Common to all three: `term` (`season`, `year`, the registrar's `code`, `starts_on`, `ends_on`), `ended` (the term is over
+and no newer file came), `checked_on` (the day the public schedule was read), `source_url` (the official schedule) and
+`past_since` (the earliest term covered, or null).
+
+- **Course**: `sections`, the classes alike in campus, `mode` (`in_person`, `hybrid`, `online`, `live_cast`, `other`),
+  `title`, `meetings`, `starts_on`/`ends_on`, with `count`. `title` is null when it only repeats the course name; the dates
+  are null when they are the term's. A meeting's `days` are `MTWRFSU` letters (R is Thursday, U is Sunday); its `dates` is set when the
+  schedule lists single days. `arranged` counts work set up one student at a time (thesis, project, practicum). `past` lists the
+  earlier terms with classes, newest first, each with `places` (`boston`, `online`, `elsewhere`, `arranged`).
+- **Program and draft**: `courses`, a map from course code to `{title, boston, online, elsewhere, arranged, last}`: the number of
+  classes in each place, and the last earlier term it ran (null when none). `title` is null for special topics, whose classes each
+  have their own. For a program the map has every course its plans name, plus the graduate courses with classes that a plan
+  lets in by subject or number range. A code with four zeros is not on this term's schedule, which does not mean it is cancelled.
 
 ---
 
