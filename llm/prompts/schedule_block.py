@@ -59,16 +59,31 @@ def schedule_facts(schedule: ClassSchedule, *, today: date, asked: Iterable[str]
         facts["past_terms_since"] = info.past_since.name
     courses = {code: schedule.courses[code] for code in asked if code in schedule.courses}
     if courses:
-        facts["asked_for"] = {code: {"name": course.title or TOPICS, **course_classes(schedule, code, course.title, today=today)}
+        facts["asked_for"] = {code: {"name": course.title or TOPICS, "description_and_prerequisites": "not on this site",
+                                     **course_classes(schedule, code, course.title, today=today)}
                               for code, course in courses.items()}
     return facts
 
 
+_HERE = ("boston_and_online", "boston_not_online", "online_not_boston")  # What a student in Boston can take. 中文：人在波士顿能上的。
+_GROUPS = (*_HERE, "arranged_one_by_one", "other_campuses_only", "none")
+
+
 def _group(offer: CourseOffer) -> str:
-    # Arranged before elsewhere: a student here can set up a project whose only classes are on another campus.
-    # 中文：单独安排的排在别的校区前面：项目课就算只有外地开了班，这里的学生也能自己找老师做。
-    return ("boston" if offer.boston else "online_not_boston" if offer.online
-            else "arranged_one_by_one" if offer.arranged else "other_campuses_only" if offer.elsewhere else "none")
+    # A course with both is told apart, or "what can I take online" misses it (the exam of 2026-12-25). Arranged before
+    # elsewhere: a student here can set up a project whose only classes are on another campus.
+    # 中文：两处都有的单独一组，不然问「哪些能上网课」会漏掉它（12-25 考试考出来的）。单独安排的排在别的校区前面：项目课
+    # 就算只有外地开了班，这里的学生也能自己找老师做。
+    if offer.boston or offer.online:
+        return _HERE[0] if offer.boston and offer.online else _HERE[1] if offer.boston else _HERE[2]
+    return "arranged_one_by_one" if offer.arranged else "other_campuses_only" if offer.elsewhere else "none"
+
+
+def _grouped(schedule: ClassSchedule, codes: Iterable[str]) -> dict[str, str]:
+    groups: dict[str, list[str]] = {}
+    for code in codes:
+        groups.setdefault(_group(course_offer(schedule, code)), []).append(code)
+    return {group: ", ".join(groups[group]) for group in _GROUPS if group in groups}
 
 
 def leaf_classes(schedule: ClassSchedule, code: str) -> str:
@@ -79,30 +94,37 @@ def leaf_classes(schedule: ClassSchedule, code: str) -> str:
     return ", ".join(name for place, name in _PLACES.items() if getattr(offer, place)) or "none"
 
 
-def select_classes(schedule: ClassSchedule, node: RequirementNode, named: set[str]) -> dict[str, str]:
+def select_classes(schedule: ClassSchedule, node: RequirementNode, named: set[str]) -> dict[str, str | dict[str, str]]:
     """A select's courses sorted by where they have a class; its open pool only where a student here can take one.
     中文：一组候选按哪儿有班分好；按科目、编号能选的，只列波士顿和线上有班的。"""
-    groups: dict[str, list[str]] = {}
-    for code in node.course_codes:
-        if code not in node.excluded_course_codes:
-            groups.setdefault(_group(course_offer(schedule, code)), []).append(code)
-    for code in open_pool_codes(schedule, node, named):
-        groups.setdefault(f"also_by_prefix_or_range_{_group(course_offer(schedule, code))}", []).append(code)
-    order = ("boston", "online_not_boston", "also_by_prefix_or_range_boston",
-             "also_by_prefix_or_range_online_not_boston", "arranged_one_by_one", "other_campuses_only", "none")
-    return {group: ", ".join(groups[group]) for group in order if group in groups}
+    classes = _grouped(schedule, (code for code in node.course_codes if code not in node.excluded_course_codes))
+    pool = _grouped(schedule, open_pool_codes(schedule, node, named))
+    here = {group: pool[group] for group in _HERE if group in pool}
+    return {**classes, **({"also_by_prefix_or_range": here} if here else {})}
 
 
-def plan_courses(schedule: ClassSchedule, plan: ProgramPlan) -> dict[str, dict[str, str]]:
-    """What the plan's rules lack: the names of the courses with a Boston or online class, and when each course without
-    any class last ran. 中文：方案规则里没有的：波士顿或线上有班的课叫什么，没有班的课上次是哪个学期。"""
-    names, last_ran = {}, {}
+def _classes_here(sections: Iterable[ClassSection]) -> dict[str, str]:
+    """The Boston and the online classes, a line each. 中文：波士顿的班一行，线上的班一行。"""
+    places: dict[str, list[ClassSection]] = {"boston": [], "online": []}
+    for section in sections:
+        if section.place in places:
+            places[section.place].append(section)
+    return {place: "; ".join(map(_class, classes[:CLASSES_PER_PLACE]))
+            + (f"; and {len(classes) - CLASSES_PER_PLACE} more" if len(classes) > CLASSES_PER_PLACE else "")
+            for place, classes in places.items() if classes}
+
+
+def plan_courses(schedule: ClassSchedule, plan: ProgramPlan) -> dict[str, dict]:
+    """What the plan's rules lack: the name and the times of each course with a Boston or online class (without them "do
+    the core courses clash" had no answer), and when each course without any class last ran.
+    中文：方案规则里没有的：波士顿或线上有班的课叫什么、几点上（没有它就答不了「核心课撞不撞」）；没有班的课上次是哪个学期。"""
+    times, last_ran = {}, {}
     for code, offer in plan_schedule(schedule, [plan]).courses.items():
         if offer.boston or offer.online:
-            names[code] = offer.title or TOPICS
+            times[code] = {"name": offer.title or TOPICS, **_classes_here(course_schedule(schedule, code, offer.title).sections)}
         elif _group(offer) == "none" and not offer.coop:
             last_ran[code] = _past(offer.last) if offer.last else "not in the past terms"
-    return {"course_names": names, "last_ran": last_ran}
+    return {"class_times": times, "last_ran": last_ran}
 
 
 def course_classes(schedule: ClassSchedule, code: str, name: str | None, *, today: date) -> dict[str, str]:
@@ -110,19 +132,12 @@ def course_classes(schedule: ClassSchedule, code: str, name: str | None, *, toda
     found = course_schedule(schedule, code, name, today=today)
     if found.coop and not found.sections:
         return {"classes": COOP}
-    places: dict[str, list[ClassSection]] = {}
+    result = _classes_here(found.sections)
+    campuses: dict[str, int] = {}
     for section in found.sections:
-        places.setdefault(section.place, []).append(section)
-    result = {}
-    for place in ("boston", "online"):
-        classes = places.get(place, [])
-        if classes:
-            left = len(classes) - CLASSES_PER_PLACE
-            result[place] = "; ".join(map(_class, classes[:CLASSES_PER_PLACE])) + (f"; and {left} more" if left > 0 else "")
-    if "elsewhere" in places:
-        campuses: dict[str, int] = {}
-        for section in places["elsewhere"]:
+        if section.place == "elsewhere":
             campuses[section.campus] = campuses.get(section.campus, 0) + section.count
+    if campuses:
         result["other_campuses"] = ", ".join(f"{campus} ({count})" for campus, count in campuses.items())
     if found.arranged:
         result["arranged_one_by_one"] = "yes"

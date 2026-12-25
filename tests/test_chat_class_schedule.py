@@ -104,8 +104,8 @@ def test_prompt_with_a_schedule_says_which_term_and_where_the_rest_is(plan):
     rules = after.split("# Evidence rules")[1].split("# How to write")[0]
     assert rules.count(chat_v4._SCHEDULE_RULES) == 1 and rules.index(chat_v4._SCHEDULE_RULES) > rules.index("do not reconstruct")
     # Every name the rules explain is one the data uses. 中文：规则里解释的字段名，数据里真有。
-    for name in ("class_schedule", "past_terms_since", "checked_on", "classes_run", "schedule_url", "classes",
-                 "also_by_prefix_or_range", "course_names", "last_ran", "arranged one by one", "none"):
+    for name in ("class_schedule", "past_terms_since", "checked_on", "classes_run", "schedule_url", "classes", "class_times",
+                 "boston_and_online", "online_not_boston", "also_by_prefix_or_range", "last_ran", "arranged one by one", "none"):
         assert name in chat_v4._SCHEDULE_RULES and name in after.split("# Class schedule (JSON DATA)")[1], name
 
 
@@ -124,13 +124,21 @@ def test_plan_courses_are_sorted_by_where_they_have_a_class(plan):
     assert coop["classes"] == COOP
     assert thesis["optional"]["classes"] == "arranged one by one"
     named, open_pool = (branch["select"]["classes"] for branch in either["any_of"])
-    assert named == {"boston": "ZZ 7000", "online_not_boston": "ZZ 6100", "arranged_one_by_one": "ZZ 7945",
-                     "other_campuses_only": "ZZ 6200", "none": "ZZ 6300, ZZ 9999"}
+    assert list(named.items()) == [
+        ("boston_and_online", "ZZ 7000"), ("online_not_boston", "ZZ 6100"), ("arranged_one_by_one", "ZZ 7945"),
+        ("other_campuses_only", "ZZ 6200"), ("none", "ZZ 6300, ZZ 9999")]
     # The open pool leaves out courses the plan names anywhere (ZZ 5010, 6100, 7000), its own exclusion (ZZ 7300), a
     # class without credit (ZZ 7101) and other campuses (ZZ 7200). 中文：开放候选不列方案点过名的、排除的、没学分的、别的校区的。
-    assert open_pool == {"also_by_prefix_or_range_boston": "ZZ 7100", "arranged_one_by_one": "ZZ 7990"}
-    assert data["course_names"] == {"ZZ 5010": "Applied Knots", "ZZ 6100": "Knot Theory", "ZZ 7100": "Open Knots",
-                                    "ZZ 7000": "special topics, each class has its own title"}
+    assert open_pool == {"arranged_one_by_one": "ZZ 7990", "also_by_prefix_or_range": {"boston_not_online": "ZZ 7100"}}
+    # Every course above with a class here has its times, wherever the plan names it; without them "do the core courses
+    # clash" had no answer. 中文：上面在这里有班的课都带时间，不然「核心课撞不撞」答不了。
+    assert data["class_times"] == {
+        "ZZ 5010": {"name": "Applied Knots", "boston": "Mon, Thu 11:45-13:25; Mon 18:00-21:20, hybrid, 2 classes",
+                    "online": "time not listed"},
+        "ZZ 6100": {"name": "Knot Theory", "online": "Sat 09:00-17:00 on 8 dates, only 2027-03-15 to 2027-05-02"},
+        "ZZ 7000": {"name": "special topics, each class has its own title", "online": "time not listed",
+                    "boston": "Knots in Space (Mon 18:00-21:20); Untying (time not listed, live cast)"},
+        "ZZ 7100": {"name": "Open Knots", "boston": "time not listed"}}
     assert data["last_ran"] == {"ZZ 6300": "Summer 2026 (Boston)", "ZZ 9999": "not in the past terms"}
     # The rules themselves are the same with and without the schedule. 中文：规则本身有没有课表都一样。
     plain = plan_block(plan, None)
@@ -139,7 +147,7 @@ def test_plan_courses_are_sorted_by_where_they_have_a_class(plan):
         if isinstance(node, dict):
             return {key: without_classes(value) for key, value in node.items() if key != "classes"}
         return [without_classes(item) for item in node] if isinstance(node, list) else node
-    assert without_classes(data["rules"]) == plain["rules"] and "course_names" not in plain and "last_ran" not in plain
+    assert without_classes(data["rules"]) == plain["rules"] and "class_times" not in plain and "last_ran" not in plain
     assert "classes" not in json.dumps(plain)
 
 
@@ -162,7 +170,7 @@ def test_classes_never_push_the_rules_out(plan, monkeypatch):
     monkeypatch.setattr(chat_v4, "SCHEDULE_BUDGET", 0)
     monkeypatch.setattr(chat_v4, "PLAN_PART_BUDGET", len(json.dumps(plain, ensure_ascii=False)))
     data = plan_block(plan)
-    assert data["rules"] == plain["rules"] and data["classes_not_shown"] is True and "course_names" not in data
+    assert data["rules"] == plain["rules"] and data["classes_not_shown"] is True and "class_times" not in data
     monkeypatch.setattr(chat_v4, "PLAN_PART_BUDGET", 10)
     assert plan_block(plan)["rules_not_shown"] is True and "classes_not_shown" not in plan_block(plan)
 
@@ -201,9 +209,10 @@ def test_a_course_the_student_names_that_the_catalog_lacks():
     prompt = build_prompt("ZZ 7000 and ZZ 6100?", [], schedule=SCHEDULE, asked_codes=["ZZ 7000", "ZZ 6100", "ZZ 9999"], today=DAY)
     facts = json.loads(prompt.split("# Class schedule (JSON DATA)\n")[1].split("\n", 1)[0])
     assert facts["asked_for"] == {
-        "ZZ 7000": {"name": "special topics, each class has its own title", "online": "time not listed", "past_terms": "none",
+        "ZZ 7000": {"name": "special topics, each class has its own title", "description_and_prerequisites": "not on this site",
+                    "online": "time not listed", "past_terms": "none",
                     "boston": "Knots in Space (Mon 18:00-21:20); Untying (time not listed, live cast)"},
-        "ZZ 6100": {"name": "Knot Theory", "past_terms": "none",
+        "ZZ 6100": {"name": "Knot Theory", "description_and_prerequisites": "not on this site", "past_terms": "none",
                     "online": "Sat 09:00-17:00 on 8 dates, only 2027-03-15 to 2027-05-02"}}
     assert chat_v4._SCHEDULE_RULES.count("asked_for") == 2
 
