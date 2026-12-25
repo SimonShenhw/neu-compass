@@ -102,7 +102,9 @@ function Candidates({
   // When it last ran tells a student whether waiting a term may help.
   const last = (code: string) => {
     const term = offerFor(schedule, code)?.last;
-    return term ? `（上次 ${lastLabel(term)}）` : null;
+    if (term) return `（上次 ${lastLabel(term)}）`;
+    const since = schedule.past_since;
+    return since && `（从 ${termLabel(since)}起都没有）`;
   };
   return (
     <ul>

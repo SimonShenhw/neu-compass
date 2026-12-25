@@ -166,7 +166,7 @@ it('the last term is told only of a course with no class now', () => {
   // A last time without Boston says where it was.
   const online = past('summer', 2026, ['online', 'elsewhere']);
   expect(offerText(offer({ last: online }))).toBe(
-    '课表上没有，上次是 2026 夏季（线上、别的校区）',
+    '课表上没有，上次是 2026 夏季，线上、别的校区',
   );
   const both = past('summer', 2026, ['boston', 'online']);
   expect(offerText(offer({ last: both }))).toBe('课表上没有，上次是 2026 夏季');

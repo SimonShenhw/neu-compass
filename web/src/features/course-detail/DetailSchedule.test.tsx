@@ -121,7 +121,7 @@ it('lists six earlier terms and counts the others', () => {
     courseSchedule({ sections: [section()], past: terms }),
   );
   expect(said().at(-2)).toBe(
-    '以前开过：2026 秋季（波士顿）、2026 春季（波士顿）、2025 秋季（波士顿）、2025 春季（波士顿）、2024 秋季（波士顿）、2024 春季（波士顿）…更早还有 2 个学期',
+    '以前开过：2026 秋季（波士顿）、2026 春季（波士顿）、2025 秋季（波士顿）、2025 春季（波士顿）、2024 秋季（波士顿）、2024 春季（波士顿）；更早还有 2 个学期',
   );
   unmount();
   page(courseSchedule({ sections: [section()], past: terms.slice(0, 6) }));

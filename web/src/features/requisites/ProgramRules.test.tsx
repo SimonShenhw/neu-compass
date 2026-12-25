@@ -164,7 +164,7 @@ it('with a schedule the candidates are grouped by place, none lost, and areas ma
     'CS 2 各班题目不同',
     '只在别的校区有班：CS 3',
     '单独安排（论文、项目、独立研究这类）：CS 4',
-    '课表上没有：CS 5、CS 6（上次 2026 秋季）',
+    '课表上没有：CS 5（从 2024 秋季起都没有）、CS 6（上次 2026 秋季）',
     '没有课表数据：CS 7',
     '排除：CS 1',
     '领域 甲：CS 1、CS 2（线上）、CS 3（别的校区）',

@@ -80,7 +80,7 @@ export function DetailSchedule({
       )}
       {none && <DetailText>{`${term}的课表上没有这门课。`}</DetailText>}
       {past.length > 0 && (
-        <DetailText>{`以前开过：${earlier}${more > 0 ? `…更早还有 ${more} 个学期` : ''}`}</DetailText>
+        <DetailText>{`以前开过：${earlier}${more > 0 ? `；更早还有 ${more} 个学期` : ''}`}</DetailText>
       )}
       {none && past.length === 0 && past_since && (
         <DetailText>{`从 ${termLabel(past_since)}起的课表上都没有。`}</DetailText>

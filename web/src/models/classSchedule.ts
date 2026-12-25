@@ -11,6 +11,7 @@ interface ScheduleHead {
   ended: boolean;
   checked_on: string;
   source_url: string;
+  past_since: TermRef | null;
 }
 type Counts = Pick<
   Schemas['CourseOffer'],
@@ -28,7 +29,6 @@ export interface CourseSchedule extends ScheduleHead {
   sections: ClassSection[];
   arranged: number;
   past: Schemas['PastTerm'][];
-  past_since: TermRef | null;
 }
 
 const BOSTON = 'Boston';
@@ -99,7 +99,8 @@ function head(v: Record<string, unknown>) {
     typeof v.ended === 'boolean' &&
     realDate(v.checked_on) &&
     string(v.source_url) &&
-    v.source_url.startsWith(OFFICIAL)
+    v.source_url.startsWith(OFFICIAL) &&
+    orNull(v.past_since, termRef)
   );
 }
 const meeting = (v: unknown) =>
@@ -145,8 +146,7 @@ export function parseCourseSchedule(value: unknown): CourseSchedule | null {
     head(value) &&
     all(value.sections, section) &&
     integer(value.arranged) &&
-    all(value.past, pastTerm) &&
-    orNull(value.past_since, termRef)
+    all(value.past, pastTerm)
     ? (value as unknown as CourseSchedule)
     : null;
 }
@@ -184,7 +184,7 @@ export function offerText(offer: Counts & Pick<CourseOffer, 'last'>): string {
 // Where the last one was is said only when it was not in Boston, whose classes these pages are about.
 export const lastLabel = (last: Schemas['PastTerm']) =>
   termLabel(last) +
-  (last.places.includes('boston') ? '' : `（${placesLabel(last.places)}）`);
+  (last.places.includes('boston') ? '' : `，${placesLabel(last.places)}`);
 export function offerFor(schedule: PlanSchedule, code: string) {
   return Object.hasOwn(schedule.courses, code) ? schedule.courses[code]! : null;
 }
