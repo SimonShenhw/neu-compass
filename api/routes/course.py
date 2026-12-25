@@ -140,7 +140,7 @@ def get_course(
         prerequisites=prerequisites,
         # The page no longer shows the legacy program list, so no warning about it here (chat/search still warn).
         # 中文：课程页已不显示旧课程表，这里不再提醒；聊天和搜索照旧。
-        answer_evidence=build_answer_evidence(conn, [course])[course.course_id],
+        answer_evidence=build_answer_evidence(conn, [course], schedule_known=schedule is not None)[course.course_id],
         course_requisites=CourseRequisiteRepository(conn).list_for_course(course_id),
         class_schedule=course_schedule(schedule, course.primary_code, course.primary_name) if schedule else None,
     )

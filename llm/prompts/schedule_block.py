@@ -1,0 +1,120 @@
+"""The class schedule in the words the chat prompt uses (4.13).
+
+Plain short strings, sorted by where a course has a class, so the model reads the answer instead of working it out from
+sections: 4.12's plan block left "which electives can I take next term" to guesswork.
+
+中文：聊天提示词里课表的写法（4.13）。写成短句，按哪儿有班分好，模型照着念，不用自己从一堆班里去算。
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+from rag.class_schedule import course_offer, course_schedule, open_pool_codes, plan_schedule, schedule_info
+from schemas.class_schedule import WEEKDAYS, ClassMeeting, ClassSchedule, ClassSection, CourseOffer, PastTerm
+from schemas.program_plan import ProgramPlan, RequirementNode
+
+_DAYS = dict(zip(WEEKDAYS, ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"), strict=True))
+_PLACES = {"boston": "Boston", "online": "online", "elsewhere": "other campuses", "arranged": "arranged one by one"}
+# In person and online go without saying under "boston" and "online". 中文：面授和线上不用另写。
+_MODES = {"hybrid": "hybrid", "live_cast": "live cast"}
+CLASSES_PER_PLACE = 8
+PAST_TERMS = 6
+
+
+def _past(term: PastTerm) -> str:
+    return f"{term.name} ({', '.join(_PLACES[place] for place in term.places)})"
+
+
+def _meeting(meeting: ClassMeeting) -> str:
+    text = f"{', '.join(_DAYS[day] for day in meeting.days)} {meeting.begin}-{meeting.end}"
+    return f"{text} on {meeting.dates} dates" if meeting.dates else text
+
+
+def _class(section: ClassSection) -> str:
+    parts = [" and ".join(map(_meeting, section.meetings)) or "no set time"]
+    if section.mode in _MODES:
+        parts.append(_MODES[section.mode])
+    if section.starts_on and section.ends_on:
+        parts.append(f"only {section.starts_on} to {section.ends_on}")
+    if section.count > 1:
+        parts.append(f"{section.count} classes")
+    text = ", ".join(parts)
+    return f"{section.title} ({text})" if section.title else text
+
+
+def schedule_facts(schedule: ClassSchedule, *, today: date) -> dict[str, str]:
+    """The prompt's own section: which term, and where the student looks for what this site lacks.
+    中文：提示词里单独一节：是哪个学期、什么时候查的、本站没有的去哪儿看。"""
+    info = schedule_info(schedule, today=today)
+    state = "over" if info.ended else "running now" if info.term.starts_on <= today else "not started yet"
+    facts = {"term": info.term.name, "classes_run": f"{info.term.starts_on} to {info.term.ends_on}, {state}",
+             "today": today.isoformat(), "checked_on": info.checked_on.isoformat(), "schedule_url": info.source_url}
+    if info.past_since:
+        facts["past_terms_since"] = info.past_since.name
+    return facts
+
+
+def _group(offer: CourseOffer) -> str:
+    return ("boston" if offer.boston else "online_only" if offer.online else "other_campuses_only" if offer.elsewhere
+            else "arranged_one_by_one" if offer.arranged else "none")
+
+
+def leaf_classes(schedule: ClassSchedule, code: str) -> str:
+    """One required course of a plan. 中文：方案里单独一门课。"""
+    offer = course_offer(schedule, code)
+    return ", ".join(name for place, name in _PLACES.items() if getattr(offer, place)) or "none"
+
+
+def select_classes(schedule: ClassSchedule, node: RequirementNode, named: set[str]) -> dict[str, str]:
+    """A select's courses sorted by where they have a class; its open pool only where a student here can take one.
+    中文：一组候选按哪儿有班分好；按科目、编号能选的，只列波士顿和线上有班的。"""
+    groups: dict[str, list[str]] = {}
+    for code in node.course_codes:
+        if code not in node.excluded_course_codes:
+            groups.setdefault(_group(course_offer(schedule, code)), []).append(code)
+    for code in open_pool_codes(schedule, node, named):
+        group = _group(course_offer(schedule, code))
+        if group in ("boston", "online_only"):
+            groups.setdefault(f"also_by_prefix_or_range_{group}", []).append(code)
+    order = ("boston", "online_only", "also_by_prefix_or_range_boston", "also_by_prefix_or_range_online_only",
+             "other_campuses_only", "arranged_one_by_one", "none")
+    return {group: ", ".join(groups[group]) for group in order if group in groups}
+
+
+def plan_courses(schedule: ClassSchedule, plan: ProgramPlan) -> dict[str, dict[str, str]]:
+    """What the plan's rules lack: the names of the courses with a Boston or online class, and when each course without
+    any class last ran. 中文：方案规则里没有的：波士顿或线上有班的课叫什么，没有班的课上次是哪个学期。"""
+    names, last_ran = {}, {}
+    for code, offer in plan_schedule(schedule, [plan]).courses.items():
+        if offer.boston or offer.online:
+            names[code] = offer.title or "special topics, each class has its own title"
+        elif _group(offer) == "none":
+            last_ran[code] = offer.last.name if offer.last else "not in the past terms"
+    return {"course_names": names, "last_ran": last_ran}
+
+
+def course_classes(schedule: ClassSchedule, code: str, name: str, *, today: date) -> dict[str, str]:
+    """One course found: its classes by place and the terms it ran before. 中文：搜到的一门课：各处的班，和以前开过的学期。"""
+    found = course_schedule(schedule, code, name, today=today)
+    places: dict[str, list[ClassSection]] = {}
+    for section in found.sections:
+        places.setdefault(section.place, []).append(section)
+    result = {}
+    for place in ("boston", "online"):
+        classes = places.get(place, [])
+        if classes:
+            left = len(classes) - CLASSES_PER_PLACE
+            result[place] = "; ".join(map(_class, classes[:CLASSES_PER_PLACE])) + (f"; and {left} more" if left > 0 else "")
+    if "elsewhere" in places:
+        campuses: dict[str, int] = {}
+        for section in places["elsewhere"]:
+            campuses[section.campus] = campuses.get(section.campus, 0) + section.count
+        result["other_campuses"] = ", ".join(f"{campus} ({count})" for campus, count in campuses.items())
+    if found.arranged:
+        result["arranged_one_by_one"] = "yes"
+    if not result:
+        result["classes"] = "none"
+    earlier = [_past(term) for term in found.past[:PAST_TERMS]]
+    result["past_terms"] = ", ".join(earlier) + (" and earlier" if len(found.past) > PAST_TERMS else "") if earlier else "none"
+    return result

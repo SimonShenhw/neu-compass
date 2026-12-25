@@ -103,22 +103,29 @@ def course_offer(schedule: ClassSchedule, code: str) -> CourseOffer:
                        **places)
 
 
-def _nodes(node: RequirementNode) -> Iterator[RequirementNode]:
+def plan_nodes(node: RequirementNode) -> Iterator[RequirementNode]:
     yield node
     for child in node.children:
-        yield from _nodes(child)
+        yield from plan_nodes(child)
 
 
-def open_pool_codes(schedule: ClassSchedule, node: RequirementNode) -> list[str]:
-    """The codes with a class this term that a select's subject or number range lets in beyond the ones it names. Not
-    the recitations and labs without credit, nor work arranged one by one (thesis, directed study).
-    中文：一组候选里，除了点名的课，按科目或编号范围也能选、而且这学期有班的课号。不算没有学分的讨论课、实验课，也不算
-    论文、独立研究这类单独安排的。"""
+def named_codes(root: RequirementNode) -> set[str]:
+    """Every course a plan names. 中文：方案点了名的课。"""
+    return {code for node in plan_nodes(root)
+            for code in ([node.course_code] if node.course_code else set(node.course_codes) - set(node.excluded_course_codes))}
+
+
+def open_pool_codes(schedule: ClassSchedule, node: RequirementNode, named: set[str]) -> list[str]:
+    """The codes with a class this term that a select's subject or number range lets in. Not those the plan names
+    (`named`, for the whole plan): only the program can say whether such a course also counts here. Not the recitations
+    and labs without credit either, nor work arranged one by one (thesis, directed study).
+    中文：一组候选里按科目或编号范围能选、而且这学期有班的课号。整份方案点过名的课不算（能不能也算进这里，只有项目能定）；
+    没有学分的讨论课、实验课，和论文、独立研究这类单独安排的也不算。"""
     if not (node.subject_codes or node.course_ranges):
         return []
-    named = {*node.course_codes, *node.excluded_course_codes}
+    left_out = named | set(node.excluded_course_codes)
     return sorted(code for code, course in schedule.courses.items()
-                  if course.sections and course.credits != 0 and code not in named and number_of(code) >= GRADUATE_NUMBER
+                  if course.sections and course.credits != 0 and code not in left_out and number_of(code) >= GRADUATE_NUMBER
                   and (code.split()[0] in node.subject_codes or any(span.contains(code) for span in node.course_ranges)))
 
 
@@ -130,7 +137,6 @@ def codes_schedule(schedule: ClassSchedule, codes: Iterable[str], *, today: date
 def plan_schedule(schedule: ClassSchedule, plans: Iterable[ProgramPlan], *, today: date | None = None) -> PlanScheduleOut:
     codes: set[str] = set()
     for plan in plans:
-        for node in _nodes(plan.requirements):
-            codes.update([node.course_code] if node.course_code else node.course_codes)
-            codes.update(open_pool_codes(schedule, node))
+        named = named_codes(plan.requirements)
+        codes |= named.union(*(open_pool_codes(schedule, node, named) for node in plan_nodes(plan.requirements)))
     return codes_schedule(schedule, codes, today=today)

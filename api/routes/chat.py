@@ -50,6 +50,7 @@ from api.dependencies import (
     DbConn,
     get_alias_repo,
     get_chat_stream_fn,
+    get_class_schedule,
     get_course_repo,
     get_hybrid_retriever,
     get_hyde_rescue_fn,
@@ -96,6 +97,7 @@ from rag.query_normalizer import asks_for_alternatives, normalize_query_to_cours
 from rag.rejection import build_gate_fn
 from rag.reranker import CrossEncoderReranker
 from rag.retriever import SearchHit
+from schemas.class_schedule import ClassSchedule
 from schemas.course import DeliveryMode
 from schemas.program_scope import _FOUNDATIONAL_INTENT_RE as _FOUNDATIONAL_INTENT_RE
 from schemas.unlisted_program import NOTICE
@@ -211,6 +213,7 @@ def chat(
     ] = None,
     x_eval_run: Annotated[str | None, Header()] = None,
     budget: Annotated[Any, Depends(get_model_budget)] = None,
+    schedule: Annotated[ClassSchedule | None, Depends(get_class_schedule)] = None,
 ) -> StreamingResponse:
     """Stream a Gemini-generated answer grounded in the retrieved courses.
 
@@ -316,7 +319,7 @@ def chat(
         prefix = (notice + named_paragraph(scope)) or note
         prefix = prefix if tokens is None else ""
         answer_evidence = {} if tokens is not None and not hits else build_answer_evidence(
-            conn, [hit.course for hit in hits], program_seed=scope.legacy_seed,
+            conn, [hit.course for hit in hits], program_seed=scope.legacy_seed, schedule_known=schedule is not None,
             **({"selected_year": plan.catalog_year} if plan is not None else {}),
         )
         # One placement result feeds the prompt and the meta, so the model and the evidence panel get the same positions.
@@ -333,6 +336,7 @@ def chat(
             # 4.10: the model is told only when that no-plan sentence is what goes above the answer.
             # 中文：只有回答前面加的就是「没用到培养方案」那句时，才告诉模型。
             search_note_shown=bool(note) and not notice,
+            schedule=schedule,
         )
 
         # Meta first so the client can render evidence bubbles before LLM tokens land. It is built

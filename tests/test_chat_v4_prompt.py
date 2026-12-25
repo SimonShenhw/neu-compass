@@ -24,7 +24,7 @@ def course(**updates):
 
 
 def test_version_and_empty_candidates():
-    assert PROMPT_VERSION == "4.12"
+    assert PROMPT_VERSION == "4.13"
     assert "no matches found in catalog" in build_prompt("unknown", [])
 
 

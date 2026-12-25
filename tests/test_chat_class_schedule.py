@@ -1,0 +1,218 @@
+"""The class schedule in the chat prompt (4.13) and in /chat, over made-up courses and classes.
+中文：课表怎么进聊天提示词（4.13）和 /chat；课程和班都是编的。"""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+
+import pytest
+
+from api.dependencies import get_chat_stream_fn, get_class_schedule
+from llm.prompts import chat_v4
+from llm.prompts.chat_v4 import build_prompt, format_courses_block, format_plan_block
+from rag.answer_evidence import build_answer_evidence, build_plan_context, course_answer_evidence
+from rag.class_schedule import named_codes, open_pool_codes
+from rag.retriever import SearchHit
+from schemas.class_schedule import ClassSchedule
+from schemas.course import Course
+from schemas.program_plan import ProgramPlan, RequirementNode
+from tests.program_plan_support import align_plan
+
+DAY = date(2026, 12, 26)
+
+
+def term(name: str, *places: str) -> dict:
+    season, year = name.split()
+    return {"season": season, "year": int(year), **({"places": list(places)} if places else {})}
+
+
+def classes(campus: str = "Boston", **fields) -> dict:
+    return {"campus": campus, "mode": "online" if campus == "Online" else "in_person", **fields}
+
+
+MONDAY = {"days": "M", "begin": "18:00", "end": "21:20"}
+COURSES = {
+    "ZZ 5010": {"title": "Applied Knots", "credits": 4, "sections": [
+        classes(meetings=[{"days": "MR", "begin": "11:45", "end": "13:25"}]), classes(mode="hybrid", meetings=[MONDAY], count=2),
+        classes("Online"), classes("Seattle, WA", count=3), classes("Oakland, CA")],
+        "past": [term("fall 2026", "boston", "online"), term("spring 2026", "elsewhere")]},
+    "ZZ 6100": {"title": "Knot Theory", "credits": 4, "sections": [classes("Online", meetings=[
+        {"days": "S", "begin": "09:00", "end": "17:00", "dates": 8}], starts_on="2027-03-15", ends_on="2027-05-02")]},
+    "ZZ 6200": {"title": "Ropes", "credits": 4, "sections": [classes("London", mode="live_cast")]},
+    "ZZ 6300": {"title": "Old Knots", "credits": 4, "past": [term("summer 2026", "boston")]},
+    "ZZ 7000": {"title": None, "credits": 4, "sections": [
+        classes(title="Knots in Space", meetings=[MONDAY]), classes(title="Untying", mode="live_cast")]},
+    "ZZ 7100": {"title": "Open Knots", "credits": 4, "sections": [classes()]},
+    "ZZ 7101": {"title": "Recitation for ZZ 7100", "credits": 0, "sections": [classes()]},
+    "ZZ 7200": {"title": "Far Knots", "credits": 4, "sections": [classes("London")]},
+    "ZZ 7300": {"title": "Dropped Knots", "credits": 4, "sections": [classes()]},
+    "ZZ 7990": {"title": "Thesis", "credits": 4, "arranged": 12, "past": [
+        term(f"{season} {year}", "arranged") for year in (2026, 2025) for season in ("fall", "summer", "spring", "winter")][:7]},
+}
+SCHEDULE = ClassSchedule.model_validate({
+    "format": 1, "source_url": "https://nubanner.neu.edu/StudentRegistrationSsb/ssb/term/termSelection?mode=search",
+    "checked_on": "2026-12-25", "courses": COURSES, "past_terms": [
+        term(f"{season} {year}") for year in (2026, 2025) for season in ("fall", "summer", "spring", "winter")],
+    "term": {"season": "spring", "year": 2027, "code": "202730", "starts_on": "2027-01-13", "ends_on": "2027-05-02"},
+})
+RULES = {"kind": "all_of", "label": "Rules", "children": [
+    {"kind": "course", "label": "Core", "course_code": "ZZ 5010"},
+    {"kind": "course", "label": "Old core", "course_code": "ZZ 6300"},
+    {"kind": "optional", "label": "Thesis", "activate_when": "if chosen", "children": [
+        {"kind": "course", "label": "Thesis", "course_code": "ZZ 7990"}]},
+    {"kind": "any_of", "label": "One of", "children": [
+        {"kind": "select", "label": "Named", "min_courses": 1, "course_codes": ["ZZ 6300", "ZZ 6200", "ZZ 6100", "ZZ 7000", "ZZ 9999"]},
+        {"kind": "select", "label": "Open", "min_credits": 8, "course_codes": ["ZZ 7990"], "excluded_course_codes": ["ZZ 7300"],
+         "course_ranges": [{"start": "ZZ 5000", "end": "ZZ 7989"}]}]}]}
+
+
+@pytest.fixture
+def plan() -> ProgramPlan:
+    return ProgramPlan.model_validate(align_plan().model_dump() | {"requirements": RULES})
+
+
+def hit(code: str, **fields) -> SearchHit:
+    return SearchHit(course=Course(course_id=f"c-{code.lower().replace(' ', '-')}", primary_code=code,
+                                   primary_name=fields.pop("name", f"Name of {code}"), **fields), score=1.0)
+
+
+def found(code: str, **fields) -> dict:
+    return json.loads(format_courses_block([hit(code, **fields)], schedule=SCHEDULE, today=DAY))[0]
+
+
+def plan_block(plan: ProgramPlan, schedule: ClassSchedule | None = SCHEDULE) -> dict:
+    return json.loads(format_plan_block(plan, build_plan_context(plan, []), schedule=schedule))
+
+
+def test_prompt_with_a_schedule_says_which_term_and_where_the_rest_is(plan):
+    hits = [hit("ZZ 5010")]
+    context = build_plan_context(plan, [hits[0].course])
+    before = build_prompt("q", hits, plan=plan, plan_context=context)
+    after = build_prompt("q", hits, plan=plan, plan_context=context, schedule=SCHEDULE, today=DAY)
+    assert "Class schedule" not in before and "public class schedule" not in before and "ZZ 7100" not in before
+    facts = json.loads(after.split("# Class schedule (JSON DATA)\n")[1].split("\n", 1)[0])
+    assert facts == {
+        "term": "Spring 2027", "classes_run": "2027-01-13 to 2027-05-02, not started yet", "today": "2026-12-26",
+        "checked_on": "2026-12-25", "past_terms_since": "Winter 2025",
+        "schedule_url": "https://nubanner.neu.edu/StudentRegistrationSsb/ssb/term/termSelection?mode=search"}
+    rules = after.split("# Evidence rules")[1].split("# How to write")[0]
+    assert rules.count(chat_v4._SCHEDULE_RULES) == 1 and rules.index(chat_v4._SCHEDULE_RULES) > rules.index("do not reconstruct")
+    # Every name the rules explain is one the data uses. 中文：规则里解释的字段名，数据里真有。
+    for name in ("class_schedule", "past_terms_since", "checked_on", "classes_run", "schedule_url", "classes",
+                 "also_by_prefix_or_range", "course_names", "last_ran", "arranged one by one", "none"):
+        assert name in chat_v4._SCHEDULE_RULES and name in after.split("# Class schedule (JSON DATA)")[1], name
+
+
+@pytest.mark.parametrize("today,state", [("2027-01-12", "not started yet"), ("2027-01-13", "running now"),
+                                         ("2027-05-02", "running now"), ("2027-05-03", "over")])
+def test_the_term_is_not_started_running_or_over(today, state):
+    prompt = build_prompt("q", [], schedule=SCHEDULE, today=date.fromisoformat(today))
+    assert f'"classes_run": "2027-01-13 to 2027-05-02, {state}", "today": "{today}"' in prompt
+
+
+def test_plan_courses_are_sorted_by_where_they_have_a_class(plan):
+    data = plan_block(plan)
+    core, old, thesis, either = data["rules"]["all_of"]
+    assert core["classes"] == "Boston, online, other campuses" and old["classes"] == "none"
+    assert thesis["optional"]["classes"] == "arranged one by one"
+    named, open_pool = (branch["select"]["classes"] for branch in either["any_of"])
+    assert named == {"boston": "ZZ 7000", "online_only": "ZZ 6100", "other_campuses_only": "ZZ 6200", "none": "ZZ 6300, ZZ 9999"}
+    # The open pool leaves out courses the plan names anywhere (ZZ 5010, 6100, 7000), its own exclusion (ZZ 7300), a
+    # class without credit (ZZ 7101) and other campuses (ZZ 7200). 中文：开放候选不列方案点过名的、排除的、没学分的、别的校区的。
+    assert open_pool == {"also_by_prefix_or_range_boston": "ZZ 7100", "arranged_one_by_one": "ZZ 7990"}
+    assert data["course_names"] == {"ZZ 5010": "Applied Knots", "ZZ 6100": "Knot Theory", "ZZ 7100": "Open Knots",
+                                    "ZZ 7000": "special topics, each class has its own title"}
+    assert data["last_ran"] == {"ZZ 6300": "Summer 2026", "ZZ 9999": "not in the past terms"}
+    # The rules themselves are the same with and without the schedule. 中文：规则本身有没有课表都一样。
+    plain = plan_block(plan, None)
+
+    def without_classes(node):
+        if isinstance(node, dict):
+            return {key: without_classes(value) for key, value in node.items() if key != "classes"}
+        return [without_classes(item) for item in node] if isinstance(node, list) else node
+    assert without_classes(data["rules"]) == plain["rules"] and "course_names" not in plain and "last_ran" not in plain
+    assert "classes" not in json.dumps(plain)
+
+
+def test_open_pool_needs_a_prefix_or_range_and_a_graduate_number(plan):
+    named = named_codes(plan.requirements)
+    assert named == {"ZZ 5010", "ZZ 6100", "ZZ 6200", "ZZ 6300", "ZZ 7000", "ZZ 7990", "ZZ 9999"}
+    pools = {node.label: open_pool_codes(SCHEDULE, node, named) for node in plan.requirements.children[-1].children}
+    assert pools == {"Named": [], "Open": ["ZZ 7100", "ZZ 7200"]}
+    prefix = RequirementNode(kind="select", label="Any ZZ", min_credits=4, subject_codes=["ZZ"])
+    assert open_pool_codes(SCHEDULE, prefix, named) == ["ZZ 7100", "ZZ 7200", "ZZ 7300"]
+    undergraduate = SCHEDULE.model_copy(update={"courses": {"ZZ 4999": SCHEDULE.courses["ZZ 7100"]}})
+    assert open_pool_codes(undergraduate, prefix, named) == []
+
+
+def test_classes_never_push_the_rules_out(plan, monkeypatch):
+    plain = plan_block(plan, None)
+    monkeypatch.setattr(chat_v4, "SCHEDULE_BUDGET", 0)
+    monkeypatch.setattr(chat_v4, "PLAN_PART_BUDGET", len(json.dumps(plain, ensure_ascii=False)))
+    data = plan_block(plan)
+    assert data["rules"] == plain["rules"] and data["classes_not_shown"] is True and "course_names" not in data
+    monkeypatch.setattr(chat_v4, "PLAN_PART_BUDGET", 10)
+    assert plan_block(plan)["rules_not_shown"] is True and "classes_not_shown" not in plan_block(plan)
+
+
+def test_a_found_course_lists_its_classes_by_place():
+    assert found("ZZ 5010", name="Applied Knots")["class_schedule"] == {
+        "boston": "Mon, Thu 11:45-13:25; Mon 18:00-21:20, hybrid, 2 classes", "online": "no set time",
+        "other_campuses": "Seattle, WA (3), Oakland, CA (1)",
+        "past_terms": "Fall 2026 (Boston, online), Spring 2026 (other campuses)"}
+    assert found("ZZ 6100")["class_schedule"] == {
+        "online": "Sat 09:00-17:00 on 8 dates, only 2027-03-15 to 2027-05-02", "past_terms": "none"}
+    # Special topics: the class's own title tells them apart. 中文：专题课靠班自己的题目区分。
+    assert found("ZZ 7000")["class_schedule"]["boston"] == (
+        "Knots in Space (Mon 18:00-21:20); Untying (no set time, live cast)")
+    assert found("ZZ 6300")["class_schedule"] == {"classes": "none", "past_terms": "Summer 2026 (Boston)"}
+    assert found("ZZ 9999")["class_schedule"] == {"classes": "none", "past_terms": "none"}
+    thesis = found("ZZ 7990")["class_schedule"]
+    assert thesis["arranged_one_by_one"] == "yes" and "classes" not in thesis
+    assert thesis["past_terms"].count("arranged one by one") == 6 and thesis["past_terms"].endswith("Summer 2025 (arranged one by one) and earlier")
+
+
+def test_many_classes_are_cut_with_the_number_left():
+    many = SCHEDULE.model_copy(update={"courses": {"ZZ 5010": SCHEDULE.courses["ZZ 5010"].model_copy(update={"sections": [
+        SCHEDULE.courses["ZZ 5010"].sections[0].model_copy(update={"title": f"T{i}"}) for i in range(10)]})}})
+    text = json.loads(format_courses_block([hit("ZZ 5010")], schedule=many, today=DAY))[0]["class_schedule"]["boston"]
+    assert text.count("Mon, Thu") == 8 and "T7 (" in text and "T8 (" not in text and text.endswith("; and 2 more")
+
+
+def test_empty_term_and_delivery_mode_go_only_with_a_schedule():
+    """"term": null next to the real classes reads as "not offered". 中文：null 跟真的班放一起会读成「没开」。"""
+    plain = json.loads(format_courses_block([hit("ZZ 5010")]))[0]
+    assert plain["recorded_metadata"]["term"] is None and "class_schedule" not in plain
+    data = found("ZZ 5010")
+    assert not {"term", "delivery_mode"} & set(data["recorded_metadata"])
+    assert list(data)[:4] == ["course_id", "primary_code", "primary_name", "class_schedule"]
+    kept = found("ZZ 5010", term="Fall 2026", delivery_mode="hybrid")["recorded_metadata"]
+    assert (kept["term"], kept["delivery_mode"]) == ("Fall 2026", "hybrid")
+    record = hit("ZZ 5010").course
+    before, after = (course_answer_evidence(record, schedule_known=known).missing_fields for known in (False, True))
+    assert set(before) - set(after) == {"term", "delivery_mode"} and set(after) < set(before)
+
+
+def test_chat_puts_the_schedule_into_the_prompt_and_leaves_it_out_without_a_file(api_client):
+    prompts = []
+    api_client.app.dependency_overrides[get_chat_stream_fn] = lambda: lambda prompt: prompts.append(prompt) or iter(["ok"])
+    metas = []
+    for schedule in (None, SCHEDULE):
+        api_client.app.dependency_overrides[get_class_schedule] = lambda schedule=schedule: schedule
+        reply = api_client.post("/chat", json={"query": "graph algorithms BFS"})
+        assert reply.status_code == 200
+        metas.append(json.loads(reply.text.splitlines()[0]))
+    assert "# Class schedule (JSON DATA)" not in prompts[0] and '"class_schedule"' not in prompts[0]
+    assert "# Class schedule (JSON DATA)" in prompts[1] and prompts[1].count('"class_schedule"') == len(metas[1]["results"]) > 0
+    for before, after in zip(metas[0]["results"], metas[1]["results"], strict=True):
+        gone = set(before["answer_evidence"]["missing_fields"]) - set(after["answer_evidence"]["missing_fields"])
+        assert gone <= {"term", "delivery_mode"} and before["course_id"] == after["course_id"]
+        assert not {"term", "delivery_mode"} & set(after["answer_evidence"]["missing_fields"])
+
+
+def test_evidence_for_a_batch_takes_the_same_switch(empty_db):
+    record = hit("ZZ 5010").course
+    known, unknown = (build_answer_evidence(empty_db, [record], schedule_known=value)[record.course_id].missing_fields
+                      for value in (True, False))
+    assert [field for field in unknown if field not in known] == ["term", "delivery_mode"]

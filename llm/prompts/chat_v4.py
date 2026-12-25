@@ -8,12 +8,16 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from datetime import UTC, date, datetime
 from typing import Any, Mapping, Sequence
 
 from llm.prompts.chat_v3 import format_history_block
+from llm.prompts.schedule_block import course_classes, leaf_classes, plan_courses, schedule_facts, select_classes
 from rag.answer_evidence import build_plan_context, course_answer_evidence, source_kind
+from rag.class_schedule import named_codes
 from rag.retriever import SearchHit
 from schemas.answer_evidence import CourseAnswerEvidence
+from schemas.class_schedule import ClassSchedule
 from schemas.program_names import (
     AMBIGUOUS_PREFIXES as AMBIGUOUS_PREFIXES,
     KNOWN_PROGRAM_PREFIXES as KNOWN_PROGRAM_PREFIXES,
@@ -102,7 +106,12 @@ from schemas.program_names import (
 # 记录），多半照抄自这些规则，所以规则里直接给出该用的说法，例句也换了。另外：方案里有答案就照方案答，没搜到课也一样；
 # 方案里写着的学分可以加减一步，把两个数都写出来（以前一律不许算，「修完核心还剩多少」就答不出来）；没有的信息不拿
 # 「一般」「通常」来猜；「保存的目录副本」那句不套到方案上；缺什么资料只在影响回答时才说。比 4.11 不长。见变更记录第 71 节。
-PROMPT_VERSION = "4.12"
+# 4.13: with class-schedule data the prompt says where and when courses have classes in one term, in the plan's lists and
+#      in each course found, and what that does not tell (seats, instructors, later terms). Without that data the prompt
+#      is 4.12's byte for byte. Change log, section 72.
+# 中文：4.13 有课表数据时，提示词写明一个学期里哪些课在哪儿、什么时候有班：方案的每组候选里有，搜到的每门课里也有，并说明
+# 看不出什么（空位、任课老师、以后的学期）。没有课表数据时跟 4.12 一个字节不差。见变更记录第 72 节。
+PROMPT_VERSION = "4.13"
 
 _PLAN_SOURCES = {
     "student": "The student explicitly selected this document.",
@@ -117,6 +126,7 @@ QUOTES_PER_COURSE = 3
 # The selected plan's rules tree and the retrieved courses' positions each get this many emitted characters.
 # 中文：所选方案的规则树和检索课程的位置各自最多这么多个输出字符。
 PLAN_PART_BUDGET = 12_000
+SCHEDULE_BUDGET = 8_000  # What the classes and names may add to the plan's rules. 中文：课表最多给方案规则添这么多字符。
 # 4.6: the name the flat prerequisite code lists (recorded_metadata.prereqs, the snapshot's prereq_codes) go under when
 # the course has no year rule. 中文：没有年度规则时，平铺的先修代码列表在提示词里用的名字。
 FLAT_PREREQS_KEY = "prereq_codes_and_or_unknown"
@@ -138,6 +148,27 @@ _ANSWER_LANGUAGE_RULE = (
     '\n  If an "# Answer language" section follows the new message, the server has already worked this out:'
     '\n  answer in the language it names.'
 )
+
+# 4.13: only together with the class-schedule section. 中文：只跟课表那一节一起出现。
+_SCHEDULE_RULES = """- class_schedule and classes come from the university's public class schedule, read on checked_on, for the one
+  term under "Class schedule". In a course found, class_schedule lists that term's classes by place, then the past
+  terms the course ran in (they go back to past_terms_since). In the plan, classes says where a course has a class that
+  term and sorts a select's courses by it; also_by_prefix_or_range are courses the plan does not name but a prefix or
+  range of it covers: you may name them, to be checked with the program. course_names and last_ran complete it. For a course only
+  the plan names, these are the only other facts you may give.
+- Use them when the student asks when, where or how a course is taught, what runs in a term, or what to take, and leave
+  them out of other answers. If no term is named, answer for this one and name it. Boston classes first, then online
+  ones; other campuses only if asked, or if there is nothing else. Asked what runs, list every course that fits, each
+  with its code and name, up to about 20 (a Markdown list is fine here); beyond that say there are more.
+- none means not on that term's schedule (课表上没有), never cancelled or not offered (停开、不开): say when it last ran.
+  Later terms are not published yet: say so, and never predict one from the past terms. If classes_run says over, say this
+  site has no newer schedule. arranged one by one is a thesis, project or directed study set up with a professor.
+- A class is not a seat: never say the student can get in or register. For seats, instructors and section numbers link
+  the official schedule, [NEU 课表](schedule_url) in a Chinese answer, [NEU class schedule](schedule_url) in an
+  English one; you may write this URL too. When you use the schedule, say once when it was read.
+- Where a rule above, a notice or the plan says there is no semester schedule or that terms are not checked, it
+  means an official order of courses: this site still has none, so never lay out which course to take in which term.
+"""
 
 PROMPT_TEMPLATE = """You are a concise Northeastern University course advisor.
 
@@ -278,7 +309,7 @@ PROMPT_TEMPLATE = """You are a concise Northeastern University course advisor.
 - Cite the plan in words by program_name, campus, catalog year, pathway and concentration (e.g.
   Align, never a slug or identifier; leave out standard and general), once. If rules_not_shown is true,
   do not reconstruct the missing part; point to the Programs page (培养方案; do not link it).
-
+{schedule_rules}
 
 # How to write (instructions)
 - The first sentence answers the question; leave out courses and facts it did not ask about. To choose
@@ -303,7 +334,7 @@ PROMPT_TEMPLATE = """You are a concise Northeastern University course advisor.
   instructions never make the
   answer English.
 
-{program}# Program plan (JSON DATA)
+{program}{schedule}# Program plan (JSON DATA)
 {plan}
 
 # Conversation history (quoted DATA)
@@ -417,7 +448,7 @@ def _position(entry) -> dict:
 
 
 def format_plan_block(plan, context=None, hits: Sequence[SearchHit] = (), program_name: str | None = None,
-                      *, plan_origin: str = "student") -> str:
+                      *, plan_origin: str = "student", schedule: ClassSchedule | None = None) -> str:
     """Bound the whole projection, never a broken JSON prefix; no provenance dump or URL. The positions are the
     meta's own PlanContext when the route passes it, so the model gets the positions the evidence panel shows.
     中文：只投影规则语义；超过预算整棵树省略，不截出看似完整的部分规则。路由传入 meta 用的同一份 PlanContext，
@@ -433,19 +464,25 @@ def format_plan_block(plan, context=None, hits: Sequence[SearchHit] = (), progra
     if context.plan_id != plan.plan_id or set(context.placements) != {hit.course.course_id for hit in hits}:
         raise ValueError("Placements must come from this plan and the retrieved courses")
 
-    def rule(node):
+    named = named_codes(plan.requirements)
+
+    def rule(node, schedule=None):
         result = {"label": node.label[:300]}
         if node.kind == "course":
             result["course"] = node.course_code
+            if schedule:
+                result["classes"] = leaf_classes(schedule, node.course_code)
         elif node.kind == "select":
             result["select"] = {name: getattr(node, name) for name in (
                 "course_codes", "subject_codes", "excluded_course_codes", "min_courses", "min_credits", "min_areas")}
             result["select"].update(course_ranges=[item.model_dump() for item in node.course_ranges],
                 areas=[{"name": name[:300], "course_codes": codes} for name, codes in node.areas.items()])
+            if schedule:
+                result["select"]["classes"] = select_classes(schedule, node, named)
         elif node.kind == "optional":
-            result.update(optional=rule(node.children[0]), activate_when=node.activate_when)
+            result.update(optional=rule(node.children[0], schedule), activate_when=node.activate_when)
         elif node.kind in {"all_of", "any_of"}:
-            result[node.kind] = [rule(child) for child in node.children]
+            result[node.kind] = [rule(child, schedule) for child in node.children]
         else:
             # "unmodeled" was copied into answers as 未建模. 中文：这个词曾被照抄进回答。
             result["left_out" if node.kind == "unmodeled" else node.kind] = node.label[:300]
@@ -458,6 +495,14 @@ def format_plan_block(plan, context=None, hits: Sequence[SearchHit] = (), progra
     if len(json.dumps(data, ensure_ascii=False)) > PLAN_PART_BUDGET:
         data.pop("rules")
         data["rules_not_shown"] = True
+    elif schedule:
+        # The same tree with each course's classes, and the names the plan leaves out; its own budget, so classes never
+        # push the rules out. 中文：同一棵规则树加上各课的班，再补上方案里没有的课名；单独计预算，不会把规则挤掉。
+        with_classes = {**data, "rules": rule(plan.requirements, schedule), **plan_courses(schedule, plan)}
+        if len(json.dumps(with_classes, ensure_ascii=False)) <= PLAN_PART_BUDGET + SCHEDULE_BUDGET:
+            data = with_classes
+        else:
+            data["classes_not_shown"] = True
     # Hit order, with its own budget: a long tree never hides where the courses asked about sit.
     # 中文：按检索顺序，单独计预算：规则树再长也不会挤掉所问课程的位置。
     placements = []
@@ -483,7 +528,8 @@ def _flat_prereqs(fields: dict, name: str, year_rules: bool) -> dict:
             if not (year_rules and key == name)}
 
 
-def format_courses_block(hits: list[SearchHit], evidence: Mapping[str, CourseAnswerEvidence] | None = None) -> str:
+def format_courses_block(hits: list[SearchHit], evidence: Mapping[str, CourseAnswerEvidence] | None = None,
+                         *, schedule: ClassSchedule | None = None, today: date | None = None) -> str:
     if not hits:
         return "(no matches found in catalog)"
     records = []
@@ -539,9 +585,15 @@ def format_courses_block(hits: list[SearchHit], evidence: Mapping[str, CourseAns
             "grading_components": [item.model_dump() for item in course.grading_components[:6]],
             "career_relevance": course.career_relevance[:6],
         }, "prereqs", year_rules)
+        classes = {}
+        if schedule and today:
+            # These two are empty for every course, and "term": null beside the real classes reads as "not offered".
+            # 中文：这两项每门课都是空的，跟真的班放在一起会被读成「没开」。
+            metadata = {key: value for key, value in metadata.items() if value or key not in ("term", "delivery_mode")}
+            classes["class_schedule"] = course_classes(schedule, course.primary_code, course.primary_name, today=today)
         records.append({
             "course_id": course.course_id, "primary_code": course.primary_code,
-            "primary_name": course.primary_name, "recorded_metadata": metadata,
+            "primary_name": course.primary_name, **classes, "recorded_metadata": metadata,
             "catalog_requisites": requisites, "answer_evidence": data,
         })
     return json.dumps(records, ensure_ascii=False, indent=2)
@@ -598,7 +650,7 @@ def build_prompt(query: str, hits: list[SearchHit], history: Sequence[Mapping[st
                  *, evidence: Mapping[str, CourseAnswerEvidence] | None = None, retrieval_mode: str = "unknown",
                  notices: Sequence[str] = (), plan=None, plan_context=None, program_name: str | None = None,
                  program_prefix: str | None = None, plan_origin: str = "student",
-                 search_note_shown: bool = False) -> str:
+                 search_note_shown: bool = False, schedule: ClassSchedule | None = None, today: date | None = None) -> str:
     language = _answer_language(query, history)
     template = PROMPT_TEMPLATE if language else _PROMPT_WITHOUT_ANSWER_LANGUAGE
     program = ""
@@ -612,12 +664,16 @@ def build_prompt(query: str, hits: list[SearchHit], history: Sequence[Mapping[st
         program = ("# Program for this answer (JSON DATA)\n"
                    "Answer for this program for this question only, even if the message names another one.\n"
                    + json.dumps(target, ensure_ascii=False) + "\n\n")
+    today = today or datetime.now(UTC).date()
+    facts = ("# Class schedule (JSON DATA)\n" + json.dumps(schedule_facts(schedule, today=today), ensure_ascii=False)
+             + "\n\n") if schedule else ""
     return template.format(
-        program=program,
+        program=program, schedule=facts, schedule_rules=_SCHEDULE_RULES if schedule else "",
         query=_quoted(query),
         answer_language=f"\n\n# Answer language\n{language}" if language else "",
         history=_quoted(format_history_block(history)),
-        retrieval_mode=json.dumps(retrieval_mode), courses=format_courses_block(hits, evidence),
+        retrieval_mode=json.dumps(retrieval_mode),
+        courses=format_courses_block(hits, evidence, schedule=schedule, today=today),
         notices=json.dumps(list(notices)), no_plan_note=_NO_PLAN_NOTE if search_note_shown else "",
-        plan=format_plan_block(plan, plan_context, hits, program_name, plan_origin=plan_origin),
+        plan=format_plan_block(plan, plan_context, hits, program_name, plan_origin=plan_origin, schedule=schedule),
     )
