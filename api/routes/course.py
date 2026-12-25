@@ -36,15 +36,17 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from api.dependencies import DbConn, get_alias_repo, get_course_repo, get_program_repo
+from api.dependencies import DbConn, get_alias_repo, get_class_schedule, get_course_repo, get_program_repo
 from api.models import CourseDetailOut, CoursePrereqOut, CourseProgramEdgeOut
 from db.alias_repository import AliasRepository
 from db.program_repository import ProgramRepository
 from db.repository import CourseNotFound, CourseRepository
 from db.course_requisite_repository import CourseRequisiteRepository
+from schemas.class_schedule import ClassSchedule
 from schemas.course_requisite_document import CourseRequisiteListing
 from schemas.course_requisite_source import CourseRequisiteSource
 from rag.answer_evidence import build_answer_evidence
+from rag.class_schedule import course_schedule
 
 router = APIRouter(prefix="/course", tags=["course"])
 
@@ -75,6 +77,9 @@ router = APIRouter(prefix="/course", tags=["course"])
         "Read-time program_contexts include only same-edition source-checked "
         "plans explicitly naming the course, not personal applicability or merged grades. "
         "No edition/path is auto-selected and legacy edges remain unverified."
+        " `class_schedule` lists the classes on the university's public schedule for one "
+        "term (`checked_on` says when it was read) and the earlier terms with a class; "
+        "no seats or instructors, and null when this site has no schedule data."
     ),
     responses={
         200: {"description": "Course found and returned."},
@@ -87,6 +92,7 @@ def get_course(
     course_repo: Annotated[CourseRepository, Depends(get_course_repo)],
     program_repo: Annotated[ProgramRepository, Depends(get_program_repo)],
     alias_repo: Annotated[AliasRepository, Depends(get_alias_repo)],
+    schedule: Annotated[ClassSchedule | None, Depends(get_class_schedule)],
 ) -> CourseDetailOut:
     try:
         course = course_repo.get(course_id)
@@ -136,6 +142,7 @@ def get_course(
         # 中文：课程页已不显示旧课程表，这里不再提醒；聊天和搜索照旧。
         answer_evidence=build_answer_evidence(conn, [course])[course.course_id],
         course_requisites=CourseRequisiteRepository(conn).list_for_course(course_id),
+        class_schedule=course_schedule(schedule, course.primary_code, course.primary_name) if schedule else None,
     )
 
 

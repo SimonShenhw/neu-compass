@@ -208,7 +208,7 @@ export interface paths {
      *
      *     Additionally resolves the Layer 3 ontology context: `program_context` (programs whose curriculum lists this course) and `prerequisites` (prereq edges with display names). Both are `[]` for courses outside any seeded program.
      *
-     *     Co-op data is **not** mixed in; call `GET /coop?course_id=...` separately so visibility-tier authorization stays in one place. `answer_evidence` adds recorded catalog provenance, extracted field quotes, missing fields and source/seed warnings; no raw_text is automatically labeled official. `course_requisites` lists year-scoped clause documents separately; literal credit_hours preserve fixed/fractional/range title evidence without choosing section credits or changing the Course integer field. description keyword evidence is not an interpreted enrollment rule. Read-time program_contexts include only same-edition source-checked plans explicitly naming the course, not personal applicability or merged grades. No edition/path is auto-selected and legacy edges remain unverified.
+     *     Co-op data is **not** mixed in; call `GET /coop?course_id=...` separately so visibility-tier authorization stays in one place. `answer_evidence` adds recorded catalog provenance, extracted field quotes, missing fields and source/seed warnings; no raw_text is automatically labeled official. `course_requisites` lists year-scoped clause documents separately; literal credit_hours preserve fixed/fractional/range title evidence without choosing section credits or changing the Course integer field. description keyword evidence is not an interpreted enrollment rule. Read-time program_contexts include only same-edition source-checked plans explicitly naming the course, not personal applicability or merged grades. No edition/path is auto-selected and legacy edges remain unverified. `class_schedule` lists the classes on the university's public schedule for one term (`checked_on` says when it was read) and the earlier terms with a class; no seats or instructors, and null when this site has no schedule data.
      */
     get: operations['get_course_course__course_id__get'];
     put?: never;
@@ -669,6 +669,75 @@ export interface components {
       role: 'user' | 'assistant';
     };
     /**
+     * ClassMeeting
+     * @description One weekly time. `dates` is set when the schedule lists single days instead of a weekly class (8 = eight days).
+     *     中文：每周的一个上课时间。课表列的是单独几天而不是每周上课时，`dates` 写有几天。
+     */
+    ClassMeeting: {
+      /** Begin */
+      begin: string;
+      /** Dates */
+      dates: number | null;
+      /** Days */
+      days: string;
+      /** End */
+      end: string;
+    };
+    /**
+     * ClassSection
+     * @description Classes of one course that are alike in everything below; `count` says how many. `title`: the class's own title;
+     *     an API answer leaves it out when it is just the course's name (special topics name each class). `starts_on`/`ends_on`
+     *     only when not the term's dates (half-term courses). No meetings: the schedule gives no set time.
+     *     中文：同一门课里下面各项都一样的班，`count` 是几个。`title` 是这个班自己的题目，跟课名一样时接口不给（专题课每个班有
+     *     自己的题目）。起止日期只在跟学期不同时有（半学期的课）。没有 meetings 就是课表没写固定时间。
+     */
+    ClassSection: {
+      /** Campus */
+      campus: string;
+      /**
+       * Count
+       * @default 1
+       */
+      count: number;
+      /** Ends On */
+      ends_on: string | null;
+      /** Meetings */
+      meetings: components['schemas']['ClassMeeting'][];
+      /**
+       * Mode
+       * @enum {string}
+       */
+      mode:
+        'in_person' | 'hybrid' | 'online' | 'recorded' | 'live_cast' | 'other';
+      /** Starts On */
+      starts_on: string | null;
+      /** Title */
+      title: string | null;
+    };
+    /**
+     * ClassTerm
+     * @description The current term with the dates most of its classes run. 中文：当前学期，日期取大多数班的起止。
+     */
+    ClassTerm: {
+      /**
+       * Ends On
+       * Format: date
+       */
+      ends_on: string;
+      /**
+       * Season
+       * @enum {string}
+       */
+      season: 'winter' | 'spring' | 'summer' | 'fall';
+      /**
+       * Starts On
+       * Format: date
+       */
+      starts_on: string;
+      /** Year */
+      year: number;
+    };
+    /**
      * CoopOut
      * @description Co-op view returned by GET /coop. Mirrors CoopExperience minus
      *     contributor_user_id / redaction_audit (internal audit fields, not for
@@ -798,6 +867,7 @@ export interface components {
       answer_evidence?: components['schemas']['CourseAnswerEvidence'];
       /** Career Relevance */
       career_relevance?: string[];
+      class_schedule?: components['schemas']['CourseScheduleOut'] | null;
       /** Controversial Signals */
       controversial_signals?: string[];
       /**
@@ -861,6 +931,24 @@ export interface components {
       updated_at?: string;
       /** Workload Hours Per Week */
       workload_hours_per_week?: number | null;
+    };
+    /**
+     * CourseOffer
+     * @description How many classes one course has this term, by place; all 0 means none on the schedule. `last`: its latest earlier
+     *     term. 中文：一门课这学期在各处有几个班；全是 0 就是课表上没有。`last` 是最近一次开的学期。
+     */
+    CourseOffer: {
+      /** Arranged */
+      arranged: number;
+      /** Boston */
+      boston: number;
+      /** Elsewhere */
+      elsewhere: number;
+      last: components['schemas']['PastTerm'] | null;
+      /** Online */
+      online: number;
+      /** Title */
+      title: string | null;
     };
     /** CoursePlacement */
     CoursePlacement: {
@@ -1052,6 +1140,30 @@ export interface components {
       url: string;
     };
     /**
+     * CourseScheduleOut
+     * @description One course page. No sections and `arranged` 0: no class on the schedule this term.
+     *     中文：课程页用。没有 sections、`arranged` 又是 0，就是这学期课表上没有班。
+     */
+    CourseScheduleOut: {
+      /** Arranged */
+      arranged: number;
+      /**
+       * Checked On
+       * Format: date
+       */
+      checked_on: string;
+      /** Ended */
+      ended: boolean;
+      /** Past */
+      past: components['schemas']['PastTerm'][];
+      past_since: components['schemas']['TermRef'] | null;
+      /** Sections */
+      sections: components['schemas']['ClassSection'][];
+      /** Source Url */
+      source_url: string;
+      term: components['schemas']['ClassTerm'];
+    };
+    /**
      * CurriculumCourseOut
      * @description One course inside a semester group, display fields resolved from
      *     the catalog. Edges whose course_id is missing from `courses` (dangling
@@ -1173,6 +1285,7 @@ export interface components {
     DraftCheckOut: {
       /** Added */
       added: string[];
+      class_schedule: components['schemas']['PlanScheduleOut'] | null;
       /** Courses */
       courses: components['schemas']['DraftCourse'][];
       /** Notices */
@@ -1524,6 +1637,21 @@ export interface components {
       /** User Id */
       user_id: string;
     };
+    /**
+     * PastTerm
+     * @description An earlier term in which the course had classes, and where. 中文：以前开过这门课的学期，和在哪儿开的。
+     */
+    PastTerm: {
+      /** Places */
+      places: ('boston' | 'online' | 'elsewhere' | 'arranged')[];
+      /**
+       * Season
+       * @enum {string}
+       */
+      season: 'winter' | 'spring' | 'summer' | 'fall';
+      /** Year */
+      year: number;
+    };
     /** PlanPolicyLink */
     PlanPolicyLink: {
       /** Campus */
@@ -1575,6 +1703,29 @@ export interface components {
        * @constant
        */
       status_code: 409;
+    };
+    /**
+     * PlanScheduleOut
+     * @description For a set of course codes: every code the plan names (or the draft holds), and for the plan's open lists ("any
+     *     INFO course") the codes that do have a class this term. 中文：一批课号的情况：方案点名的（或草案里的）每个课号；方案里
+     *     开放的候选（「任选 INFO 课」）只列这学期有班的。
+     */
+    PlanScheduleOut: {
+      /**
+       * Checked On
+       * Format: date
+       */
+      checked_on: string;
+      /** Courses */
+      courses: {
+        [key: string]: components['schemas']['CourseOffer'];
+      };
+      /** Ended */
+      ended: boolean;
+      past_since: components['schemas']['TermRef'] | null;
+      /** Source Url */
+      source_url: string;
+      term: components['schemas']['ClassTerm'];
     };
     /** PlanSelection */
     PlanSelection: {
@@ -1680,6 +1831,7 @@ export interface components {
     };
     /** ProgramCurriculumOut */
     ProgramCurriculumOut: {
+      class_schedule?: components['schemas']['PlanScheduleOut'] | null;
       /** Full Name */
       full_name: string;
       /** Notes */
@@ -2290,6 +2442,20 @@ export interface components {
       sha256: string;
       /** Url */
       url: string;
+    };
+    /**
+     * TermRef
+     * @description A term by season and calendar year; the quarters and part-summers of one season count as one term.
+     *     中文：学期，用季节加年份表示；同一季里的短学期、暑期各段都算一个学期。
+     */
+    TermRef: {
+      /**
+       * Season
+       * @enum {string}
+       */
+      season: 'winter' | 'spring' | 'summer' | 'fall';
+      /** Year */
+      year: number;
     };
     /**
      * Textbook

@@ -129,6 +129,11 @@ class Settings(BaseSettings):
     program_policy_bundle_path: Path = PROJECT_ROOT / "data/program_policy_seed/boston_2026_2027_evidence.json"
     program_policy_source_dir: Path | None = None
     program_catalog_source_dir: Path | None = None
+    # The class-schedule file (scripts/class_schedule.py writes it). Unset: class_schedule.json next to the SQLite file.
+    # No file means no class times anywhere, not an error; replacing it needs no restart.
+    # 中文：课表文件（scripts/class_schedule.py 生成）。不设就是 SQLite 旁边的 class_schedule.json。没有这个文件就哪里都不
+    # 显示开课情况，不算出错；换文件不用重启。
+    class_schedule_path: Path | None = None
 
     # === Embedding ===
     # 中文:嵌入模型相关配置。

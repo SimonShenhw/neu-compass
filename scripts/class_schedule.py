@@ -1,0 +1,104 @@
+"""Fetch the public class schedule and write the file the site reads. Never touches a database or a server.
+
+Run:
+    python scripts/class_schedule.py fetch 202730 202710 --raw-dir DIR   # save the terms' pages (about 20 requests each)
+    python scripts/class_schedule.py build 202730 --raw-dir DIR --out class_schedule.json
+
+`fetch` saves each term under DIR/<term>/<today>/, one request a second, and goes on where it stopped when run again the
+same day. A new day is a new folder; the old ones stay. `build` takes the newest complete folder of every term up to the
+one named, checks the result and replaces --out in one step. When --out already holds the same term with clearly more
+courses, the new data is probably cut short and is refused; --allow-fewer replaces it anyway. The report on stdout is
+JSON. Codes: 202730 is Spring 2027, 202710 Fall 2026, 202650 Summer 2026.
+
+中文：抓学校公开的课表，写出网站要读的文件。不碰数据库，不碰服务器。`fetch` 把每个学期存到 DIR/<学期>/<当天日期>/，一秒
+一次请求，同一天重跑会接着抓；换一天就是新文件夹，旧的留着。`build` 取每个学期最新的一份完整数据（不晚于写明的那个学期），核过
+再一步换掉 --out。原来的文件是同一学期、课明显更多时，新数据多半没抓全，拒绝；--allow-fewer 照样换。标准输出是 JSON 报告。
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sys
+from datetime import date
+from pathlib import Path
+
+import httpx
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+from schemas.class_schedule import ClassSchedule  # noqa: E402
+from scrapers.class_schedule import DONE, build_schedule, fetch_term  # noqa: E402
+
+# A refresh loses a few classes; losing a tenth of the courses means pages are missing.
+# 中文：正常更新只会少几个班；课少了一成，多半是没抓全。
+SMALLEST_SHARE = 0.9
+
+
+def fetch(raw_dir: Path, terms: list[str], *, today: date | None = None, **options) -> dict[str, int]:
+    day = today or date.today()
+    return {term: fetch_term(term, raw_dir / term / day.isoformat(), today=day, **options) for term in terms}
+
+
+def newest_folders(raw_dir: Path, current: str) -> list[Path]:
+    """The newest complete folder of each term up to `current`. 中文：不晚于 `current` 的每个学期最新的一份完整数据。"""
+    newest = {}
+    for done in sorted(raw_dir.glob(f"20[0-9][0-9][0-9][0-9]/*/{DONE}")):
+        if done.parent.parent.name <= current or done.parent.parent.name[:4] == current[:4]:
+            newest[done.parent.parent.name] = done.parent
+    return list(newest.values())
+
+
+def with_classes(schedule: ClassSchedule) -> int:
+    return sum(bool(course.sections or course.arranged) for course in schedule.courses.values())
+
+
+def build(raw_dir: Path, current: str, out: Path, *, allow_fewer: bool = False) -> dict:
+    schedule = build_schedule(newest_folders(raw_dir, current), current)
+    previous = ClassSchedule.model_validate_json(out.read_bytes()) if out.exists() else None
+    if previous and previous.term.order() == schedule.term.order() and not allow_fewer:
+        if with_classes(schedule) < SMALLEST_SHARE * with_classes(previous):
+            raise ValueError(f"Only {with_classes(schedule)} courses have classes, {with_classes(previous)} before; "
+                             "nothing was replaced (--allow-fewer replaces it anyway)")
+    data = schedule.model_dump_json(exclude_none=True).encode("utf-8")
+    ClassSchedule.model_validate_json(data)  # What the site will do with it. 中文：网站就是这样读它的。
+    partial = out.with_name(out.name + ".tmp")
+    partial.write_bytes(data)
+    os.replace(partial, out)
+    return {"term": schedule.term.name, "starts_on": str(schedule.term.starts_on), "ends_on": str(schedule.term.ends_on),
+            "checked_on": str(schedule.checked_on), "past_terms": [term.name for term in schedule.past_terms],
+            "courses": len(schedule.courses), "courses_with_classes": with_classes(schedule),
+            "classes": sum(item.count for course in schedule.courses.values() for item in course.sections)
+            + sum(course.arranged for course in schedule.courses.values()),
+            "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def cli(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    fetching = commands.add_parser("fetch", help="save the public pages of one or more terms")
+    fetching.add_argument("terms", nargs="+", metavar="TERM")
+    building = commands.add_parser("build", help="turn the saved pages into the file the site reads")
+    building.add_argument("current", metavar="TERM", help="the term whose classes are listed")
+    building.add_argument("--out", type=Path, required=True)
+    building.add_argument("--allow-fewer", action="store_true", help="replace a file that has clearly more courses")
+    for command in (fetching, building):
+        command.add_argument("--raw-dir", type=Path, required=True)
+    args = parser.parse_args(argv)
+    try:
+        report = (fetch(args.raw_dir, args.terms) if args.command == "fetch"
+                  else build(args.raw_dir, args.current, args.out, allow_fewer=args.allow_fewer))
+    except (OSError, ValueError, RuntimeError, KeyError, httpx.HTTPError) as exc:
+        print(f"{type(exc).__name__}: {str(exc)[:300]}", file=sys.stderr)
+        return 1
+    print(json.dumps(report, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(cli())

@@ -25,6 +25,7 @@ from pydantic import (
 
 from schemas.answer_evidence import CourseAnswerEvidence, PlanContext
 from schemas.coop import Industry
+from schemas.class_schedule import CourseScheduleOut
 from schemas.course import Course, InstructorContact
 from schemas.course_program_context import CoursePlacement
 from schemas.course_requisite_document import CourseRequisiteListing
@@ -201,6 +202,9 @@ class CourseDetailOut(Course):
     prerequisites: list[CoursePrereqOut] = Field(default_factory=list)
     answer_evidence: CourseAnswerEvidence = Field(default_factory=CourseAnswerEvidence)
     course_requisites: CourseRequisiteListing = Field(default_factory=CourseRequisiteListing)
+    # None: this site has no class schedule at the moment, which says nothing about the course.
+    # 中文：None 是本站现在没有课表，不说明这门课开不开。
+    class_schedule: CourseScheduleOut | None = None
 
     @field_serializer("instructor_contact")
     def public_instructor(self, contact: InstructorContact | None) -> InstructorNameOut | None:
