@@ -99,6 +99,15 @@ it('each course of the draft says what this term’s schedule has, and nothing e
   );
   rerender(
     <PlanDraft
+      {...draftProps(undefined, {
+        answer: { ...answer, courses: [], added: [] },
+      })}
+    />,
+  );
+  expect(texts(container)).toContain('已填 0/20 门（不区分已修与打算修）');
+  expect(texts(container)).not.toContain(note);
+  rerender(
+    <PlanDraft
       {...draftProps(undefined, { answer: { ...answer, class_schedule: {} } })}
     />,
   );

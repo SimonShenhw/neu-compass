@@ -48,9 +48,9 @@ def _class(section: ClassSection) -> str:
 
 def schedule_facts(schedule: ClassSchedule, *, today: date, asked: Iterable[str] = ()) -> dict[str, str | dict]:
     """The prompt's own section: which term, and where the student looks for what this site lacks. `asked`: codes in the
-    message that this site's catalog lacks but the schedule has; their classes are all that can be said about them.
-    中文：提示词里单独一节：是哪个学期、什么时候查的、本站没有的去哪儿看。`asked` 是学生点了课号、本站目录里没有、课表上却有的
-    课，关于它们能说的只有这些班。"""
+    message that this site's catalog lacks; of those on the schedule, their classes are all that can be said.
+    中文：提示词里单独一节：是哪个学期、什么时候查的、本站没有的去哪儿看。`asked` 是学生写了、本站目录里没有的课号；其中
+    课表上有的，能说的也只有这些班。"""
     info = schedule_info(schedule, today=today)
     state = "over" if info.ended else "running now" if info.term.starts_on <= today else "not started yet"
     facts = {"term": info.term.name, "classes_run": f"{info.term.starts_on} to {info.term.ends_on}, {state}",

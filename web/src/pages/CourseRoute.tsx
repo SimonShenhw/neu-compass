@@ -54,7 +54,7 @@ function Retry({ onRetry }: { onRetry: () => void }) {
 // codes open a course by another code. The shell gives a new address its page's own title in a layout effect (AppShell),
 // so before this effect and before its cleanup. The cleanup puts that title back when the course goes and the address
 // stays (gone after a refresh, or another course under the same code), not over a new address's own.
-function useCourseTitle(code: string | null) {
+function useCourseTitle(code: string | null | undefined) {
   const { pathname } = useLocation();
   useEffect(() => {
     if (!code) return;
@@ -173,8 +173,8 @@ function CoursePanel({
   const panel = useRef<HTMLDivElement>(null);
   const keepFocus = () => panel.current?.focus({ preventScroll: true });
   const resolved = known === null ? shownData(resolve) : undefined;
-  const scheduled = resolved?.matches.length === 0 ? resolved.scheduled : null;
-  useCourseTitle(scheduled?.code ?? null);
+  const scheduled = resolved?.scheduled;
+  useCourseTitle(scheduled?.code);
   let content;
   if (known !== null)
     content = (

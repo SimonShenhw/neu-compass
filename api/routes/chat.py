@@ -329,11 +329,10 @@ def chat(
         # One placement result feeds the prompt and the meta, so the model and the evidence panel get the same positions.
         # 中文：提示词和 meta 用同一份课程位置结果，模型和证据面板拿到的位置相同。
         plan_context = build_plan_context(plan, [hit.course for hit in hits]) if plan is not None else None
-        # Courses named by code that the catalog lacks but the schedule has (new ones, special topics).
-        # 中文：学生点了课号、目录里没有、课表上却有的课（新课、专题课）。
+        # Codes in the question that the catalog lacks; the prompt gives the classes of those on the schedule (new
+        # courses, special topics). 中文：问题里写了、本站目录却没有的课号；课表上有的（新课、专题课），提示词里给出它的班。
         asked_codes = [code for code in course_code_candidates(unicodedata.normalize("NFKC", req.query))
-                       if schedule is not None and code in schedule.courses
-                       and not normalize_query_to_course_ids(code, alias_repo=alias_repo)]
+                       if schedule is not None and not normalize_query_to_course_ids(code, alias_repo=alias_repo)]
         prompt = None if tokens is not None else build_prompt(
             req.query, hits,
             history=[t.model_dump() for t in req.history],

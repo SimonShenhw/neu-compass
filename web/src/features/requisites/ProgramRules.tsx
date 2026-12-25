@@ -151,7 +151,7 @@ function OpenPool({
         </summary>
         <ul>
           <li>
-            方案别处写过的课不列在这里，也不列只在别的校区有班的；哪些能算进这一组，问项目。
+            只列波士顿和线上有班的，方案别处写过的课不重复列；哪些能算进这一组，问项目。
           </li>
           <OfferLists codes={codes} schedule={schedule} />
         </ul>

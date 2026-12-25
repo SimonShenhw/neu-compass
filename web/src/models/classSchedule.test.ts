@@ -108,6 +108,7 @@ describe('what counts as a schedule', () => {
     ['courses.CS 5010.arranged', null],
     ['courses.CS 5010.last', undefined],
     ['courses.CS 5010.last', { season: 'fall' }],
+    ['courses.CS 5010.coop', undefined],
   ])('%s = %j makes a plan’s answer none', (path, value) => {
     expect(parsePlanSchedule(edited(plan, path, value))).toBeNull();
   });

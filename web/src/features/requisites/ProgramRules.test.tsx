@@ -112,7 +112,7 @@ const items = (root: Element) =>
     return own.textContent;
   });
 const POOL_NOTE =
-  '方案别处写过的课不列在这里，也不列只在别的校区有班的；哪些能算进这一组，问项目。';
+  '只列波士顿和线上有班的，方案别处写过的课不重复列；哪些能算进这一组，问项目。';
 const read = (courses: Parameters<typeof planSchedule>[0]) =>
   parsePlanSchedule(planSchedule(courses));
 it('with a schedule each course says whether it has classes, in words', () => {
