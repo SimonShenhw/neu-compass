@@ -74,9 +74,7 @@ def select_classes(schedule: ClassSchedule, node: RequirementNode, named: set[st
         if code not in node.excluded_course_codes:
             groups.setdefault(_group(course_offer(schedule, code)), []).append(code)
     for code in open_pool_codes(schedule, node, named):
-        group = _group(course_offer(schedule, code))
-        if group in ("boston", "online_not_boston"):
-            groups.setdefault(f"also_by_prefix_or_range_{group}", []).append(code)
+        groups.setdefault(f"also_by_prefix_or_range_{_group(course_offer(schedule, code))}", []).append(code)
     order = ("boston", "online_not_boston", "also_by_prefix_or_range_boston",
              "also_by_prefix_or_range_online_not_boston", "other_campuses_only", "arranged_one_by_one", "none")
     return {group: ", ".join(groups[group]) for group in order if group in groups}

@@ -113,9 +113,10 @@ def plan_nodes(node: RequirementNode) -> Iterator[RequirementNode]:
 
 
 def named_codes(root: RequirementNode) -> set[str]:
-    """Every course a plan names. 中文：方案点了名的课。"""
+    """Every course a plan names, the ones it rules out too, as schemas/course_program_context.py's explicitly_named.
+    中文：方案点到的每门课，写明不算的也在内，和 explicitly_named 一样。"""
     return {code for node in plan_nodes(root)
-            for code in ([node.course_code] if node.course_code else set(node.course_codes) - set(node.excluded_course_codes))}
+            for code in (node.course_code, *node.course_codes, *node.excluded_course_codes) if code}
 
 
 def open_pool_codes(schedule: ClassSchedule, node: RequirementNode, named: set[str]) -> list[str]:
@@ -126,9 +127,8 @@ def open_pool_codes(schedule: ClassSchedule, node: RequirementNode, named: set[s
     没有学分的讨论课、实验课，和论文、独立研究这类单独安排的也不算。"""
     if not (node.subject_codes or node.course_ranges):
         return []
-    left_out = named | set(node.excluded_course_codes)
     return sorted(code for code, course in schedule.courses.items()
-                  if course.sections and course.credits != 0 and code not in left_out and number_of(code) >= GRADUATE_NUMBER
+                  if course.sections and course.credits != 0 and code not in named and number_of(code) >= GRADUATE_NUMBER
                   and (code.split()[0] in node.subject_codes or any(span.contains(code) for span in node.course_ranges)))
 
 
@@ -141,5 +141,7 @@ def plan_schedule(schedule: ClassSchedule, plans: Iterable[ProgramPlan], *, toda
     codes: set[str] = set()
     for plan in plans:
         named = named_codes(plan.requirements)
-        codes |= named.union(*(open_pool_codes(schedule, node, named) for node in plan_nodes(plan.requirements)))
+        for node in plan_nodes(plan.requirements):
+            codes.update([node.course_code] if node.course_code else set(node.course_codes) - set(node.excluded_course_codes))
+            codes.update(open_pool_codes(schedule, node, named))
     return codes_schedule(schedule, codes, today=today)

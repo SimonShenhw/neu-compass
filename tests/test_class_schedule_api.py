@@ -213,6 +213,9 @@ CS = ["CS 5002", "CS 5800", "CS 5870", "CS 6140"]  # The graduate CS courses wit
     ({"subject_codes": ["CS"]}, [RequirementNode(kind="course", label="Core", course_code="CS 5800")],
      ["CS 5002", "CS 5870", "CS 6140"]),
     ({"subject_codes": ["CS"]}, [select(course_codes=["CS 6140", "CS 5002"])], ["CS 5800", "CS 5870"]),
+    # Ruled out by another list: as the site's own rule, never offered as an open choice. 中文：别的列表写明不算的，也不当成可选。
+    ({"subject_codes": ["CS"]}, [select(course_ranges=[CourseRange(start="CS 5801", end="CS 5899")], excluded_course_codes=["CS 5870"])],
+     ["CS 5002", "CS 5800", "CS 6140"]),
 ])
 def test_an_open_pool_leaves_out_every_course_the_plan_names(pool, elsewhere, codes):
     node = select(**pool)

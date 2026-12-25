@@ -139,11 +139,13 @@ def test_plan_courses_are_sorted_by_where_they_have_a_class(plan):
 
 def test_open_pool_needs_a_prefix_or_range_and_a_graduate_number(plan):
     named = named_codes(plan.requirements)
-    assert named == {"ZZ 5010", "ZZ 6100", "ZZ 6200", "ZZ 6300", "ZZ 7000", "ZZ 7990", "ZZ 9999"}
+    # What a list rules out counts as named. 中文：某一组写明不算的课也算点过名。
+    assert named == {"ZZ 5010", "ZZ 6100", "ZZ 6200", "ZZ 6300", "ZZ 7000", "ZZ 7300", "ZZ 7990", "ZZ 9999"}
     pools = {node.label: open_pool_codes(SCHEDULE, node, named) for node in plan.requirements.children[-1].children}
     assert pools == {"Named": [], "Open": ["ZZ 7100", "ZZ 7200"]}
     prefix = RequirementNode(kind="select", label="Any ZZ", min_credits=4, subject_codes=["ZZ"])
-    assert open_pool_codes(SCHEDULE, prefix, named) == ["ZZ 7100", "ZZ 7200", "ZZ 7300"]
+    assert open_pool_codes(SCHEDULE, prefix, named) == ["ZZ 7100", "ZZ 7200"]
+    assert open_pool_codes(SCHEDULE, prefix, named - {"ZZ 7300"}) == ["ZZ 7100", "ZZ 7200", "ZZ 7300"]
     undergraduate = SCHEDULE.model_copy(update={"courses": {"ZZ 4999": SCHEDULE.courses["ZZ 7100"]}})
     assert open_pool_codes(undergraduate, prefix, named) == []
 

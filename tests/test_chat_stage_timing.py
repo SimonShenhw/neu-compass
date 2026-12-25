@@ -98,6 +98,29 @@ def test_a_complete_answer_logs_retrieval_first_token_and_total_once(api_client,
     assert _timing(entries) == _expected(250.0, 750.0, 3750.0, None, None)
 
 
+def test_the_line_says_which_model_answered_and_how_much_it_thought(api_client, monkeypatch):
+    """Read when the answer ends, cut short or not: the counts come with the last chunks. 中文：回答结束时才读，中途断开也读：
+    用量是跟着最后几块来的。"""
+    clock = _clock(monkeypatch)
+
+    class Stream:
+        def __init__(self, cut: bool) -> None:
+            self.cut, self.log_fields = cut, {}
+
+        def __iter__(self):
+            clock.now += 0.5
+            yield "first"
+            self.log_fields.update(model_version="gemini-9-test", thinking_tokens=40)
+            if self.cut:
+                raise GeminiError("synthetic upstream failure", kind="stream_interrupted")
+
+    model = {"model_version": "gemini-9-test", "thinking_tokens": 40}
+    for cut, failure in ((False, (None, None)), (True, ("answer", "upstream_error"))):
+        _model(api_client, lambda prompt, cut=cut: Stream(cut))
+        _, entries = _post(api_client)
+        assert _timing(entries) == {**_expected(250.0, 750.0, 750.0, *failure), **model}
+
+
 def test_an_answer_without_tokens_or_error_has_no_first_token_and_no_failure(api_client, monkeypatch):
     clock = _clock(monkeypatch)
 

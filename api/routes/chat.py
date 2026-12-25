@@ -135,12 +135,14 @@ def _log_chat_timing(
     first_token_at: float | None,
     failed_stage: str | None,
     error_type: str | None,
+    model: dict[str, Any] | None = None,
 ) -> None:
     """One line per /chat answer: how long retrieval and the first token took, how long the whole
-    answer took, and in which stage it failed (if it failed at all). Logs only — nothing is stored.
+    answer took, and in which stage it failed (if it failed at all). `model`: which model answered and how much it
+    thought, when it said so. Logs only — nothing is stored.
 
-    中文：每次 /chat 回答记一行：检索耗时、首字耗时、整体耗时，以及在哪一阶段失败（若失败）。
-    只写日志，不进数据库。
+    中文：每次 /chat 回答记一行：检索耗时、首字耗时、整体耗时，以及在哪一阶段失败（若失败）；`model` 是哪个型号答的、想了
+    多少，模型说了才有。只写日志，不进数据库。
     """
     now = time.perf_counter()
     log.info(
@@ -150,6 +152,7 @@ def _log_chat_timing(
         total_ms=round((now - started) * 1000, 2),
         failed_stage=failed_stage,
         error_type=error_type,
+        **(model or {}),
     )
 
 
@@ -384,14 +387,18 @@ def chat(
         _log_chat_timing(started, retrieval_ms, None, "retrieval", "internal_error")
         raise
 
+    stream: Iterator[str] | None = None
+
     def answer_chunks() -> Iterator[str]:
+        nonlocal stream
         if tokens is not None:
             yield from tokens
             return
         if prefix:
             yield prefix
         assert prompt is not None
-        yield from stream_fn(prompt)
+        stream = stream_fn(prompt)
+        yield from stream
 
     def event_stream() -> Iterator[bytes]:
         yield meta_line
@@ -462,7 +469,8 @@ def chat(
                     "plan": plan_selection(plan) if plan else None,
                 })
                 feedback_receipt = _store_completed_answer(conn, query_log_id, answer, effective)
-        _log_chat_timing(started, retrieval_ms, first_token_at, failed_stage, failure_type)
+        _log_chat_timing(started, retrieval_ms, first_token_at, failed_stage, failure_type,
+                         getattr(stream, "log_fields", None))
         done: dict[str, Any] = {"type": "done"}
         if feedback_receipt is not None:
             done['feedback'] = feedback_receipt
