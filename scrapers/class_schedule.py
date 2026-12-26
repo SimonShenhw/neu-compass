@@ -163,32 +163,34 @@ def _place(row: dict[str, Any]) -> Place:
     return "arranged" if one_by_one and not any(map(_slot, _times(row))) else place_of(campus)
 
 
+_WEEK = timedelta(days=7)
+
+
 def _few_dates(days: str, blocks: list[tuple[date, date]]) -> int | None:
-    """How many dates a class meets on, when it has single days, or several blocks of less than a week: two weekends a
-    fortnight apart are not every weekend between them. None for a class that meets week after week.
-    中文：只有单独几天、或者分成几段而每段都不到一星期的班，一共上几天：隔一周的两个周末，不是中间每个周末都上。每周都上的
-    给 None。"""
-    if any(last - first >= timedelta(days=7) for first, last in blocks) or (
-            len(blocks) == 1 and blocks[0][0] < blocks[0][1]):
+    """How many dates a time is for, when each of its blocks is shorter than a week (an exam, two weekends): a fortnight
+    apart, they are not every weekend in between. None when it goes on week after week, or its days never come.
+    中文：每段都不到一星期的（一场考试、两个周末），数一共上几天：隔一周的两个周末，不是中间每个周末都上。每周都上的给 None，
+    那几天里根本没有写的星期几，也给 None。"""
+    if any(last - first >= _WEEK for first, last in blocks):
         return None
     dates = {first + timedelta(days=n) for first, last in blocks for n in range((last - first).days + 1)}
-    return max(len(blocks), sum(WEEKDAYS[day.weekday()] in days for day in dates))
+    return sum(WEEKDAYS[day.weekday()] in days for day in dates) or None
 
 
 def _section(row: dict[str, Any], term_dates: tuple[date, date]) -> ClassSection:
     blocks: dict[tuple[str, str, str], list[tuple[date, date]]] = defaultdict(list)
-    spans, single_days = [], []
+    weekly, short = [], []
     for item in _times(row):
         first, last = _dates(item)
-        (single_days if first == last else spans).append((first, last))
+        (weekly if last - first >= _WEEK else short).append((first, last))
         if slot := _slot(item):
             blocks[slot].append((first, last))
     meetings = [ClassMeeting(days=days, begin=begin, end=end, dates=_few_dates(days, own))
                 for (days, begin, end), own in blocks.items()]
     meetings.sort(key=lambda item: (WEEKDAYS.index(item.days[0]), item.begin, item.days, item.end))
-    # Single days (an exam) say when a class runs only when it has nothing else: two weekends are not the whole term.
-    # 中文：有每周的课时，单独的日子（考试）不算起止；只有单独几天的班才看它们，两个周末不等于整个学期。
-    runs = spans or single_days
+    # Less than a week (an exam) says when a class runs only when it has nothing else: two weekends are not the term.
+    # 中文：有每周的课时，不到一星期的（考试）不算起止；只有这种的班才看它们，两个周末不等于整个学期。
+    runs = weekly or short
     span = (min(first for first, _ in runs), max(last for _, last in runs)) if runs else term_dates
     own_dates = {} if span == term_dates else {"starts_on": span[0], "ends_on": span[1]}
     return ClassSection(campus=_campus(row), mode=_MODES.get(row["instructionalMethod"], "other"),

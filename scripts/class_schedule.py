@@ -86,11 +86,13 @@ def build(raw_dir: Path, current: str, out: Path, *, allow_fewer: bool = False) 
             raise ValueError(f"{why}; nothing was replaced (--allow-fewer replaces it anyway)")
     data = schedule.model_dump_json(exclude_none=True).encode("utf-8")
     partial = out.with_name(out.name + ".tmp")
-    partial.write_bytes(data)
-    if ClassScheduleReader(partial).read() is None:  # As the site will read it. 中文：用网站自己的读法先读一遍。
-        partial.unlink()
-        raise ValueError("The site would not read this file; nothing was replaced")
-    os.replace(partial, out)
+    try:
+        partial.write_bytes(data)
+        if ClassScheduleReader(partial).read() is None:  # As the site will read it. 中文：用网站自己的读法先读一遍。
+            raise ValueError("The site would not read this file; nothing was replaced")
+        os.replace(partial, out)
+    finally:
+        partial.unlink(missing_ok=True)
     return {"term": schedule.term.name, "starts_on": str(schedule.term.starts_on), "ends_on": str(schedule.term.ends_on),
             "checked_on": str(schedule.checked_on), "past_terms": [term.name for term in schedule.past_terms],
             "courses": len(schedule.courses), "courses_with_classes": with_classes(schedule),

@@ -164,9 +164,10 @@ _SCHEDULE_RULES = """- class_schedule, classes and class_times come from the uni
 - Use them only when the student asks when, where or how a course is taught, what runs in a term, or for courses to
   take, also for a topic or a goal: then say which of the courses you suggest have a class that term. A question only
   about what a course covers, its difficulty or prerequisites, credits or what the plan requires gets none of them: no
-  term, class or time. If no term is named, answer for this one and name it. Boston classes first, then online ones;
-  other campuses only if asked, or if there is nothing else. Asked what runs, list every course that fits, each with
-  its code and name, up to about 20 (a Markdown list is fine here); beyond that say there are more.
+  term, class or time. An answer that does use them names the term: this one, unless the student named another. Boston
+  classes first, then online ones; other campuses only if asked, or if there is nothing else. Asked what runs, list
+  every course that fits, each with its code and name, up to about 20 (a Markdown list is fine here); beyond that say
+  there are more.
 - Asked what clashes, or what fits an evening, a day or the student's hours, compare the days and times yourself and
   give them. Judge each class on its own: a course fits if one of its classes does, and two classes clash only if they
   share a day, their hours overlap and they run in the same weeks (some have dates of their own). A class with no time

@@ -196,8 +196,9 @@ class ClassSchedule(BaseModel):
 
 
 class ScheduleInfo(BaseModel):
-    """`ended`: the term's last day has passed, so these classes are over. `past_since`: the earliest term covered.
-    中文：`ended` 表示学期最后一天已过，这些班都结束了。`past_since` 是覆盖到的最早学期。"""
+    """`ended`: these classes are over: the term's last day has passed, and for one course its own classes' too.
+    `past_since`: the earliest term covered. 中文：`ended` 表示这些班都结束了：学期最后一天已过；只说一门课时，它自己的班也
+    都过了最后一天。`past_since` 是覆盖到的最早学期。"""
 
     model_config = _STRICT
     term: ClassTerm

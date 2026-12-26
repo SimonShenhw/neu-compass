@@ -285,9 +285,29 @@ WEEKLY = {"days": "MR", "begin": "11:45", "end": "13:25", "dates": None}
                  [{"days": "F", "begin": "09:00", "end": "17:00", "dates": 2},
                   {"days": "SU", "begin": "09:00", "end": "17:00", "dates": 4}], ("2027-01-22", "2027-02-07"),
                  id="two weekends a fortnight apart are not three"),
-    pytest.param([meets("MTWRF", "0900", "1700", "01/18/2027", "01/22/2027")],
-                 [{"days": "MTWRF", "begin": "09:00", "end": "17:00", "dates": None}], ("2027-01-18", "2027-01-22"),
-                 id="one week"),
+    pytest.param([meets("MR", "1145", "1325", "01/13/2027", "03/02/2027"),
+                  one_day("F", "04/30/2027", "0800", "1000")],
+                 [WEEKLY, {"days": "F", "begin": "08:00", "end": "10:00", "dates": 1}], ("2027-01-13", "2027-03-02"),
+                 id="first half and a later exam"),
+    pytest.param([meets("MTWRF", "0900", "1700", "01/18/2027", "01/24/2027")],
+                 [{"days": "MTWRF", "begin": "09:00", "end": "17:00", "dates": 5}], ("2027-01-18", "2027-01-24"),
+                 id="one whole week"),
+    pytest.param([meets("F", "1600", "1800", "01/22/2027", "01/24/2027"),
+                  meets("F", "1630", "1830", "02/05/2027", "02/07/2027")],
+                 [{"days": "F", "begin": "16:00", "end": "18:00", "dates": 1},
+                  {"days": "F", "begin": "16:30", "end": "18:30", "dates": 1}], ("2027-01-22", "2027-02-07"),
+                 id="two weekends at different hours"),
+    pytest.param([meets("F", "1600", "1800", "01/22/2027", "01/24/2027")] * 2
+                 + [one_day("F", day, "1600", "1800") for day in ("02/05/2027", "02/05/2027")],
+                 [{"days": "F", "begin": "16:00", "end": "18:00", "dates": 2}], ("2027-01-22", "2027-02-05"),
+                 id="the same days listed twice"),
+    pytest.param([meets("MR", "1145", "1325"), meets("W", "1145", "1325", "01/13/2027", "01/13/2027"),
+                  meets("F", "1145", "1325", "01/13/2027", "01/15/2027")],
+                 [WEEKLY, {"days": "W", "begin": "11:45", "end": "13:25", "dates": 1},
+                  {"days": "F", "begin": "11:45", "end": "13:25", "dates": 1}], None, id="another day in the first week"),
+    pytest.param([meets("M", "0900", "1000", "01/20/2027", "01/22/2027")],
+                 [{"days": "M", "begin": "09:00", "end": "10:00", "dates": None}], ("2027-01-20", "2027-01-22"),
+                 id="days that never come"),
     pytest.param([meets("MR", "1145", "1325"), one_day("M", "03/01/2027", "1145", "1325"),
                   one_day("M", "03/08/2027", "1145", "1325")],
                  [{"days": "M", "begin": "11:45", "end": "13:25", "dates": 2}, WEEKLY], None, id="makeup days apart"),
@@ -475,6 +495,7 @@ def test_the_file_is_replaced_in_one_step(command, monkeypatch):
     after = command.out.read_bytes()
     code, _, error = command()
     assert code == 1 and "PermissionError" in error and command.out.read_bytes() == after
+    assert [path.name for path in command.out.parent.iterdir()] == ["class_schedule.json"]
 
 
 @pytest.mark.parametrize(("count", "arguments", "code"), [

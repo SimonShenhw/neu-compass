@@ -809,13 +809,13 @@ schedule and not in this site's catalog. Then it is `{code, name, class_schedule
 `class_schedule`; `name` is null when each class has its own title.
 
 Common to all three: `term` (`season`, `year`, the registrar's `code`, `starts_on`, `ends_on`), `ended` (the term is over
-and no newer file came), `checked_on` (the day the public schedule was read), `source_url` (the official schedule) and
+and no newer file came; on a course page, not before the last of the course's own classes is), `checked_on` (the day the public schedule was read), `source_url` (the official schedule) and
 `past_since` (the earliest term covered, or null).
 
 - **Course**: `sections`, the classes alike in campus, `mode` (`in_person`, `hybrid`, `online`, `live_cast`, `other`),
   `title`, `meetings`, `starts_on`/`ends_on`, with `count`. `title` is null when it only repeats the course name; the dates
-  are null when they are the term's. A meeting's `days` are `MTWRFSU` letters (R is Thursday, U is Sunday); its `dates` is set when the
-  schedule lists single days. `arranged` counts work without a set time that is set up one student at a time (thesis, project,
+  are null when they are the term's. A meeting's `days` are `MTWRFSU` letters (R is Thursday, U is Sunday); its `dates`, how many, is set
+  when the schedule lists single days or blocks shorter than a week. `arranged` counts work without a set time that is set up one student at a time (thesis, project,
   co-op). `past` lists the earlier terms with classes, newest first, each with `places` (`boston`, `online`, `elsewhere`,
   `arranged`). `coop`: the code is a co-op registration, which the public schedule often leaves out, so no class says nothing.
 - **Program and draft**: `courses`, a map from course code to `{title, boston, online, elsewhere, arranged, last, coop}`: the

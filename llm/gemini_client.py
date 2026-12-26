@@ -55,6 +55,7 @@ quota retries cost real money. Caller logs + decides.
 
 from __future__ import annotations
 
+import contextlib
 import re
 from collections.abc import Iterator
 from functools import lru_cache
@@ -687,9 +688,10 @@ def _text_chunks(prompt: str, client: _ClientLike | None, model_name: str | None
             f"Gemini stream init failed: {type(e).__name__}: {e}", kind="stream_init_failed"
         ) from e
     finally:
-        close = getattr(stream, "close", None)  # A plain iterator has none. 中文：普通迭代器没有 close。
-        if callable(close):
-            close()
+        # A plain iterator has no close, and one that fails must not spoil an answer already given.
+        # 中文：普通迭代器没有 close；关的时候出错，也不能弄坏已经给出去的回答。
+        with contextlib.suppress(Exception):
+            stream.close()
 
     if not saw_any_text:
         raise GeminiError(

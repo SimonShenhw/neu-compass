@@ -269,6 +269,16 @@ def test_a_cut_stream_still_tells_the_model_and_a_closed_one_closes_geminis() ->
     assert closed == [True, True] and list(stream) == [] and list(upstream) == []
 
 
+def test_a_stream_that_will_not_close_spoils_no_answer() -> None:
+    class Stubborn(list):
+        def close(self) -> None:
+            raise RuntimeError("already closed")
+
+    assert "".join(generate_text_stream("p", client=_FakeClient(Stubborn([_chunk(), _chunk()])))) == "hihi"
+    with pytest.raises(GeminiError, match="no text chunks"):
+        list(generate_text_stream("p", client=_FakeClient(Stubborn())))
+
+
 # === error kinds and log-safe fields ===
 
 def _structured(client: Any) -> Any:
