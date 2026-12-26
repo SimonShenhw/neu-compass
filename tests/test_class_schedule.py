@@ -416,10 +416,14 @@ def test_classes_alike_are_counted_and_the_rest_are_in_a_fixed_order(tmp_path):
 
 
 @pytest.fixture()
-def logs_back():
-    # cli() sends the process's structlog to stderr. 中文：cli() 会把这个进程的 structlog 改到标准错误，测完还原。
+def logs_back(monkeypatch):
+    # cli() sends the process's structlog to stderr. A logger that an earlier test has used keeps the settings of that
+    # moment, so both modules get an unused one. 中文：cli() 会把这个进程的 structlog 改到标准错误，测完还原。前面的测试
+    # 用过的 logger 会一直记着当时的设置，所以给两个模块各换一个没用过的。
     before = structlog.get_config()
     structlog.reset_defaults()
+    monkeypatch.setattr(scraper, "logger", structlog.get_logger("scrapers"))
+    monkeypatch.setattr(reading, "log", structlog.get_logger("neu_compass.class_schedule"))
     yield
     structlog.configure(**before)
 

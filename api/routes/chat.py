@@ -140,12 +140,12 @@ def _log_chat_timing(
 ) -> None:
     """One line per /chat answer: how long retrieval and the first token took, how long the whole
     answer took, and in which stage it failed (if it failed at all). `model`: which model answered and how much it
-    thought, when it said so. Logs only — nothing is stored.
+    thought; null when it did not say. Logs only — nothing is stored.
 
     中文：每次 /chat 回答记一行：检索耗时、首字耗时、整体耗时，以及在哪一阶段失败（若失败）；`model` 是哪个型号答的、想了
-    多少，模型说了才有。只写日志，不进数据库。
+    多少，模型没说就是空。只写日志，不进数据库。
     """
-    now = time.perf_counter()
+    now, model = time.perf_counter(), model or {}
     log.info(
         "chat.timing",
         retrieval_ms=None if retrieval_ms is None else round(retrieval_ms, 2),
@@ -153,7 +153,8 @@ def _log_chat_timing(
         total_ms=round((now - started) * 1000, 2),
         failed_stage=failed_stage,
         error_type=error_type,
-        **(model or {}),
+        model_version=model.get("model_version"),
+        thinking_tokens=model.get("thinking_tokens"),
     )
 
 

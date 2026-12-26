@@ -18,7 +18,8 @@ from api.routes import chat as chat_route
 from llm.gemini_client import GeminiError
 
 EVENT = "chat.timing"
-KEYS = {"event", "log_level", "retrieval_ms", "first_token_ms", "total_ms", "failed_stage", "error_type"}
+KEYS = {"event", "log_level", "retrieval_ms", "first_token_ms", "total_ms", "failed_stage", "error_type", "model_version",
+        "thinking_tokens"}
 CANARY = "zqx7timing"
 QUERY = f"graph algorithms BFS {CANARY}"
 # Every key the meta line can carry at the base; the change adds none.
@@ -76,7 +77,8 @@ def _timing(entries: list[dict]) -> dict:
 
 def _expected(retrieval_ms, first_token_ms, total_ms, failed_stage, error_type) -> dict:
     return {"event": EVENT, "log_level": "info", "retrieval_ms": retrieval_ms, "first_token_ms": first_token_ms,
-            "total_ms": total_ms, "failed_stage": failed_stage, "error_type": error_type}
+            "total_ms": total_ms, "failed_stage": failed_stage, "error_type": error_type,
+            "model_version": None, "thinking_tokens": None}
 
 
 def test_a_complete_answer_logs_retrieval_first_token_and_total_once(api_client, monkeypatch):
