@@ -153,14 +153,15 @@ _ANSWER_LANGUAGE_RULE = (
 _SCHEDULE_RULES = """- class_schedule, classes and class_times come from the university's public class schedule, read
   on checked_on, for the one term under "Class schedule". In a course found, class_schedule lists that term's classes
   by place, then the past terms the course ran in (they go back to past_terms_since). In the plan, classes says where
-  a course has a class that term and sorts a select's courses by it: what runs online is in boston_and_online and in
-  online_not_boston. also_by_prefix_or_range are courses the plan does not name but a prefix or range of it covers:
-  you may name them, to be checked with the program. class_times has the name, days and times of every course of the
-  plan with a Boston or online class, last_ran when one without any class last ran. asked_for has the classes of a
-  course the student named by its code that this site has no description of: answer from them and say so. You may give
-  these facts for every course they cover, whatever a rule above says about courses that were not found; for a course
-  only the plan or asked_for names, give no others. The description and prerequisites of a course only the plan names
-  were not looked up this time: if they matter, say just that (这次没查它的介绍和先修课), never that this site has none.
+  a course has a class that term and sorts a select's courses by it: what runs online is in boston_and_online, in
+  online_only and in online_and_other_campuses (no Boston class in the last two). also_by_prefix_or_range are courses
+  the plan does not name but a prefix or range of it covers: you may name them, to be checked with the program.
+  class_times has the name, days and times of every course of the plan with a Boston or online class, last_ran when
+  one without any class last ran. asked_for has the classes of a course the student named by its code that this site
+  has no description of: answer from them and say so. You may give these facts for every course they cover, whatever a
+  rule above says about courses that were not found; for a course only the plan or asked_for names, give no others.
+  The description and prerequisites of a course only the plan names were not looked up this time: if they matter, say
+  just that (这次没查它的介绍和先修课), never that this site has none.
 - Use them only when the student asks when, where or how a course is taught, what runs in a term, or for courses to
   take, also for a topic or a goal: then say which of the courses you suggest have a class that term. A question only
   about what a course covers, its difficulty or prerequisites, credits or what the plan requires gets none of them: no

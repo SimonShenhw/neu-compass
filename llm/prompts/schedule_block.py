@@ -67,7 +67,10 @@ def schedule_facts(schedule: ClassSchedule, *, today: date, asked: Iterable[str]
     return facts
 
 
-_HERE = ("boston_and_online", "boston_not_online", "online_not_boston")  # What a student in Boston can take. 中文：人在波士顿能上的。
+# What a student in Boston can take. The last two have no Boston class; as one group, "online_not_boston", a course with
+# classes on another campus too was called online only. 中文：人在波士顿能上的。后两组波士顿都没有班；原来合成一组
+# （线上有、波士顿没有），别的校区也有班的课会被说成只有线上。
+_HERE = ("boston_and_online", "boston_not_online", "online_only", "online_and_other_campuses")
 _GROUPS = (*_HERE, "arranged_one_by_one", "other_campuses_only", "none")
 
 
@@ -76,8 +79,10 @@ def _group(offer: CourseOffer) -> str:
     # elsewhere: a student here can set up a project whose only classes are on another campus.
     # 中文：两处都有的单独一组，不然问「哪些能上网课」会漏掉它（12-25 考试考出来的）。单独安排的排在别的校区前面：项目课
     # 就算只有外地开了班，这里的学生也能自己找老师做。
-    if offer.boston or offer.online:
-        return _HERE[0] if offer.boston and offer.online else _HERE[1] if offer.boston else _HERE[2]
+    if offer.boston:
+        return "boston_and_online" if offer.online else "boston_not_online"
+    if offer.online:
+        return "online_and_other_campuses" if offer.elsewhere else "online_only"
     return "arranged_one_by_one" if offer.arranged else "other_campuses_only" if offer.elsewhere else "none"
 
 
@@ -146,7 +151,10 @@ def course_classes(schedule: ClassSchedule, code: str, name: str | None, *, toda
         if section.place == "elsewhere" and section.campus != NOT_STATED:
             campuses[section.campus] = campuses.get(section.campus, 0) + section.count
     if campuses:
-        result["other_campuses"] = ", ".join(f"{campus} ({count})" for campus, count in campuses.items())
+        # Said outright, or the answer treats these classes as if there were none ("to avoid 3 days a week, take it online").
+        # 中文：写明没给时间，不然回答会当这些班不存在（「不想一周来三天，只能上网课」）。
+        result["other_campuses"] = (", ".join(f"{campus} ({count})" for campus, count in campuses.items())
+                                    + "; their days and times are not shown here")
     if found.arranged:
         result["arranged_one_by_one"] = "yes"
     if not result:

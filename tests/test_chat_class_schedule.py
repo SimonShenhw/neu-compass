@@ -113,7 +113,7 @@ def test_prompt_with_a_schedule_says_which_term_and_where_the_rest_is(plan):
     assert rules.count(chat_v4._SCHEDULE_RULES) == 1 and rules.index(chat_v4._SCHEDULE_RULES) > rules.index("do not reconstruct")
     # Every name the rules explain is one the data uses. 中文：规则里解释的字段名，数据里真有。
     for name in ("class_schedule", "past_terms_since", "checked_on", "classes_run", "schedule_url", "classes", "class_times",
-                 "boston_and_online", "online_not_boston", "also_by_prefix_or_range", "last_ran", "arranged one by one", "none"):
+                 "boston_and_online", "online_only", "also_by_prefix_or_range", "last_ran", "arranged one by one", "none"):
         assert name in chat_v4._SCHEDULE_RULES and name in after.split("# Class schedule (JSON DATA)")[1], name
 
 
@@ -133,7 +133,7 @@ def test_plan_courses_are_sorted_by_where_they_have_a_class(plan):
     assert thesis["optional"]["classes"] == "arranged one by one"
     named, open_pool = (branch["select"]["classes"] for branch in either["any_of"])
     assert list(named.items()) == [
-        ("boston_and_online", "ZZ 7000"), ("online_not_boston", "ZZ 6100"), ("arranged_one_by_one", "ZZ 7945"),
+        ("boston_and_online", "ZZ 7000"), ("online_only", "ZZ 6100"), ("arranged_one_by_one", "ZZ 7945"),
         ("other_campuses_only", "ZZ 6200"), ("none", "ZZ 6300, ZZ 9999")]
     # The open pool leaves out courses the plan names anywhere (ZZ 5010, 6100, 7000), its own exclusion (ZZ 7300), a
     # class without credit (ZZ 7101) and other campuses (ZZ 7200). 中文：开放候选不列方案点过名的、排除的、没学分的、别的校区的。
@@ -157,6 +157,17 @@ def test_plan_courses_are_sorted_by_where_they_have_a_class(plan):
         return [without_classes(item) for item in node] if isinstance(node, list) else node
     assert without_classes(data["rules"]) == plain["rules"] and "class_times" not in plain and "last_ran" not in plain
     assert "classes" not in json.dumps(plain)
+
+
+def test_online_only_is_said_only_of_a_course_with_no_class_elsewhere(plan):
+    """The exam of 2026-12-25 called AAI 6640 online only; it has a class in Portland too. 中文：线上有、别的校区也有的课，
+    考试里被说成只有线上。"""
+    away = SCHEDULE.model_copy(update={"courses": {**SCHEDULE.courses, "ZZ 7000": CourseClasses(
+        credits=4, sections=[*SCHEDULE.courses["ZZ 6100"].sections, *SCHEDULE.courses["ZZ 7200"].sections])}})
+    named = plan_block(plan, away)["rules"]["all_of"][-1]["any_of"][0]["select"]["classes"]
+    assert (named["online_only"], named["online_and_other_campuses"]) == ("ZZ 6100", "ZZ 7000")
+    for name in ("online_only", "online_and_other_campuses"):
+        assert name in chat_v4._SCHEDULE_RULES
 
 
 def test_an_open_pool_has_the_courses_taught_both_here_and_online(plan):
@@ -206,7 +217,7 @@ def test_the_budget_counts_characters_whatever_the_labels_are_written_in(monkeyp
 def test_a_found_course_lists_its_classes_by_place():
     assert found("ZZ 5010", name="Applied Knots")["class_schedule"] == {
         "boston": "Mon, Thu 11:45-13:25; Mon 18:00-21:20, hybrid, 2 classes", "online": "time not listed",
-        "other_campuses": "Seattle, WA (3), Oakland, CA (1)",
+        "other_campuses": "Seattle, WA (3), Oakland, CA (1); their days and times are not shown here",
         "past_terms": "Fall 2026 (Boston, online), Spring 2026 (other campuses)"}
     assert found("ZZ 6100")["class_schedule"] == {
         "online": "Sat 09:00-17:00 on 8 dates, only 2027-03-15 to 2027-05-02", "past_terms": "none"}
@@ -214,11 +225,13 @@ def test_a_found_course_lists_its_classes_by_place():
     assert found("ZZ 7000")["class_schedule"]["boston"] == (
         "Knots in Space (Mon 18:00-21:20); Untying (time not listed, live cast)")
     assert found("ZZ 4250")["class_schedule"] == {
-        "campus_not_listed": "Mon 18:00-21:20, 2 classes", "other_campuses": "London (1)", "past_terms": "none"}
+        "campus_not_listed": "Mon 18:00-21:20, 2 classes", "other_campuses": "London (1); their days and times are not shown here", "past_terms": "none"}
     assert found("ZZ 4260")["class_schedule"] == {
-        "boston": "Tue, Fri 09:50-11:30 and Wed 18:00-21:20", "other_campuses": "Seattle, WA (5)", "past_terms": "none"}
+        "boston": "Tue, Fri 09:50-11:30 and Wed 18:00-21:20", "other_campuses": "Seattle, WA (5); their days and times are not shown here",
+        "past_terms": "none"}
     assert found("ZZ 7945")["class_schedule"] == {
-        "other_campuses": "Seattle, WA (1)", "arranged_one_by_one": "yes", "past_terms": "none"}
+        "other_campuses": "Seattle, WA (1); their days and times are not shown here", "arranged_one_by_one": "yes",
+        "past_terms": "none"}
     assert found("ZZ 6300")["class_schedule"] == {"classes": "none", "past_terms": "Summer 2026 (Boston)"}
     assert found("ZZ 9999")["class_schedule"] == {"classes": "none", "past_terms": "none"}
     thesis = found("ZZ 7990")["class_schedule"]
