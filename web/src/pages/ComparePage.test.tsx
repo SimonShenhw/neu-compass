@@ -377,6 +377,20 @@ it('a co-op registration has no earlier terms: they would read as a course that 
   expect(registration).toHaveTextContent(/^2027 春季：Co-op 登记，问项目$/);
   expect(taught).toHaveTextContent('以前开过');
 });
+it('the row is there as soon as any one course has a schedule, and a project says how to get one', () => {
+  page({
+    columns: {
+      [cs5800.body.course_id]: { status: 'loading' },
+      [cs6140.body.course_id]: scheduled(cs6140.body, { arranged: 3 }),
+    },
+  });
+  const cells = within(
+    screen.getByRole('rowheader', { name: '开课' }).closest('tr')!,
+  ).getAllByRole('cell');
+  expect(cells[1]).toHaveTextContent(
+    /^2027 春季：单独安排，要自己联系老师或项目$/,
+  );
+});
 it('without any schedule the row is not there', () => {
   page({
     columns: Object.fromEntries(

@@ -69,14 +69,15 @@ def test_resolve_unknown_ref_is_empty_not_404(api_client: TestClient) -> None:
 
 
 SCHEDULE = {
-    "format": 1, "source_url": "https://example.edu/classes", "checked_on": "2026-12-20", "past_terms": [],
-    "term_codes": ["202730"],
+    "format": 1, "source_url": "https://example.edu/classes", "checked_on": "2026-12-20",
+    "past_terms": [{"season": "fall", "year": 2026}], "term_codes": ["202710", "202730"],
     "term": {"season": "spring", "year": 2027, "code": "202730", "starts_on": "2027-01-13", "ends_on": "2027-05-02"},
     "courses": {
         "CS 5800": {"title": "Algorithms", "sections": [{"campus": "Boston", "mode": "in_person"}]},
         "CS 9999": {"title": "New Course", "sections": [
             {"campus": "Boston", "mode": "in_person", "title": "New Course"},
             {"campus": "Online", "mode": "online", "title": "New Course: Honors"}]},
+        "INFO 7374": {"title": "Ran Before", "past": [{"season": "fall", "year": 2026, "places": ["boston"]}]},
         "INFO 7375": {"arranged": 2}}}
 
 
@@ -95,6 +96,10 @@ def test_resolve_a_course_only_the_schedule_has(api_client: TestClient) -> None:
             ("Boston", None), ("Online", "New Course: Honors")]
     topics = api_client.get("/resolve/course", params={"ref": "INFO-7375"}).json()["scheduled"]
     assert (topics["code"], topics["name"], topics["class_schedule"]["arranged"]) == ("INFO 7375", None, 2)
+    # A plan may name a course that has none this term. 中文：方案点名的课，这学期不一定有班。
+    before = api_client.get("/resolve/course", params={"ref": "INFO-7374"}).json()["scheduled"]
+    assert (before["name"], before["class_schedule"]["sections"]) == ("Ran Before", [])
+    assert before["class_schedule"]["past"] == [{"season": "fall", "year": 2026, "places": ["boston"]}]
 
 
 @pytest.mark.parametrize("ref", ["CS-5800", "Algo", "c-cs-5800", "CS-9998", "9999", "Nothing", "CS-9999" + "x" * 80,

@@ -64,6 +64,36 @@ describe('what counts as a schedule', () => {
     expect(
       parseCourseSchedule(courseSchedule({ past_since: null })),
     ).not.toBeNull();
+    // The first file ever made has no earlier term, for a plan as for a course.
+    expect(
+      parsePlanSchedule(planSchedule({}, { past_since: null })),
+    ).not.toBeNull();
+  });
+  it('takes an evening class and a single day, an exam say', () => {
+    const evening = {
+      days: 'M',
+      begin: '20:00',
+      end: '23:59',
+      dates: null,
+    } as const;
+    const read = parseCourseSchedule(
+      courseSchedule({
+        sections: [
+          section({ meetings: [evening, { ...evening, days: 'S', dates: 1 }] }),
+        ],
+      }),
+    );
+    expect(read?.sections[0]?.meetings).toHaveLength(2);
+  });
+  it('one course that is not as it should be makes a plan’s answer none, wherever it stands', () => {
+    const courses = { 'CS 5010': offer({ boston: 1 }), 'CS 5800': offer() };
+    expect(parsePlanSchedule(planSchedule(courses))).not.toBeNull();
+    for (const code of Object.keys(courses))
+      expect(
+        parsePlanSchedule(
+          edited(planSchedule(courses), `courses.${code}.boston`, '2'),
+        ),
+      ).toBeNull();
   });
   it.each([null, undefined, [], 'x', 1, {}])('%j is none', (value) => {
     expect(parsePlanSchedule(value)).toBeNull();
@@ -289,6 +319,16 @@ it.each([
   [{ mode: 'other' }, '周一、周四 11:45–13:25'],
   [{ mode: 'online' }, '周一、周四 11:45–13:25 · 线上'],
   [{ campus: 'Online', mode: 'online', meetings: [] }, '课表没写上课时间'],
+  // A lecture and a discussion: a clash with either one is a clash.
+  [
+    {
+      meetings: [
+        { days: 'T', begin: '09:50', end: '11:30', dates: null },
+        { days: 'R', begin: '18:00', end: '21:20', dates: null },
+      ],
+    },
+    '周二 09:50–11:30；周四 18:00–21:20 · 面授',
+  ],
   [
     { campus: 'Online', mode: 'hybrid', meetings: [] },
     '课表没写上课时间 · 大部分到教室、一部分线上',
@@ -334,6 +374,16 @@ it('counts classes, not lines, at each place and campus', () => {
     elsewhere: 5,
     arranged: 4,
   });
+  // A class whose campus the schedule leaves out is a class all the same, not in Boston as far as anyone can tell.
+  const unstated = courseSchedule({
+    sections: [section({ campus: 'Not stated', count: 2 })],
+  });
+  expect(courseCounts(parseCourseSchedule(unstated)!)).toEqual({
+    boston: 0,
+    online: 0,
+    elsewhere: 2,
+    arranged: 0,
+  });
   const places = sectionsByPlace(schedule);
   expect(places.boston).toHaveLength(2);
   expect(places.online).toHaveLength(1);
@@ -345,6 +395,12 @@ it('counts classes, not lines, at each place and campus', () => {
 it('the SearchNEU address has the term code, a 1, and the encoded course code', () => {
   expect(searchNeuUrl(parsePlanSchedule(plan)!, 'CS 5010')).toBe(
     'https://searchneu.com/catalog/2027301/CS%205010',
+  );
+  // A fall term has the code of the academic year it opens: not the year of its own name.
+  const fall = planSchedule({});
+  Object.assign(fall.term, { season: 'fall', year: 2026, code: '202710' });
+  expect(searchNeuUrl(parsePlanSchedule(fall)!, 'CS 5010')).toBe(
+    'https://searchneu.com/catalog/2027101/CS%205010',
   );
 });
 
@@ -386,4 +442,45 @@ it('a selection’s open pool: its subjects and ranges, graduate codes only, wit
   expect(
     openPool(schedule, { ...node, subject_codes: [], course_ranges: [] }, []),
   ).toEqual([]);
+  // Any one of several subjects or ranges lets a course in.
+  const several = {
+    ...node,
+    subject_codes: ['ART', 'DS'],
+    course_ranges: [
+      { start: 'INFO 5000', end: 'INFO 5999' },
+      { start: 'CS 7000', end: 'CS 7999' },
+    ],
+  };
+  expect(openPool(schedule, several, [])).toEqual([
+    'INFO 5000',
+    'CS 7980',
+    'CS 7981',
+    'DS 5500',
+  ]);
+});
+it('a plan’s own codes: the ones it lists or rules out, at any depth, optional parts too', () => {
+  const leaf = (course_code: string) => ({ kind: 'course', course_code });
+  const node = {
+    kind: 'all_of',
+    children: [
+      leaf('CS 5010'),
+      { kind: 'optional', children: [leaf('CS 7990')] },
+      {
+        kind: 'any_of',
+        children: [
+          {
+            kind: 'select',
+            course_codes: ['CS 5200'],
+            excluded_course_codes: ['CS 6964'],
+          },
+        ],
+      },
+    ],
+  } as unknown as ProgramNode;
+  expect(namedCodes(node)).toEqual([
+    'CS 5010',
+    'CS 7990',
+    'CS 5200',
+    'CS 6964',
+  ]);
 });

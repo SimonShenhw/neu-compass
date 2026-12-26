@@ -170,11 +170,11 @@ def test_generate_text_api_error_wrapped() -> None:
 # === generate_text_stream ===
 
 def test_generate_text_stream_yields_chunks() -> None:
-    """SDK yields chunks each with .text; wrapper passes them through."""
-    chunks = [_FakeResponse(text="hello "), _FakeResponse(text="world")]
-    fake = _FakeClient(chunks)
-    out = list(generate_text_stream("p", client=fake))
-    assert out == ["hello ", "world"]
+    """SDK yields chunks each with .text; wrapper passes them through, a blank or a line break on its own too.
+    中文：每段原样往外给，单独一个空格或换行也算。"""
+    texts = ["hello", " ", "world", "\n\n", "bye"]
+    fake = _FakeClient([_FakeResponse(text=text) for text in texts])
+    assert list(generate_text_stream("p", client=fake)) == texts
 
 
 def test_generate_text_stream_empty_raises() -> None:

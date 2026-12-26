@@ -137,11 +137,23 @@ def test_a_program_page_has_the_named_courses_and_the_open_choices_with_a_class(
     assert client.get("/programs/no-plans").json()["class_schedule"] is None
 
 
+def test_a_program_page_covers_every_plan_of_the_program(client, path, empty_db):
+    another = PLAN.model_copy(update={"plan_id": f"{PLAN.plan_id}-another", "concentration": "Another", "requirements":
+                                      RequirementNode(kind="course", label="Core", course_code="CS 6140")})
+    ProgramPlanRepository(empty_db).store(another)
+    empty_db.commit()
+    write(path)
+    body = client.get(PROGRAM).json()
+    assert len(body["plans"]) == 2
+    assert list(body["class_schedule"]["courses"]) == sorted([*OPEN, "CS 5010", "CS 7999", "AAI 6600", "CS 6140"])
+
+
 def test_a_draft_has_its_own_courses_and_an_empty_one_has_none(client, path):
     write(path)
     body = draft(client, "c-ds-5220", "c-cs-5800").json()["class_schedule"]
     assert info(body) == INFO and list(body["courses"]) == ["CS 5800", "DS 5220"]
     assert body["courses"]["CS 5800"]["boston"] == 2 and body["courses"]["DS 5220"] == NO_CLASS
+    assert list(draft(client, "c-cs-5800").json()["class_schedule"]["courses"]) == ["CS 5800"]
     assert draft(client).json()["class_schedule"] is None
 
 
@@ -208,6 +220,8 @@ CS = ["CS 5002", "CS 5800", "CS 5870", "CS 6140"]  # The graduate CS courses wit
     ({"course_codes": ["CS 5800", "CS 6140"]}, [], []),  # Closed: only what it names. 中文：不开放，只有点名的。
     ({"subject_codes": ["CS"]}, [], CS),
     ({"course_ranges": [CourseRange(start="DS 3000", end="DS 5999")]}, [], ["DS 5000"]),
+    ({"course_ranges": [CourseRange(start="EECE 5000", end="EECE 5999"), CourseRange(start="DS 3000", end="DS 5999")]}, [],
+     ["DS 5000", "EECE 5644"]),
     ({"subject_codes": ["DS", "EECE"]}, [], ["DS 5000", "DS 5230A", "EECE 5644"]),
     ({"subject_codes": ["CS"], "course_codes": ["CS 5800"]}, [], ["CS 5002", "CS 5870", "CS 6140"]),
     ({"subject_codes": ["CS"], "excluded_course_codes": ["CS 5870"]}, [], ["CS 5002", "CS 5800", "CS 6140"]),

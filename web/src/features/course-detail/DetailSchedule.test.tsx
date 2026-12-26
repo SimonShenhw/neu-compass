@@ -183,8 +183,11 @@ it('lists six earlier terms and counts the others', () => {
   page(courseSchedule({ sections: [section()], past: terms.slice(0, 6) }));
   expect(said().at(-2)).toMatch(/2024 春季（波士顿）$/);
 });
-it('says in the heading that the term is over', () => {
-  page(courseSchedule({ ended: true, sections: [section()] }));
+it.each([
+  ['classes', [section()]],
+  ['none', []],
+])('says in the heading that the term is over (with %s)', (_name, sections) => {
+  page(courseSchedule({ ended: true, sections }));
   expect(
     screen.getByRole('heading', {
       name: '2027 春季课表（这学期已经结束）',

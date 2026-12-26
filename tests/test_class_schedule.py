@@ -31,7 +31,7 @@ from scripts import class_schedule as script
 
 NAMES = {"202730": "Spring 2027 Semester", "202735": "Spring 2027 CPS Quarter", "202750": "Summer 2027 Semester",
          "202740": "Summer 1 2027 Semester", "202725": "Winter 2027 CPS Quarter", "202710": "Fall 2026 Semester",
-         "202650": "Summer 2026 Semester", "202630": "Spring 2026 Semester"}
+         "202650": "Summer 2026 Semester", "202630": "Spring 2026 Semester", "202635": "Spring 2026 CPS Quarter"}
 TERM = ("01/13/2027", "05/02/2027")
 DAYS = dict(zip("MTWRFSU", ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"), strict=True))
 READ_ON = date(2026, 12, 20)
@@ -93,16 +93,19 @@ class Site:
         self.rows = numbered([row() for _ in range(count)])
         self.change = change
         self.requests: list[httpx.Request] = []
+        self.term = ""
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         if request.url.path.endswith("/term/search"):
-            assert request.method == "POST" and parse_qs(request.content.decode()) == {"term": ["202730"]}
+            assert request.method == "POST"
+            [self.term] = parse_qs(request.content.decode())["term"]
             return httpx.Response(200, json={"fwdURL": "/x"})
         params = request.url.params
-        assert params["txt_term"] == "202730" and params["pageMaxSize"] == str(PAGE_SIZE)
+        assert params["txt_term"] == self.term and params["pageMaxSize"] == str(PAGE_SIZE)
         offset = int(params["pageOffset"])
-        body = {"success": True, "totalCount": len(self.rows), "data": self.rows[offset:offset + PAGE_SIZE]}
+        body = {"success": True, "totalCount": len(self.rows), "data": [
+            {**item, "term": self.term, "termDesc": NAMES[self.term]} for item in self.rows[offset:offset + PAGE_SIZE]]}
         return httpx.Response(200, json=self.change(offset, body))
 
     def offsets(self) -> list[int]:
@@ -122,6 +125,12 @@ def test_every_page_is_saved_with_a_pause_between_requests_and_never_asked_for_a
         "term": "202730", "name": "Spring 2027 Semester", "classes": 1100, "read_on": "2026-12-20"}
     assert len(scraper.read_term(tmp_path)) == 1100
     assert site.fetch(tmp_path) == 0 and len(site.requests) == 4
+
+
+def test_shorter_pages_than_asked_for_leave_no_gap(tmp_path):
+    site = Site(1100, lambda offset, body: {**body, "data": body["data"][:300]})
+    assert site.fetch(tmp_path) == 5 and site.offsets() == [0, 300, 600, 900]
+    assert scraper.read_term(tmp_path) == site.rows
 
 
 def test_a_run_that_stopped_starts_over(tmp_path):
@@ -151,6 +160,7 @@ def test_an_answer_that_is_not_a_class_list_is_not_saved(answer, tmp_path):
 
 @pytest.mark.parametrize("change", [
     pytest.param(lambda offset, body: {**body, "totalCount": 600 + bool(offset)}, id="a class was added meanwhile"),
+    pytest.param(lambda offset, body: {**body, "totalCount": 600 + (not offset)}, id="a class was dropped meanwhile"),
     pytest.param(lambda offset, body: {**body, "data": body["data"][:-1]} if offset else body, id="one short"),
     pytest.param(lambda offset, body: {**body, "data": [*body["data"][:-1], row(crn="10000")]} if offset else body,
                  id="one number twice"),
@@ -206,19 +216,29 @@ def test_the_codes_of_one_season_are_one_term_and_earlier_terms_say_only_where(t
     schedule = built(tmp_path, [
         row(), row(term="202735", campusDescription="Online", instructionalMethod="OL"),
         row(term="202650", campusDescription="Online"), row(term="202710", campusDescription="Seattle, WA"),
+        row(term="202630"), row(term="202635", campusDescription="Online"),
         row(term="202710"), row("CS5800", meets(), term="202725", scheduleTypeDescription="Individual Instruction"),
         row("CS5010", term="202710", courseTitle="Design", creditHourLow=3),
     ])
     assert schedule.term.name == "Spring 2027" and schedule.term.code == "202730"
-    assert schedule.term_codes == ["202650", "202710", "202725", "202730", "202735"]
-    assert [term.name for term in schedule.past_terms] == ["Winter 2027", "Fall 2026", "Summer 2026"]
+    assert schedule.term_codes == ["202630", "202635", "202650", "202710", "202725", "202730", "202735"]
+    assert [term.name for term in schedule.past_terms] == ["Winter 2027", "Fall 2026", "Summer 2026", "Spring 2026"]
     course = schedule.courses["CS 5800"]
     assert [section.campus for section in course.sections] == ["Boston", "Online"]
     # Nearest first; places in the fixed order whatever the rows' order. 中文：从近到远；地点按固定顺序，和班的先后无关。
     assert [(term.name, term.places) for term in course.past] == [
-        ("Winter 2027", ["arranged"]), ("Fall 2026", ["boston", "elsewhere"]), ("Summer 2026", ["online"])]
+        ("Winter 2027", ["arranged"]), ("Fall 2026", ["boston", "elsewhere"]), ("Summer 2026", ["online"]),
+        ("Spring 2026", ["boston", "online"])]
     gone = schedule.courses["CS 5010"]
     assert (gone.title, gone.credits, gone.sections, gone.arranged) == ("Design", 3, [], 0)
+
+
+def test_a_course_goes_by_what_it_was_called_last(tmp_path):
+    found = built(tmp_path, [
+        row(courseTitle="Now"), row(term="202710", courseTitle="Then", creditHourLow=3),
+        row("CS5010", term="202710", courseTitle="Then"), row("CS5010", term="202650", courseTitle="Before", creditHourLow=3),
+    ]).courses
+    assert [(found[code].title, found[code].credits) for code in ("CS 5800", "CS 5010")] == [("Now", 4), ("Then", 4)]
 
 
 def test_the_day_it_was_read_is_the_oldest_of_the_terms_codes(tmp_path):
@@ -341,6 +361,12 @@ def test_single_days_never_become_the_terms_dates(tmp_path):
     assert (schedule.term.starts_on, schedule.term.ends_on) == (date(2027, 1, 13), date(2027, 5, 2))
 
 
+def test_a_terms_dates_are_those_of_most_classes_whichever_is_listed_first(tmp_path):
+    half = meets("MR", "1145", "1325", "01/13/2027", "03/02/2027")
+    schedule = built(tmp_path, [row("CS5010", half), row(), row()])
+    assert (schedule.term.starts_on, schedule.term.ends_on) == (date(2027, 1, 13), date(2027, 5, 2))
+
+
 def test_a_terms_dates_are_those_of_the_code_named_not_of_a_busier_half(tmp_path):
     """Named by the full summer, the term ends in August however many classes end in June: until then the site must not
     call it over. 中文：以整个暑期的代码为准，就算六月结束的班更多，学期也到八月才结束，之前页面不能说已经结束。"""
@@ -366,9 +392,10 @@ def test_where_a_class_is(fields, campus, without_time, tmp_path):
     """With a set time it is a class like any other, a practicum too; without one a thesis, a co-op or a class without a
     campus is arranged one by one. Past terms go by the same rule.
     中文：有固定时间就是普通班，实习课也一样；没有时间的论文、co-op、没写校区的，才是单独安排。以前的学期也照这条。"""
-    timed, untimed = (built(tmp_path / name, [row("CS5010"), row("CS5800", meeting, **fields),
-                                              row("CS5800", meeting, term="202710", **fields)]).courses["CS 5800"]
-                      for name, meeting in (("timed", meets("T", "1800", "2120")), ("untimed", meets())))
+    # One line without a time beside the one that has it changes nothing. 中文：另有一行没写时间，也还是有固定时间。
+    timed, untimed = (built(tmp_path / name, [row("CS5010"), row("CS5800", *meetings, **fields),
+                                              row("CS5800", *meetings, term="202710", **fields)]).courses["CS 5800"]
+                      for name, meetings in (("timed", (meets(), meets("T", "1800", "2120"))), ("untimed", (meets(),))))
     assert [section.campus for section in timed.sections] == [campus] and timed.arranged == 0
     assert timed.past[0].places == [timed.sections[0].place] and untimed.past[0].places == [without_time]
     assert ([section.place for section in untimed.sections], untimed.arranged) == (
@@ -395,7 +422,8 @@ def test_what_a_course_and_its_classes_are_called(titles, course, sections, tmp_
 
 
 @pytest.mark.parametrize(("hours", "credits"), [
-    ([(4, None)], 4), ([(0, None)], 0), ([(1, 4)], None), ([(None, None)], None), ([(4, None), (3, None)], None),
+    ([(4, None)], 4), ([(0, None)], 0), ([(1.5, None)], 1.5), ([(1, 4)], None), ([(None, None)], None),
+    ([(4, None), (3, None)], None),
     ([(4, None), (4, None), (1, 4)], 4),
 ])
 def test_a_courses_credits_only_when_they_are_fixed(hours, credits, tmp_path):
@@ -404,9 +432,12 @@ def test_a_courses_credits_only_when_they_are_fixed(hours, credits, tmp_path):
 
 
 def test_classes_alike_are_counted_and_the_rest_are_in_a_fixed_order(tmp_path):
-    rows = [row(campusDescription="Seattle, WA"), row(campusDescription="Online", instructionalMethod="OL"),
-            row("CS5800", meets()), row("CS5800", meets("T", "0800", "0940")), row(), row(), row()]
-    sections = built(tmp_path, rows).courses["CS 5800"].sections
+    alone = row("CS5800", meets(), scheduleTypeDescription="Individual Instruction")
+    rows = [row(campusDescription="Seattle, WA"), row(campusDescription="Online", instructionalMethod="OL"), alone,
+            row("CS5800", meets()), row("CS5800", meets("T", "0800", "0940")), row(), row(), row(), alone]
+    course = built(tmp_path, rows).courses["CS 5800"]
+    sections = course.sections
+    assert course.arranged == 2
     assert [(item.campus, item.meetings[0].days if item.meetings else "", item.count) for item in sections] == [
         ("Boston", "MR", 3), ("Boston", "T", 1), ("Boston", "", 1), ("Online", "MR", 1), ("Seattle, WA", "MR", 1)]
     assert built(tmp_path / "again", rows[::-1]).courses["CS 5800"].sections == sections
@@ -507,11 +538,11 @@ def test_the_file_is_replaced_in_one_step(command, monkeypatch):
     assert [path.name for path in command.out.parent.iterdir()] == ["class_schedule.json"]
 
 
-@pytest.mark.parametrize(("count", "arguments", "code"), [
-    (9, [], 0), (8, [], 1), (8, ["--allow-fewer"], 0), (30, [], 0),
+@pytest.mark.parametrize(("old", "count", "arguments", "code"), [
+    (10, 9, [], 0), (10, 8, [], 1), (10, 8, ["--allow-fewer"], 0), (10, 30, [], 0), (15, 14, [], 0), (15, 13, [], 1),
 ])
-def test_the_same_term_with_a_tenth_fewer_courses_is_refused(command, count, arguments, code):
-    store(command, courses(10))
+def test_the_same_term_with_a_tenth_fewer_courses_is_refused(command, old, count, arguments, code):
+    store(command, courses(old))
     command()
     before = command.out.read_bytes()
     store(command, courses(count), "2026-12-21")
@@ -598,6 +629,17 @@ def test_a_build_that_fails_changes_nothing(spoil, command):
     assert code == 1 and error.strip()
     assert [(path.name, path.read_bytes()) for path in command.out.parent.iterdir()] == [
         ("class_schedule.json", b"the old file")]
+
+
+def test_fetch_reads_every_term_named_and_reads_it_anew_on_another_day(tmp_path):
+    """Last week's pages must not pass for a refresh. 中文：更新时不能拿上周抓的充数。"""
+    site, terms = Site(3), ["202730", "202710"]
+    with httpx.Client(transport=httpx.MockTransport(site)) as client:
+        sent = [script.fetch(tmp_path, terms, today=date(2026, 12, day), client=client, sleep=lambda seconds: None)
+                for day in (19, 20, 20)]
+    assert sent == [{term: 2 for term in terms}] * 2 + [{term: 0 for term in terms}]
+    assert sorted(path.parent.relative_to(tmp_path).as_posix() for path in tmp_path.glob("*/*/done.json")) == [
+        f"{term}/2026-12-{day}" for term in sorted(terms) for day in (19, 20)]
 
 
 def test_fetch_prints_its_report_and_nothing_else(tmp_path, capsys, monkeypatch, logs_back):
@@ -704,6 +746,24 @@ def test_a_file_that_could_not_be_opened_for_a_moment_is_read_the_next_time(tmp_
     assert [reader.read().term.year for _ in range(3)] == [2027, 2028, 2028] and len(opens) == 5
 
 
+def test_a_file_that_cannot_be_looked_at_for_a_moment_keeps_the_last_one(tmp_path, monkeypatch):
+    path = tmp_path / "class_schedule.json"
+    path.write_text(schedule_text())
+    reader = ClassScheduleReader(path)
+    good, stat = reader.read(), Path.stat
+
+    def refused(self, *args, **kwargs):
+        if self == path:
+            raise PermissionError("synthetic")
+        return stat(self, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "stat", refused)
+        assert reader.read() is good is not None
+        assert ClassScheduleReader(path).read() is None
+    assert reader.read() is good
+
+
 def test_threads_reading_at_once_parse_the_file_once(tmp_path, monkeypatch):
     path = tmp_path / "class_schedule.json"
     path.write_text(schedule_text())
@@ -749,8 +809,9 @@ def test_a_course_is_over_when_its_own_classes_are():
     ended = lambda day, *sections: reading.course_schedule(schedule.model_copy(update={"courses": {  # noqa: E731
         "CS 5800": schedule.courses["CS 5800"].model_copy(update={"sections": list(sections)})}}),
         "CS 5800", None, today=day).ended
-    assert [ended(day, quarter, plain) for day in (date(2027, 5, 3), date(2027, 6, 27), date(2027, 6, 28))] == [
-        False, False, True]
+    for both in ((quarter, plain), (plain, quarter)):
+        assert [ended(day, *both) for day in (date(2027, 5, 3), date(2027, 6, 27), date(2027, 6, 28))] == [
+            False, False, True]
     half = plain.model_copy(update={"starts_on": date(2027, 1, 13), "ends_on": date(2027, 3, 2)})
     assert [ended(day, half) for day in (date(2027, 3, 3), date(2027, 5, 3))] == [False, True]
     assert ended(date(2027, 5, 3)) and ended(date(2027, 5, 3), plain) and not ended(date(2027, 5, 2), plain)
@@ -775,6 +836,7 @@ def test_the_last_day_is_bostons_not_utcs(now, ended, monkeypatch):
     ("Algorithms", "Algorithms", None), ("Data Mgmt & Systems", "Data Mgmt and Systems", None),
     ("Master’s Project", "Masters  project", None), ("Topics: Vision", "Special Topics", "Topics: Vision"),
     (None, "Algorithms", None), ("Topics: Vision", None, "Topics: Vision"),
+    ("Algorithms", "Advanced Algorithms", "Algorithms"),
 ])
 def test_a_class_title_is_given_only_when_it_says_more_than_the_course(title, name, shown):
     schedule = ClassSchedule.model_validate_json(schedule_text())
@@ -795,7 +857,22 @@ def test_a_co_op_registration_is_known_by_its_code(code, coop):
     assert reading.course_offer(ClassSchedule.model_validate_json(schedule_text()), code).coop is coop
 
 
-def test_a_file_names_the_code_of_its_own_term():
-    broken = json.loads(schedule_text()) | {"term_codes": ["202710"]}
-    with pytest.raises(ValueError, match="current term is one of the schedules read"):
-        ClassSchedule.model_validate(broken)
+SPRING, FALL, SUMMER = ({"season": season, "year": year} for season, year in (("spring", 2027), ("fall", 2026), ("summer", 2026)))
+
+
+@pytest.mark.parametrize(("changes", "message"), [
+    ({"term_codes": ["202710"]}, "current term is one of the schedules read"),
+    # Another format may mean something else by the same fields. 中文：换了格式，同样的字段说不定是别的意思。
+    ({"format": 2}, "Input should be 1"),
+    ({"past_terms": [SPRING, FALL]}, "before the current term"),
+    ({"past_terms": [SUMMER, FALL]}, "newest first"),
+    # The first is the one the site calls the last. 中文：网站把第一个当成「上次」。
+    ({"past_terms": [FALL, SUMMER], "courses": {"CS 5800": {"past": [
+        {**SUMMER, "places": ["boston"]}, {**FALL, "places": ["boston"]}]}}}, "distinct and newest first"),
+    ({"courses": {"CS 5800": {"sections": [{"campus": "Boston", "mode": "in_person", "meetings": [
+        {"days": "M", "begin": "13:00", "end": "11:00"}]}]}}}, "starts before it ends"),
+])
+def test_a_file_that_would_mislead_is_refused(changes, message):
+    ClassSchedule.model_validate_json(schedule_text())
+    with pytest.raises(ValueError, match=message):
+        ClassSchedule.model_validate(json.loads(schedule_text()) | changes)

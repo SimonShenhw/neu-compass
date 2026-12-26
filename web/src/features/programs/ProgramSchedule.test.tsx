@@ -43,6 +43,24 @@ it('a term that is over is said to be', () => {
     /^2027 春季课表（这学期已经结束）：每组候选/,
   );
 });
+it('each of the program’s plans reads the same schedule, not the first one only', () => {
+  const props = program(schedule());
+  if (props.curriculum.status !== 'ready') throw Error('fixture');
+  const { plans } = props.curriculum.data as unknown as {
+    plans: { plan_id: string; concentration: string | null }[];
+  };
+  plans.push({
+    ...structuredClone(plans[0]!),
+    plan_id: 'another-plan',
+    concentration: 'Another',
+  });
+  const { container } = render(
+    <ProgramCurriculum {...props} selectedPlanId="another-plan" />,
+  );
+  expect(container.querySelector('ul[data-kind="text"]')).toHaveTextContent(
+    /^CS 5010：Programming 主课 波士顿有班$/,
+  );
+});
 it('the plan cards never show the schedule', () => {
   const { container } = render(
     <ProgramCurriculum {...program(schedule())} selectedPlanId={null} />,
@@ -74,10 +92,12 @@ it('each course of the draft says what this term’s schedule has, and nothing e
   const tags = new Map([
     [codes[0], ' 2027 春季：波士顿有班'],
     [codes[1], ' 2027 春季：课表上没有（上次 2026 夏季）'],
+    [codes[2], ' 2027 春季：只在别的校区有班'],
   ]);
   answer.class_schedule = planSchedule({
     [codes[0]!]: offer({ boston: 1 }),
     [codes[1]!]: offer({ last: past('summer', 2026) }),
+    [codes[2]!]: offer({ elsewhere: 2 }),
   });
   const { container, rerender } = renderPlain(
     <PlanDraft {...draftProps(undefined, { answer })} />,

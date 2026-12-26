@@ -44,6 +44,10 @@ COURSES = {
     # A time without a campus: it may well be here. 中文：写了时间、没写校区，说不定就在波士顿。
     "ZZ 4250": {"title": "Lost Knots", "credits": 4, "sections": [
         classes("Not stated", meetings=[MONDAY], count=2), classes("London")]},
+    # A lecture and a lab; two kinds of classes on one other campus. 中文：一个班分大课和实验课；同一个外地校区有两种班。
+    "ZZ 4260": {"title": "Wet Knots", "credits": 4, "sections": [
+        classes(meetings=[{"days": "TF", "begin": "09:50", "end": "11:30"}, {**MONDAY, "days": "W"}]),
+        classes("Seattle, WA", count=3), classes("Seattle, WA", mode="hybrid", count=2)]},
     "ZZ 6300": {"title": "Old Knots", "credits": 4, "past": [term("summer 2026", "boston")]},
     "ZZ 7000": {"title": None, "credits": 4, "sections": [
         classes(title="Knots in Space", meetings=[MONDAY]), classes(title="Untying", mode="live_cast"), classes("Online")]},
@@ -155,6 +159,12 @@ def test_plan_courses_are_sorted_by_where_they_have_a_class(plan):
     assert "classes" not in json.dumps(plain)
 
 
+def test_an_open_pool_has_the_courses_taught_both_here_and_online(plan):
+    both = SCHEDULE.model_copy(update={"courses": {**SCHEDULE.courses, "ZZ 7150": SCHEDULE.courses["ZZ 5010"]}})
+    open_pool = plan_block(plan, both)["rules"]["all_of"][-1]["any_of"][-1]["select"]["classes"]
+    assert open_pool["also_by_prefix_or_range"] == {"boston_and_online": "ZZ 7150", "boston_not_online": "ZZ 7100"}
+
+
 def test_open_pool_needs_a_prefix_or_range_and_a_graduate_number(plan):
     named = named_codes(plan.requirements)
     # What a list rules out counts as named. 中文：某一组写明不算的课也算点过名。
@@ -179,6 +189,20 @@ def test_classes_never_push_the_rules_out(plan, monkeypatch):
     assert plan_block(plan)["rules_not_shown"] is True and "classes_not_shown" not in plan_block(plan)
 
 
+def test_the_budget_counts_characters_whatever_the_labels_are_written_in(monkeypatch):
+    """The plans' labels are partly in Chinese, three bytes a character. 中文：方案里有中文，一个字三个字节，不能按字节算。"""
+    chinese = ProgramPlan.model_validate(align_plan().model_dump() | {"requirements": {**RULES, "children": [
+        {"kind": "all_of", "label": "Rules", "children": RULES["children"]},
+        {"kind": "condition", "label": "这一条要问项目" * 20}]}})
+    shown = plan_block(chinese)
+    size = {key: len(json.dumps({name: data[name] for name in list(data)[:list(data).index(last) + 1]}, ensure_ascii=False))
+            for key, data, last in (("rules", plan_block(chinese, None), "rules"), ("all", shown, "last_ran"))}
+    monkeypatch.setattr(chat_v4, "PLAN_PART_BUDGET", size["rules"])
+    for spare, enough in ((0, True), (-1, False)):
+        monkeypatch.setattr(chat_v4, "SCHEDULE_BUDGET", size["all"] - size["rules"] + spare)
+        assert ("class_times" in plan_block(chinese)) is enough
+
+
 def test_a_found_course_lists_its_classes_by_place():
     assert found("ZZ 5010", name="Applied Knots")["class_schedule"] == {
         "boston": "Mon, Thu 11:45-13:25; Mon 18:00-21:20, hybrid, 2 classes", "online": "time not listed",
@@ -191,6 +215,10 @@ def test_a_found_course_lists_its_classes_by_place():
         "Knots in Space (Mon 18:00-21:20); Untying (time not listed, live cast)")
     assert found("ZZ 4250")["class_schedule"] == {
         "campus_not_listed": "Mon 18:00-21:20, 2 classes", "other_campuses": "London (1)", "past_terms": "none"}
+    assert found("ZZ 4260")["class_schedule"] == {
+        "boston": "Tue, Fri 09:50-11:30 and Wed 18:00-21:20", "other_campuses": "Seattle, WA (5)", "past_terms": "none"}
+    assert found("ZZ 7945")["class_schedule"] == {
+        "other_campuses": "Seattle, WA (1)", "arranged_one_by_one": "yes", "past_terms": "none"}
     assert found("ZZ 6300")["class_schedule"] == {"classes": "none", "past_terms": "Summer 2026 (Boston)"}
     assert found("ZZ 9999")["class_schedule"] == {"classes": "none", "past_terms": "none"}
     thesis = found("ZZ 7990")["class_schedule"]
@@ -208,6 +236,12 @@ def test_a_co_op_registration_reads_the_same_listed_or_not(arranged):
     taught = CourseClasses(**{**SCHEDULE.courses["ZZ 6100"].model_dump(), "arranged": arranged})
     schedule = SCHEDULE.model_copy(update={"courses": {"ZZ 6964": taught}})
     assert leaf_classes(schedule, "ZZ 6964").startswith("online") and "online" in course_classes(schedule, "ZZ 6964", None, today=DAY)
+
+
+def test_each_found_course_has_its_own_classes():
+    codes = ["ZZ 6100", "ZZ 5010", "ZZ 6300"]
+    listed = json.loads(format_courses_block([hit(code) for code in codes], schedule=SCHEDULE, today=DAY))
+    assert [item["class_schedule"] for item in listed] == [found(code)["class_schedule"] for code in codes]
 
 
 def test_a_course_the_student_names_that_the_catalog_lacks():

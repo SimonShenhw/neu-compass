@@ -149,7 +149,12 @@ it('with a schedule the candidates are grouped by place, none lost, and areas ma
         areas: { 甲: ['CS 1', 'CS 2', 'CS 3'], 乙: ['CS 4', 'CS 5', 'CS 7'] },
       })}
       schedule={read({
-        'CS 1': offer({ boston: 1, online: 1, title: 'Algorithms' }),
+        'CS 1': offer({
+          boston: 1,
+          online: 1,
+          arranged: 1,
+          title: 'Algorithms',
+        }),
         'CS 2': offer({ online: 1, title: null }),
         'CS 3': offer({ elsewhere: 1 }),
         'CS 4': offer({ arranged: 1 }),
@@ -250,7 +255,7 @@ it('an open pool folds away what has classes in Boston or online, and is not the
     <ProgramRules
       node={node}
       schedule={read({
-        'CS 5100': offer({ boston: 1, title: 'AI' }),
+        'CS 5100': offer({ boston: 3, title: 'AI' }),
         'CS 5200': offer({ boston: 1, title: 'DBMS' }),
         'CS 6000': offer({ elsewhere: 1 }),
         'INFO 6205': offer({ online: 1, title: 'Structures' }),

@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { ApiError } from './client';
 import { createQueryClient } from './queries';
 import { parseResolved, resolveQuery } from './resolve';
-import { courseSchedule, section } from '../test/classScheduleData';
+import { courseSchedule, past, section } from '../test/classScheduleData';
 import { asked, fakeApi, json } from '../test/fakeApi';
 import { expectTimeout } from '../test/timeouts';
 
@@ -46,6 +46,14 @@ it('reads a course only the class schedule has; one that is not as it should be 
     parseResolved({ ref: 'x', matches: [], scheduled: value }).scheduled;
   expect(read({ ...scheduled, extra: 1 })).toEqual(scheduled);
   expect(read({ ...scheduled, name: 'New' })?.name).toBe('New');
+  // A thesis or project has no class of its own, and a course may have run in earlier terms only.
+  for (const class_schedule of [
+    courseSchedule({ arranged: 2 }),
+    courseSchedule({ past: [past('fall', 2026)] }),
+  ])
+    expect(read({ ...scheduled, class_schedule })?.class_schedule).toEqual(
+      class_schedule,
+    );
   for (const value of [
     null,
     'INFO 7375',
