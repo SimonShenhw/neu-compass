@@ -8,12 +8,17 @@ export type AnswerBlock =
   | { type: 'list'; ordered: boolean; start: number | null; items: Inline[][] }
   | { type: 'code'; text: string };
 
-// The only addresses an answer links to: a subject's page in the official catalog, or the catalog's index of subjects,
-// which the model names when no subject fits. The index takes no anchor and nothing written onto it: followed by a
-// character that would carry an address on (a letter, a digit or one of _ ~ % / # ? = & + @ $ * -), it is no link, so
-// .../course-descriptions/cs without its slash, or with a %-escape, stays text rather than linking its first part.
-// Sentence punctuation may follow it.
-const URL = String.raw`https://catalog\.northeastern\.edu/course-descriptions/(?:[a-z]{2,8}/(?:#[A-Za-z0-9_-]{1,64})?|(?![A-Za-z0-9_~%/#?=&+@$*-]))`;
+// The only addresses an answer links to: a subject's page in the official catalog, the catalog's index of subjects,
+// which the model names when no subject fits, and the school's class schedule, which the chat prompt has it link when an
+// answer uses it (tests/test_answer_links.py compares the two). The index and the schedule take no anchor and nothing
+// written onto them: followed by a character that would carry an address on (a letter, a digit or one of
+// _ ~ % / # ? = & + @ $ * -), they are no link, so .../course-descriptions/cs without its slash, or with a %-escape,
+// stays text rather than linking its first part. Sentence punctuation may follow them.
+// 中文：回答里只有三种地址能点：官方目录的院系页、院系总表、学校的课表。提示词里要是多让模型给一种链接，这里也得加。
+const END = String.raw`(?![A-Za-z0-9_~%/#?=&+@$*-])`;
+const CATALOG = String.raw`https://catalog\.northeastern\.edu/course-descriptions/(?:[a-z]{2,8}/(?:#[A-Za-z0-9_-]{1,64})?|${END})`;
+const SCHEDULE = String.raw`https://nubanner\.neu\.edu/StudentRegistrationSsb/ssb/term/termSelection\?mode=search${END}`;
+const URL = `(?:${CATALOG}|${SCHEDULE})`;
 const markdownLink = new RegExp(
   String.raw`\[([^\[\]\n]{1,200})\]\([ \t]{0,20}<?(${URL})>?(?:[ \t]{1,20}"[^"\n]{0,200}")?[ \t]{0,20}\)`,
   'gu',
@@ -61,7 +66,8 @@ function links(text: string): Inline[] {
     (m) => {
       const v = m[1]!;
       const href = m[2]!;
-      const label = v.trim();
+      // The label may be an address, in angle brackets even. 中文：标签可能本身就是网址，外面还可能套着尖括号。
+      const label = v.replace(/^[\s<]+|[\s>]+$/gu, '');
       // The same page written another way (capitals, no final slash) links where it did before.
       // 中文：同一页换个写法（大写、少了结尾的斜杠），照旧链到原来的地方。
       const loose = (s: string) => s.toLowerCase().replace(/\/+$/u, '');
