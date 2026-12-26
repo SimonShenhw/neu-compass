@@ -48,6 +48,8 @@ python scripts/class_schedule.py build 202730 --raw-dir RAW --out class_schedule
 
 见 [answer-grounding.md](answer-grounding.md) 里 4.13 一条。没有课表文件时，提示词跟 4.12 一个字节不差。
 
+回答里会给学校课表的链接，地址就是文件里的 `source_url`（`scrapers/class_schedule.py` 的 `SOURCE_URL`）。网页只把写在 `web/src/models/answerText.ts` 里的地址变成能点的，所以学校要是换了这个地址，两处和网页的测试要一起改；只改一边，`tests/test_answer_links.py` 会失败。
+
 ## 已知限制
 
 - 一次只有一个「当前学期」。学校同时放出两个学期（比如夏季和秋季）时，只能选一个。

@@ -16,6 +16,8 @@ import { scorePercent, scoreText } from './chatMeta';
 import { chatFailureMessage, UNKNOWN_FAILURE } from './chatFailure';
 import type { ChatFailure } from '../api/chat';
 
+const schedule =
+  'https://nubanner.neu.edu/StudentRegistrationSsb/ssb/term/termSelection?mode=search';
 const vectors = loadExpected<
   { name: string; text: string; blocks: AnswerBlock[] }[]
 >('answer-text-vectors.json');
@@ -26,14 +28,16 @@ it.each(vectors)('answer parser and real DOM: $name', ({ text, blocks }) => {
   const { container } = render(<AnswerText text={text} />);
   expect(readAnswerDOM(container.firstElementChild!)).toEqual(blocks);
   expect(container.querySelector('h1,h2,h3,h4,h5,h6,img,script,b')).toBeNull();
-  expectOnlyCatalogLinks(container);
+  expectOnlyKnownLinks(container);
 });
-// A subject's page in the official catalog, or its index of subjects: nothing else is ever a link.
-function expectOnlyCatalogLinks(container: HTMLElement) {
+// A subject's page in the official catalog, its index of subjects, or the school's class schedule: nothing else is ever
+// a link.
+function expectOnlyKnownLinks(container: HTMLElement) {
   for (const a of container.querySelectorAll('a')) {
-    expect(a.getAttribute('href')).toMatch(
-      /^https:\/\/catalog\.northeastern\.edu\/course-descriptions\/([a-z]{2,8}\/(#[A-Za-z0-9_-]{1,64})?)?$/,
-    );
+    if (a.getAttribute('href') !== schedule)
+      expect(a.getAttribute('href')).toMatch(
+        /^https:\/\/catalog\.northeastern\.edu\/course-descriptions\/([a-z]{2,8}\/(#[A-Za-z0-9_-]{1,64})?)?$/,
+      );
     expect(a).toHaveAttribute('target', '_blank');
     expect(a).toHaveAttribute('rel', 'noopener noreferrer');
   }
@@ -135,9 +139,20 @@ const catalogIndex = 'https://catalog.northeastern.edu/course-descriptions/';
 it.each([
   ['subject over index', catalog, catalogIndex, catalog],
   ['index over subject', catalogIndex, catalog, catalogIndex],
+  ['subject over the class schedule', catalog, schedule, catalog],
+  ['the class schedule over a subject', schedule, catalog, schedule],
   ['different anchor', anchored, catalog, anchored],
   ['disallowed protocol', catalog.replace('https:', 'http:'), catalog, null],
   ['disallowed suffix', `${catalog}?q=cs`, catalogIndex, null],
+  ['another site carrying it', `https://evil.test/${catalog}`, catalog, null],
+  ['subject in angle brackets', `<${catalog}>`, schedule, catalog],
+  [
+    'subject in angle brackets and spaces',
+    ` < ${catalog} > `,
+    schedule,
+    catalog,
+  ],
+  ['another site in angle brackets', '<https://evil.test/>', schedule, null],
   ['same address', catalog, catalog, catalog],
   ['same page without its final slash', catalog.slice(0, -1), catalog, catalog],
   ['same page in capitals', catalog.toUpperCase(), catalog, catalog],
@@ -158,7 +173,7 @@ it.each([
     expect(answerBlocks(text)).toEqual(blocks);
     const { container } = render(<AnswerText text={text} />);
     expect(readAnswerDOM(container.firstElementChild!)).toEqual(blocks);
-    expectOnlyCatalogLinks(container);
+    expectOnlyKnownLinks(container);
   },
 );
 it.each([
@@ -251,7 +266,83 @@ it.each([
     expect(answerBlocks(text)).toEqual(blocks);
     const { container } = render(<AnswerText text={text} />);
     expect(readAnswerDOM(container.firstElementChild!)).toEqual(blocks);
-    expectOnlyCatalogLinks(container);
+    expectOnlyKnownLinks(container);
+  },
+);
+// The school's class schedule, which the chat prompt has the model link when an answer uses it. Answers showed it as raw
+// Markdown (seen live on 12-26). That one page, whole: nothing written onto it, no other page of the site.
+// 中文：回答用到课表时会给学校课表的链接，原来连方括号带网址原样露着。只认这一页，一个字都不能多。
+const other = (address: string) => {
+  const text = `[NEU 课表](${address})`;
+  return [text, paragraph({ t: 'text', v: text })] as const;
+};
+it.each([
+  [
+    'a markdown link, as answers write it',
+    `具体班次、余位请以 [NEU 课表](${schedule}) 为准。`,
+    paragraph(
+      { t: 'text', v: '具体班次、余位请以 ' },
+      { t: 'link', v: 'NEU 课表', href: schedule },
+      { t: 'text', v: ' 为准。' },
+    ),
+  ],
+  [
+    'the bare address, before punctuation',
+    `课表在 ${schedule}。`,
+    paragraph(
+      { t: 'text', v: '课表在 ' },
+      { t: 'link', v: schedule, href: schedule },
+      { t: 'text', v: '。' },
+    ),
+  ],
+  [
+    'an autolink, before an English full stop',
+    `See <${schedule}>.`,
+    paragraph(
+      { t: 'text', v: 'See ' },
+      { t: 'link', v: schedule, href: schedule },
+      { t: 'text', v: '.' },
+    ),
+  ],
+  ['more of a query is not', ...other(`${schedule}&term=202730`)],
+  ['letters written onto it are not', ...other(`${schedule}es`)],
+  ['an anchor on it is not', ...other(`${schedule}#main`)],
+  ['its page without the query is not', ...other(schedule.split('?')[0]!)],
+  ['its page in lower case is not', ...other(schedule.toLowerCase())],
+  ['http is not', ...other(schedule.replace('https:', 'http:'))],
+  [
+    'it on another site is not',
+    ...other(schedule.replace('.edu/', '.edu.evil.test/')),
+  ],
+  [
+    'it as a user name is not',
+    ...other(schedule.replace('.edu/', '.edu@evil.test/')),
+  ],
+  [
+    'a look-alike site is not',
+    ...other(schedule.replace('nubanner.', 'nubanner-')),
+  ],
+  [
+    'another look-alike is not',
+    ...other(schedule.replace('neu.edu', 'neu-edu')),
+  ],
+] as [string, string, AnswerBlock[]][])(
+  'answer class schedule: %s',
+  (_name, text, blocks) => {
+    expect(answerBlocks(text)).toEqual(blocks);
+    const { container } = render(<AnswerText text={text} />);
+    expect(readAnswerDOM(container.firstElementChild!)).toEqual(blocks);
+    expectOnlyKnownLinks(container);
+  },
+);
+// Every character that would carry either address on, one at a time: a letter, a digit, a path, a query, an anchor.
+it.each([...'aZ0_~%/#?=&+@$*-'])(
+  'nothing is written onto the index or the class schedule: %s',
+  (character) => {
+    for (const address of [catalogIndex, schedule]) {
+      const text = `见 ${address}${character} 一页`;
+      expect(answerBlocks(text)).toEqual(paragraph({ t: 'text', v: text }));
+    }
   },
 );
 const formats = loadExpected<

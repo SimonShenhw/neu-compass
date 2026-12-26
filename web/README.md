@@ -45,7 +45,7 @@ npm.cmd run test:mutations
 | 命令                                                    | 变异                       | 改的是                                         |
 | ------------------------------------------------------- | -------------------------- | ---------------------------------------------- |
 | `npm.cmd run test:mutations`（`scripts/mutations.mjs`） | M01–M152（不含 M80、M143） | 组件、外壳和各页（R1–R3b、R5，搜索页 R3e、R6） |
-| `node scripts/search-mutations.mjs`                     | S01–S37                    | 搜索的对话、证据、回答正文和评价（R3c）        |
+| `node scripts/search-mutations.mjs`                     | S01–S39                    | 搜索的对话、证据、回答正文和评价（R3c）        |
 | `node scripts/landing-mutations.mjs`                    | L07–L12、L16–L24、L27–L28  | 搜索页的落地内容（R3d）                        |
 | `node scripts/programs-mutations.mjs`                   | P01–P43（不含 P10）        | 培养方案（R4a）                                |
 | `node scripts/draft-mutations.mjs`                      | D01–D152                   | 选课草案（R4b）                                |
@@ -245,7 +245,7 @@ npm.cmd run test:mutations
 
 - **分层：** `api/chat.ts` 手写消费类型；`models/` 放纯状态转换、历史窗口、受限正文解析、失败文案及 unknown 数据校验；`features/search-answer/` 放 `useConversation` 和展示组件。钩子只消费调用方的异步事件来源，负责同步忙碌锁、终态停止、异常、卸载取消和迟到事件隔离，不承担请求组装。会话、展开及评价均只在内存中。
 - **加载与状态：** 等待时显示「正在查找相关的课…」，收到 meta 后无正文显示「正在生成回答…」；相关课程随 meta 出现，最多三门默认展开。进行中的回答带 `aria-busy`，整个对话用一个隐藏 status 宣告开始／终态，不逐字播报。每轮保留自己的课程与错误，追问只放在最后一轮。
-- **正文与安全：** 不引入 Markdown 库，按 Python 参考实现受限子集，所有内容由 React 文本节点呈现；标题用有样式的段落，代码与长网址可折行。只有严格通过校验的官方 HTTPS 目录／方案来源链接可点击，带 `_blank` 和 `noopener noreferrer`。学生问题、课程与方案文字不解析 HTML 或 Markdown。
+- **正文与安全：** 不引入 Markdown 库，按 Python 参考实现受限子集，所有内容由 React 文本节点呈现；标题用有样式的段落，代码与长网址可折行。只有严格通过校验的官方 HTTPS 目录／方案来源链接可点击，带 `_blank` 和 `noopener noreferrer`。回答正文里能点的只有三种地址：官方目录的院系页、院系总表、学校课表的入口页，后两种一个字都不能多；别的连方括号带网址原样显示。提示词让模型给的链接都要在这份名单里，`searchCore.test.tsx` 要有一条证明它能点；`tests/test_answer_links.py` 拿那里的地址跟提示词和数据对。学生问题、课程与方案文字不解析 HTML 或 Markdown。
 - **数据及数值：** 复用已有目录／证据校验器和精确取偶算法。分数 `.3f` 保留负零，条宽先浮点乘 100 再除 top，取偶并限制在 8–100；不拿 `toFixed` / `Math.round` 代替。meta 有一门课坏掉时整组拒绝；先修年份或方案位置不合法时只隐藏对应部分。方案标签的重复 ID 按 Python 字典取最后一条，保留原列表顺序与重复项。
 - **评价：** 三字段凭证严格无额外键，完成且允许保存、正文非空时，异步核对原始 UTF-8 正文的 SHA-256 再显示。按字段而非对象身份识别凭证变化，避免原地修改对象沿用旧校验。只发四字段；仅精确匹配的成功响应更新已记录评价，失败保留旧记录；pending 禁止重复操作，卸载后丢弃回复。
 - **固定数据：** 33 份导出和 36 份标准答案原字节放在 `fixtures/search/` 与 `expected/`。69 份 SHA-256 全部锁定、跳过 Prettier；expected 只供测试，不导入生产。50 个 scenario 核对实际 DOM、折叠默认值、层级、文案、按钮、链接、时序与下一次请求；86 个正文向量另测解析结构和真实元素。
