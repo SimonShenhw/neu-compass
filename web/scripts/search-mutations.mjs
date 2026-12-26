@@ -358,5 +358,21 @@ cases.push(
     test: 'src/models/chatFailure.test.ts',
     expected: 'keeps only the checked fields for every supported page',
   },
+  {
+    id: 'S38',
+    label: 'nothing is written onto the class schedule address',
+    file: 'src/models/answerText.ts',
+    changes: [['mode=search${END}`', 'mode=search`']],
+    test: 'src/models/searchCore.test.tsx',
+    expected: 'answer class schedule: more of a query is not',
+  },
+  {
+    id: 'S39',
+    label: 'class schedule host is matched dot by dot',
+    file: 'src/models/answerText.ts',
+    changes: [['nubanner\\.neu', 'nubanner.neu']],
+    test: 'src/models/searchCore.test.tsx',
+    expected: 'answer class schedule: a look-alike site is not',
+  },
 );
 if (import.meta.main !== false) runSuite('search-mutations', cases);
