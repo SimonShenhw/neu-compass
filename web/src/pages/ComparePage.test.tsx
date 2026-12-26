@@ -1,9 +1,10 @@
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import type { ComparePageProps } from '../api/course';
+import { courseSchedule, past, section } from '../test/classScheduleData';
 import { ComparePage } from './ComparePage';
 import cs5800 from '../fixtures/compare/course-cs-5800.json';
 import cs6140 from '../fixtures/compare/course-cs-6140.json';
@@ -288,6 +289,125 @@ it('unrelated column updates do not steal focus after a remove', async () => {
   };
   rerender(view());
   expect(screen.getByRole('button', { name: '清空对比' })).toHaveFocus();
+});
+const rowNames = () =>
+  screen.getAllByRole('rowheader').map((th) => th.textContent);
+const scheduled = (
+  body: object,
+  overrides: Parameters<typeof courseSchedule>[0],
+) =>
+  ({
+    status: 'ready',
+    body: { ...body, class_schedule: courseSchedule(overrides) },
+  }) as const;
+it('a row of classes comes first once a course has a schedule', () => {
+  const terms = [2026, 2025, 2024].flatMap((year) => [
+    past('fall', year),
+    past('spring', year),
+  ]);
+  const { input } = page();
+  const ids = [...input.ids];
+  cleanup();
+  const { container } = page({
+    columns: {
+      [ids[0]!]: scheduled(cs5800.body, {
+        sections: [section(), section({ campus: 'Online' })],
+        past: terms.slice(0, 4),
+      }),
+      [ids[1]!]: scheduled(cs6140.body, { past: terms }),
+      [ids[2]!]: { status: 'ready', body: ds5220.body },
+      [ids[3]!]: { status: 'error', httpStatus: 404 },
+    },
+  });
+  expect(rowNames()).toEqual([
+    '开课',
+    '官方目录描述',
+    '学生评价里的估计',
+    '先修／共修',
+    '主题',
+    '考核构成',
+    '缺的数据',
+  ]);
+  const cells = within(
+    screen.getByRole('rowheader', { name: '开课' }).closest('tr')!,
+  ).getAllByRole('cell');
+  const lines = cells.map((cell) =>
+    [...cell.querySelectorAll('[data-kind]')].map((line) => [
+      line.getAttribute('data-kind'),
+      line.textContent,
+    ]),
+  );
+  expect(lines).toEqual([
+    [
+      ['main', '2027 春季：波士顿、线上有班'],
+      [
+        'note',
+        '以前开过（往前查到 2024 秋季）：2026 秋季（波士顿）、2026 春季（波士顿）、2025 秋季（波士顿）、2025 春季（波士顿）',
+      ],
+    ],
+    [
+      ['main', '2027 春季：课表上没有'],
+      [
+        'note',
+        '以前开过（往前查到 2024 秋季）：2026 秋季（波士顿）、2026 春季（波士顿）、2025 秋季（波士顿）、2025 春季（波士顿），共 6 个学期',
+      ],
+    ],
+    [['main', '没有课表数据']],
+    [],
+  ]);
+  expect(cells[3]).toHaveTextContent('加载失败');
+  expect(container.querySelector('caption')).toHaveTextContent(
+    /^按七项已记录信息/,
+  );
+});
+it('a co-op registration has no earlier terms: they would read as a course that was taught', () => {
+  const coop = { coop: true, past: [past('fall', 2025)] };
+  page({
+    columns: {
+      [cs5800.body.course_id]: scheduled(cs5800.body, coop),
+      [cs6140.body.course_id]: scheduled(cs6140.body, {
+        ...coop,
+        sections: [section()],
+      }),
+    },
+  });
+  const [registration, taught] = within(
+    screen.getByRole('rowheader', { name: '开课' }).closest('tr')!,
+  ).getAllByRole('cell');
+  expect(registration).toHaveTextContent(/^2027 春季：Co-op 登记，问项目$/);
+  expect(taught).toHaveTextContent('以前开过');
+});
+it('the row is there as soon as any one course has a schedule, and a project says how to get one', () => {
+  page({
+    columns: {
+      [cs5800.body.course_id]: { status: 'loading' },
+      [cs6140.body.course_id]: scheduled(cs6140.body, { arranged: 3 }),
+    },
+  });
+  const cells = within(
+    screen.getByRole('rowheader', { name: '开课' }).closest('tr')!,
+  ).getAllByRole('cell');
+  expect(cells[1]).toHaveTextContent(
+    /^2027 春季：单独安排，要自己联系老师或项目$/,
+  );
+});
+it('without any schedule the row is not there', () => {
+  page({
+    columns: Object.fromEntries(
+      [
+        [cs5800.body, null],
+        [cs6140.body, {}],
+      ].map(([body, class_schedule]) => [
+        (body as typeof cs5800.body).course_id,
+        { status: 'ready', body: { ...body, class_schedule } },
+      ]),
+    ),
+  });
+  expect(rowNames()).toHaveLength(6);
+  expect(rowNames()).not.toContain('开课');
+  expect(document.querySelector('caption')).toHaveTextContent(
+    /^按六项已记录信息/,
+  );
 });
 for (const mode of ['four', 'failed', 'empty'] as const)
   it(`axe compare ${mode} has no violations`, async () => {

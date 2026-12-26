@@ -51,11 +51,13 @@ from typing import Annotated
 import structlog
 from fastapi import APIRouter, Depends, Query
 
-from api.dependencies import get_alias_repo, get_course_repo
-from api.models import ResolveCourseResponse, ResolvedCourseOut
+from api.dependencies import get_alias_repo, get_class_schedule, get_course_repo
+from api.models import ResolveCourseResponse, ResolvedCourseOut, ScheduledCourseOut
 from db.alias_repository import AliasRepository
 from db.repository import CourseRepository
-from rag.query_normalizer import resolve_course_ref
+from rag.class_schedule import course_schedule
+from rag.query_normalizer import MAX_COURSE_REF_LEN, ref_course_codes, resolve_course_ref
+from schemas.class_schedule import ClassSchedule
 
 router = APIRouter(prefix="/resolve", tags=["resolve"])
 
@@ -85,6 +87,10 @@ MAX_REF_PARAM_LEN = 200
         "Always 200. An unresolvable ref returns `matches: []` — a dead "
         "link is a normal outcome, not an error. `matches` may hold more "
         "than one course when the ref is ambiguous.\n\n"
+        "`scheduled` is null unless nothing matched and the ref is the code "
+        "of a course on the university's class schedule that this site's "
+        "catalog lacks (a new course, or special topics): then it has the "
+        "same `class_schedule` as `GET /course/{id}`.\n\n"
         "**Not** logged to `query_log`: deep-link resolution is machine "
         "traffic and must not contaminate organic-query telemetry."
     ),
@@ -101,6 +107,7 @@ MAX_REF_PARAM_LEN = 200
 def resolve_course(
     alias_repo: Annotated[AliasRepository, Depends(get_alias_repo)],
     course_repo: Annotated[CourseRepository, Depends(get_course_repo)],
+    schedule: Annotated[ClassSchedule | None, Depends(get_class_schedule)],
     ref: Annotated[
         str,
         Query(
@@ -136,9 +143,18 @@ def resolve_course(
         if (course := resolved.get(cid)) is not None
     ]
 
+    # A plan page lists every course with a class, the catalog's saved copy or not, and links here.
+    # 中文：方案页列出有班的课，不管本站目录里有没有，点的都是这里。
+    scheduled = None
+    if schedule is not None and not matches and len(ref.strip()) <= MAX_COURSE_REF_LEN:
+        code = next((code for code in ref_course_codes(ref) if code in schedule.courses), None)
+        if code is not None:
+            name = schedule.courses[code].title
+            scheduled = ScheduledCourseOut(code=code, name=name, class_schedule=course_schedule(schedule, code, name))
+
     log.info(
         "resolve.course",
         count=len(matches),
         dangling=len(course_ids) - len(matches),
     )
-    return ResolveCourseResponse(ref=ref, matches=matches)
+    return ResolveCourseResponse(ref=ref, matches=matches, scheduled=scheduled)

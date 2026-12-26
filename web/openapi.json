@@ -429,6 +429,181 @@
         "title": "ChatTurn",
         "type": "object"
       },
+      "ClassMeeting": {
+        "additionalProperties": false,
+        "description": "One weekly time. `dates` is set when the schedule lists single days instead of a weekly class (8 = eight days).\n中文：每周的一个上课时间。课表列的是单独几天而不是每周上课时，`dates` 写有几天。",
+        "properties": {
+          "begin": {
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "Begin",
+            "type": "string"
+          },
+          "dates": {
+            "anyOf": [
+              {
+                "maximum": 200.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dates"
+          },
+          "days": {
+            "maxLength": 7,
+            "minLength": 1,
+            "title": "Days",
+            "type": "string"
+          },
+          "end": {
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "End",
+            "type": "string"
+          }
+        },
+        "required": [
+          "days",
+          "begin",
+          "end",
+          "dates"
+        ],
+        "title": "ClassMeeting",
+        "type": "object"
+      },
+      "ClassSection": {
+        "additionalProperties": false,
+        "description": "Classes of one course that are alike in everything below; `count` says how many. `title`: the class's own title;\nan API answer leaves it out when it is just the course's name (special topics name each class). `starts_on`/`ends_on`\nonly when not the term's dates (half-term courses). No meetings: the schedule gives no set time.\n中文：同一门课里下面各项都一样的班，`count` 是几个。`title` 是这个班自己的题目，跟课名一样时接口不给（专题课每个班有\n自己的题目）。起止日期只在跟学期不同时有（半学期的课）。没有 meetings 就是课表没写固定时间。",
+        "properties": {
+          "campus": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Campus",
+            "type": "string"
+          },
+          "count": {
+            "default": 1,
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends On"
+          },
+          "meetings": {
+            "items": {
+              "$ref": "#/components/schemas/ClassMeeting"
+            },
+            "maxItems": 20,
+            "title": "Meetings",
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "in_person",
+              "hybrid",
+              "online",
+              "live_cast",
+              "other"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts On"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "campus",
+          "mode",
+          "title",
+          "meetings",
+          "starts_on",
+          "ends_on",
+          "count"
+        ],
+        "title": "ClassSection",
+        "type": "object"
+      },
+      "ClassTerm": {
+        "additionalProperties": false,
+        "description": "The current term: the registrar's code (202730 is Spring 2027) and the dates most of its classes run.\n中文：当前学期：学校的学期代码（202730 是 2027 春季），日期取大多数班的起止。",
+        "properties": {
+          "code": {
+            "pattern": "^20\\d{4}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "ends_on": {
+            "format": "date",
+            "title": "Ends On",
+            "type": "string"
+          },
+          "season": {
+            "enum": [
+              "winter",
+              "spring",
+              "summer",
+              "fall"
+            ],
+            "title": "Season",
+            "type": "string"
+          },
+          "starts_on": {
+            "format": "date",
+            "title": "Starts On",
+            "type": "string"
+          },
+          "year": {
+            "maximum": 2100.0,
+            "minimum": 2000.0,
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "season",
+          "year",
+          "code",
+          "starts_on",
+          "ends_on"
+        ],
+        "title": "ClassTerm",
+        "type": "object"
+      },
       "CoopOut": {
         "additionalProperties": false,
         "description": "Co-op view returned by GET /coop. Mirrors CoopExperience minus\ncontributor_user_id / redaction_audit (internal audit fields, not for\nend users).\nGET /coop 返回的 Co-op 视图。与 CoopExperience 一致，但去掉了\ncontributor_user_id / redaction_audit（内部审计字段，不面向终端\n用户）。",
@@ -813,6 +988,16 @@
             "title": "Career Relevance",
             "type": "array"
           },
+          "class_schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CourseScheduleOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "controversial_signals": {
             "items": {
               "type": "string"
@@ -1023,6 +1208,64 @@
           "primary_name"
         ],
         "title": "CourseDetailOut",
+        "type": "object"
+      },
+      "CourseOffer": {
+        "additionalProperties": false,
+        "description": "How many classes one course has this term, by place; all 0 means none on the schedule. `last`: its latest earlier\nterm. `coop`: a co-op registration (is_coop). 中文：一门课这学期在各处有几个班；全是 0 就是课表上没有。`last` 是最近\n一次开的学期。`coop` 是 Co-op 登记用的课号（见 is_coop）。",
+        "properties": {
+          "arranged": {
+            "title": "Arranged",
+            "type": "integer"
+          },
+          "boston": {
+            "title": "Boston",
+            "type": "integer"
+          },
+          "coop": {
+            "title": "Coop",
+            "type": "boolean"
+          },
+          "elsewhere": {
+            "title": "Elsewhere",
+            "type": "integer"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PastTerm"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "online": {
+            "title": "Online",
+            "type": "integer"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "title",
+          "boston",
+          "online",
+          "elsewhere",
+          "arranged",
+          "last",
+          "coop"
+        ],
+        "title": "CourseOffer",
         "type": "object"
       },
       "CoursePlacement": {
@@ -1466,6 +1709,73 @@
         "title": "CourseRequisiteSource",
         "type": "object"
       },
+      "CourseScheduleOut": {
+        "additionalProperties": false,
+        "description": "One course page. No sections and `arranged` 0: no class on the schedule this term.\n中文：课程页用。没有 sections、`arranged` 又是 0，就是这学期课表上没有班。",
+        "properties": {
+          "arranged": {
+            "title": "Arranged",
+            "type": "integer"
+          },
+          "checked_on": {
+            "format": "date",
+            "title": "Checked On",
+            "type": "string"
+          },
+          "coop": {
+            "title": "Coop",
+            "type": "boolean"
+          },
+          "ended": {
+            "title": "Ended",
+            "type": "boolean"
+          },
+          "past": {
+            "items": {
+              "$ref": "#/components/schemas/PastTerm"
+            },
+            "title": "Past",
+            "type": "array"
+          },
+          "past_since": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TermRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/ClassSection"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "source_url": {
+            "title": "Source Url",
+            "type": "string"
+          },
+          "term": {
+            "$ref": "#/components/schemas/ClassTerm"
+          }
+        },
+        "required": [
+          "term",
+          "ended",
+          "checked_on",
+          "source_url",
+          "past_since",
+          "sections",
+          "arranged",
+          "past",
+          "coop"
+        ],
+        "title": "CourseScheduleOut",
+        "type": "object"
+      },
       "CurriculumCourseOut": {
         "additionalProperties": false,
         "description": "One course inside a semester group, display fields resolved from\nthe catalog. Edges whose course_id is missing from `courses` (dangling\nseed edge) are dropped by the route, so code/name are always present.\n某个学期分组内的一门课程，显示字段已从目录解析。course_id 在 `courses`\n中缺失的边（悬空的种子边）会被路由丢弃，因此 code/name 必定存在。",
@@ -1727,6 +2037,16 @@
             "title": "Added",
             "type": "array"
           },
+          "class_schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanScheduleOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "courses": {
             "items": {
               "$ref": "#/components/schemas/DraftCourse"
@@ -1755,7 +2075,8 @@
           "courses",
           "added",
           "notices",
-          "result"
+          "result",
+          "class_schedule"
         ],
         "title": "DraftCheckOut",
         "type": "object"
@@ -2381,6 +2702,50 @@
         "title": "OAuthCallbackResponse",
         "type": "object"
       },
+      "PastTerm": {
+        "additionalProperties": false,
+        "description": "An earlier term in which the course had classes, and where. 中文：以前开过这门课的学期，和在哪儿开的。",
+        "properties": {
+          "places": {
+            "items": {
+              "enum": [
+                "boston",
+                "online",
+                "elsewhere",
+                "arranged"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Places",
+            "type": "array"
+          },
+          "season": {
+            "enum": [
+              "winter",
+              "spring",
+              "summer",
+              "fall"
+            ],
+            "title": "Season",
+            "type": "string"
+          },
+          "year": {
+            "maximum": 2100.0,
+            "minimum": 2000.0,
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "season",
+          "year",
+          "places"
+        ],
+        "title": "PastTerm",
+        "type": "object"
+      },
       "PlanPolicyLink": {
         "additionalProperties": false,
         "properties": {
@@ -2500,6 +2865,55 @@
           "detail"
         ],
         "title": "PlanRefusal",
+        "type": "object"
+      },
+      "PlanScheduleOut": {
+        "additionalProperties": false,
+        "description": "For a set of course codes: every code the plan names (or the draft holds), and for the plan's open lists (\"any\nINFO course\") the codes that do have a class this term. 中文：一批课号的情况：方案点名的（或草案里的）每个课号；方案里\n开放的候选（「任选 INFO 课」）只列这学期有班的。",
+        "properties": {
+          "checked_on": {
+            "format": "date",
+            "title": "Checked On",
+            "type": "string"
+          },
+          "courses": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CourseOffer"
+            },
+            "title": "Courses",
+            "type": "object"
+          },
+          "ended": {
+            "title": "Ended",
+            "type": "boolean"
+          },
+          "past_since": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TermRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_url": {
+            "title": "Source Url",
+            "type": "string"
+          },
+          "term": {
+            "$ref": "#/components/schemas/ClassTerm"
+          }
+        },
+        "required": [
+          "term",
+          "ended",
+          "checked_on",
+          "source_url",
+          "past_since",
+          "courses"
+        ],
+        "title": "PlanScheduleOut",
         "type": "object"
       },
       "PlanSelection": {
@@ -2804,6 +3218,16 @@
       "ProgramCurriculumOut": {
         "additionalProperties": false,
         "properties": {
+          "class_schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanScheduleOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "full_name": {
             "title": "Full Name",
             "type": "string"
@@ -3722,7 +4146,7 @@
       },
       "ResolveCourseResponse": {
         "additionalProperties": false,
-        "description": "`matches` is empty when nothing resolved — a dead deep link is a\nnormal outcome, not a 404. Clients treat ApiError as \"API is down\",\nso surfacing \"no such course\" as an exception would misreport it.\n没解析出任何结果时 `matches` 为空 —— 失效的深链是正常结果，不是 404。\n客户端把 ApiError 一律理解为「API 挂了」，若把「查无此课」抛成异常\n就会误报。",
+        "description": "`matches` is empty when nothing resolved — a dead deep link is a\nnormal outcome, not a 404. Clients treat ApiError as \"API is down\",\nso surfacing \"no such course\" as an exception would misreport it.\n没解析出任何结果时 `matches` 为空 —— 失效的深链是正常结果，不是 404。\n客户端把 ApiError 一律理解为「API 挂了」，若把「查无此课」抛成异常\n就会误报。`scheduled` only when `matches` is empty.\n`scheduled` 只在 `matches` 为空时才可能有。",
         "properties": {
           "matches": {
             "items": {
@@ -3734,6 +4158,16 @@
           "ref": {
             "title": "Ref",
             "type": "string"
+          },
+          "scheduled": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScheduledCourseOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -3766,6 +4200,37 @@
           "primary_name"
         ],
         "title": "ResolvedCourseOut",
+        "type": "object"
+      },
+      "ScheduledCourseOut": {
+        "additionalProperties": false,
+        "description": "A course this site's catalog lacks but the class schedule lists. `name`: null when each class has its own title.\n中文：本站目录里没有、课表上却有的课。各班题目不同时 `name` 为 null。",
+        "properties": {
+          "class_schedule": {
+            "$ref": "#/components/schemas/CourseScheduleOut"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "class_schedule"
+        ],
+        "title": "ScheduledCourseOut",
         "type": "object"
       },
       "ScopeCandidate": {
@@ -4380,6 +4845,34 @@
         "title": "SourceCapture",
         "type": "object"
       },
+      "TermRef": {
+        "additionalProperties": false,
+        "description": "A term by season and calendar year; the quarters and part-summers of one season count as one term.\n中文：学期，用季节加年份表示；同一季里的短学期、暑期各段都算一个学期。",
+        "properties": {
+          "season": {
+            "enum": [
+              "winter",
+              "spring",
+              "summer",
+              "fall"
+            ],
+            "title": "Season",
+            "type": "string"
+          },
+          "year": {
+            "maximum": 2100.0,
+            "minimum": 2000.0,
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "season",
+          "year"
+        ],
+        "title": "TermRef",
+        "type": "object"
+      },
       "Textbook": {
         "additionalProperties": false,
         "description": "Required or optional textbook (v1.1).\n\n中文:必读或选读教材(v1.1)。",
@@ -4828,7 +5321,7 @@
     },
     "/course/{course_id}": {
       "get": {
-        "description": "Returns course details with only the instructor's name in `instructor_contact`. Includes soft fields (workload, difficulty, skill_tags, career_relevance, controversial_signals) **with their evidence_snippets** when present — the UI's evidence-bubble component uses these for source-quote display.\n\nAdditionally resolves the Layer 3 ontology context: `program_context` (programs whose curriculum lists this course) and `prerequisites` (prereq edges with display names). Both are `[]` for courses outside any seeded program.\n\nCo-op data is **not** mixed in; call `GET /coop?course_id=...` separately so visibility-tier authorization stays in one place. `answer_evidence` adds recorded catalog provenance, extracted field quotes, missing fields and source/seed warnings; no raw_text is automatically labeled official. `course_requisites` lists year-scoped clause documents separately; literal credit_hours preserve fixed/fractional/range title evidence without choosing section credits or changing the Course integer field. description keyword evidence is not an interpreted enrollment rule. Read-time program_contexts include only same-edition source-checked plans explicitly naming the course, not personal applicability or merged grades. No edition/path is auto-selected and legacy edges remain unverified.",
+        "description": "Returns course details with only the instructor's name in `instructor_contact`. Includes soft fields (workload, difficulty, skill_tags, career_relevance, controversial_signals) **with their evidence_snippets** when present — the UI's evidence-bubble component uses these for source-quote display.\n\nAdditionally resolves the Layer 3 ontology context: `program_context` (programs whose curriculum lists this course) and `prerequisites` (prereq edges with display names). Both are `[]` for courses outside any seeded program.\n\nCo-op data is **not** mixed in; call `GET /coop?course_id=...` separately so visibility-tier authorization stays in one place. `answer_evidence` adds recorded catalog provenance, extracted field quotes, missing fields and source/seed warnings; no raw_text is automatically labeled official. `course_requisites` lists year-scoped clause documents separately; literal credit_hours preserve fixed/fractional/range title evidence without choosing section credits or changing the Course integer field. description keyword evidence is not an interpreted enrollment rule. Read-time program_contexts include only same-edition source-checked plans explicitly naming the course, not personal applicability or merged grades. No edition/path is auto-selected and legacy edges remain unverified. `class_schedule` lists the classes on the university's public schedule for one term (`checked_on` says when it was read) and the earlier terms with a class; no seats or instructors, and null when this site has no schedule data.",
         "operationId": "get_course_course__course_id__get",
         "parameters": [
           {
@@ -5339,7 +5832,7 @@
     },
     "/resolve/course": {
       "get": {
-        "description": "Turns a shareable course reference into internal `course_id`s so the UI can open a `?course=` deep link.\n\nAccepted forms: internal id (`neu-cs-5800`), canonical code with any URL separator (`CS-5800`, `CS_5800`, `CS+5800`, `CS 5800`), the space-free spelling (`cs5800`), and any **approved** alias (`Algo`) — the same `v_course_lookup` view `/search`'s alias stage uses, so `review_status='pending'` aliases are excluded.\n\nAlways 200. An unresolvable ref returns `matches: []` — a dead link is a normal outcome, not an error. `matches` may hold more than one course when the ref is ambiguous.\n\n**Not** logged to `query_log`: deep-link resolution is machine traffic and must not contaminate organic-query telemetry.",
+        "description": "Turns a shareable course reference into internal `course_id`s so the UI can open a `?course=` deep link.\n\nAccepted forms: internal id (`neu-cs-5800`), canonical code with any URL separator (`CS-5800`, `CS_5800`, `CS+5800`, `CS 5800`), the space-free spelling (`cs5800`), and any **approved** alias (`Algo`) — the same `v_course_lookup` view `/search`'s alias stage uses, so `review_status='pending'` aliases are excluded.\n\nAlways 200. An unresolvable ref returns `matches: []` — a dead link is a normal outcome, not an error. `matches` may hold more than one course when the ref is ambiguous.\n\n`scheduled` is null unless nothing matched and the ref is the code of a course on the university's class schedule that this site's catalog lacks (a new course, or special topics): then it has the same `class_schedule` as `GET /course/{id}`.\n\n**Not** logged to `query_log`: deep-link resolution is machine traffic and must not contaminate organic-query telemetry.",
         "operationId": "resolve_course_resolve_course_get",
         "parameters": [
           {

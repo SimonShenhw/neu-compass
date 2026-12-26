@@ -5,6 +5,15 @@ import type { DraftAnswer } from '../../api/draft';
 import type { ApiFailure } from '../../api/load';
 import type { ProgramPlanDoc } from '../../api/programs';
 import { Button } from '../../components/Button';
+import { OfferTag } from '../../components/OfferTag';
+import {
+  checkedLabel,
+  offerFor,
+  offerText,
+  parsePlanSchedule,
+  termLabel,
+  type PlanSchedule,
+} from '../../models/classSchedule';
 import {
   canRetryDraft,
   creditsText,
@@ -62,6 +71,25 @@ function Notices({ answer }: { answer: DraftAnswer }) {
   ));
 }
 
+// Only what the schedule lists; the check itself never reads it.
+function CourseOfferTag({
+  schedule,
+  code,
+}: {
+  schedule: PlanSchedule | null;
+  code: string;
+}) {
+  const offer = schedule && offerFor(schedule, code);
+  return (
+    offer && (
+      <>
+        {' '}
+        <OfferTag>{`${termLabel(schedule.term)}：${offerText(offer, schedule.past_since)}`}</OfferTag>
+      </>
+    )
+  );
+}
+
 function Result({
   answer,
   plan,
@@ -77,6 +105,7 @@ function Result({
 }) {
   const { met, missing, unknown } = answer.result.summary_counts;
   const lines = draftTreeLines(answer.result.root);
+  const schedule = parsePlanSchedule(answer.class_schedule);
   return (
     <>
       <ul className={styles.courses}>
@@ -84,6 +113,7 @@ function Result({
           <li key={c.code} ref={keepFocus} className={styles.course}>
             <p data-kind="course" className={styles.courseText}>
               {`${c.code} · ${c.name} · ${creditsText(c.credits)}`}
+              <CourseOfferTag schedule={schedule} code={c.code} />
             </p>
             <div className={styles.courseActions}>
               <Button
@@ -109,6 +139,11 @@ function Result({
           </li>
         ))}
       </ul>
+      {schedule && answer.courses.length > 0 && (
+        <p data-kind="note" className={styles.note}>
+          {`有没有班照 ${termLabel(schedule.term)}课表，${checkedLabel(schedule)}查的；有班不等于选得上。`}
+        </p>
+      )}
       <p data-kind="summary">
         {`按记录到的规则：${met} 组满足、${missing} 组还缺、${unknown} 组不确定。`}
       </p>

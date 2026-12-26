@@ -27,12 +27,13 @@ loses its query too (it carries the state). Both this and the dev server are on 
 site for the browser, so the SameSite=Lax session cookie goes along.
 
 Usage (WSL, from the repository root): python -m tests.support.dev_api [--port 8000] [--web-port 5173]
-[--answer-feedback] [--query-log-retention-days N]
+[--answer-feedback] [--query-log-retention-days N] [--no-class-schedule]
 --web-port is the dev server's port when 5173 cannot be used (web/'s VITE_DEV_PORT; Windows can reserve 5173).
 --answer-feedback turns answer feedback on and --query-log-retention-days sets the query log's days, as production's
 compose does (on, 90); without them both are the code's defaults (off, 0). The days are only what /privacy and the
 opt-in's notice say: the app runs without its startup (create_app(run_startup=False)), so the daily deletion never
-starts here. The web front end's end-to-end tests run with both (R6).
+starts here. The web front end's end-to-end tests run with both (R6). A made-up class schedule for Spring 2027
+(dev_catalog.class_schedule) is written beside the database; --no-class-schedule leaves it out.
 
 中文：给新前端开发和验收用的本机 API，不连 Google、不加载模型、不用真实数据（R2b）。只在本机用，不部署，生产代码不
 import 它，API 里也没有任何测试模式；这里只是把测试套件自己的替身拼在一起：临时文件里的合成数据库，里面有
@@ -49,6 +50,7 @@ state 不对的链接和一个「取消」；模型换成 tests/conftest.py 的�
 端口（web/ 的 VITE_DEV_PORT；Windows 可能把 5173 保留掉）。--answer-feedback 打开回答反馈，--query-log-retention-days
 设查询日志留几天，和生产的 compose 一样（开、90）；不给就都是代码的默认值（关、0）。天数只改 /privacy 和勾选说明里的字：
 这里的 app 不跑启动的那些事（create_app(run_startup=False)），每天的到期清理不会启动。新前端的端到端测试两个都给（R6）。
+数据库旁边会写一份编出来的 2027 春季课表（dev_catalog.class_schedule），--no-class-schedule 就不写。
 """
 
 from __future__ import annotations
@@ -187,6 +189,9 @@ def configure(settings, db_path: Path, *, web_port: int = DEV_PORT, answer_feedb
     settings.google_oauth_redirect_uri = f"{origins[0]}/"
     settings.answer_feedback_enabled = answer_feedback
     settings.query_log_retention_days = retention_days
+    # Beside the temporary database; without the file no page has a class schedule (--no-class-schedule).
+    # 中文：在临时库旁边；没有这个文件，页面上就没有课表（--no-class-schedule）。
+    settings.class_schedule_path = db_path.with_name("class_schedule.json")
 
 
 def seed_coop(conn) -> None:
@@ -344,11 +349,12 @@ class CutChat:
 
 
 def build_dev_app(db_path: Path, *, base: str, web_port: int = DEV_PORT, answer_feedback: bool = False,
-                  retention_days: int = 0) -> FastAPI:
+                  retention_days: int = 0, class_schedule: bool = True) -> FastAPI:
     """The real app (create_app) over the synthetic world; `base` is where this API answers, for the sign-in page, and
-    `web_port` the dev server's port; `answer_feedback` and `retention_days` as configure() takes them.
+    `web_port` the dev server's port; `answer_feedback` and `retention_days` as configure() takes them;
+    `class_schedule` False writes no class schedule.
     中文：真正的应用（create_app），跑在合成的那一套上；`base` 是这个 API 的地址，给登录页用；`web_port` 是开发服务器
-    的端口；`answer_feedback`、`retention_days` 和 configure() 的一样。"""
+    的端口；`answer_feedback`、`retention_days` 和 configure() 的一样；`class_schedule` 为 False 就不写课表。"""
     from config import settings  # noqa: PLC0415
 
     # Before anything imports the routes: api/routes/common.py copies rerank_pool_size when it is first imported, and
@@ -370,6 +376,7 @@ def build_dev_app(db_path: Path, *, base: str, web_port: int = DEV_PORT, answer_
     from rag.hybrid import BM25Corpus  # noqa: PLC0415
     from rag.index import FaissIndex  # noqa: PLC0415
     from tests.conftest import FixtureEmbedder, FixtureReranker  # noqa: PLC0415
+    from tests.support import dev_catalog  # noqa: PLC0415
 
     # The API's own logging, which production sets up at startup (skipped here): uvicorn's access log loses the login
     # address's query and names course reads by their template (R2a). The sign-in page's line, which production never
@@ -378,6 +385,9 @@ def build_dev_app(db_path: Path, *, base: str, web_port: int = DEV_PORT, answer_
     configure_logging()
     logging.getLogger("uvicorn.access").addFilter(_SIGN_IN_ACCESS_FILTER)
     make_database(db_path)
+    if class_schedule:
+        settings.class_schedule_path.write_text(dev_catalog.class_schedule().model_dump_json(exclude_none=True),
+                                                encoding="utf-8")
 
     def authorize_url(*, state_token: str = "", redirect_uri: str | None = None) -> str:
         query = urlencode({"state": state_token, "redirect_uri": redirect_uri or settings.google_oauth_redirect_uri})
@@ -420,6 +430,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="answer feedback on, as production has it (default off)")
     parser.add_argument("--query-log-retention-days", type=int, default=0, metavar="N",
                         help="the query log's days, as QUERY_LOG_RETENTION_DAYS (production 90; default 0, off)")
+    parser.add_argument("--no-class-schedule", action="store_true",
+                        help="no class schedule, as a site without the file (default: a made-up one)")
     args = parser.parse_args(argv)
     # The range web/'s devPort takes; never the preview's port or this API's own. 中文：和 web/ 的 devPort 同一个范围；
     # 不能是 preview 的端口，也不能是这个 API 自己的。
@@ -443,10 +455,11 @@ def main(argv: list[str] | None = None) -> int:
         directory = stack.enter_context(tempfile.TemporaryDirectory(prefix="nc-dev-api-"))
         base = f"http://{HOST}:{args.port}"
         app = build_dev_app(Path(directory) / "dev.sqlite3", base=base, web_port=args.web_port,
-                            answer_feedback=args.answer_feedback, retention_days=args.query_log_retention_days)
+                            answer_feedback=args.answer_feedback, retention_days=args.query_log_retention_days,
+                            class_schedule=not args.no_class_schedule)
         print(f"Dev API on {base} for {', '.join(front_ends(args.web_port))}. Synthetic data; fake Google at "
               f"{base}{SIGN_IN_PATH}. Answer feedback {'on' if args.answer_feedback else 'off'}, query log "
-              f"{args.query_log_retention_days} days.")
+              f"{args.query_log_retention_days} days. Class schedule {'off' if args.no_class_schedule else 'on'}.")
         uvicorn.run(app, host=HOST, port=args.port, log_level="info")
     return 0
 

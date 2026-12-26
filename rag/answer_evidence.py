@@ -91,14 +91,18 @@ def _rules(edition: RequisiteEdition) -> tuple:
 
 
 def course_answer_evidence(course: Course, catalog: CatalogSnapshot | None = None,
-                           *, program_seed: bool = False, requisites: RequisiteEvidence | None = None) -> CourseAnswerEvidence:
+                           *, program_seed: bool = False, requisites: RequisiteEvidence | None = None,
+                           schedule_known: bool = False) -> CourseAnswerEvidence:
     # With a usable year document, that year's rule is known even when the flat prereqs list is
     # empty, and its AND/OR logic is available: neither gap applies. Without one, nothing changes.
     # 中文：有可用的年度文档时，即使平铺的 prereqs 为空，那一年的规则也是已知的，AND/OR 也有：这两项
     # 缺口都不成立。没有时和以前完全一样。
     editions = requisites.editions if requisites else []
     missing = [field for field in AVAILABILITY_FIELDS
-               if (getattr(course, field) is None or getattr(course, field) == []) and not (field == "prereqs" and editions)]
+               if (getattr(course, field) is None or getattr(course, field) == []) and not (field == "prereqs" and editions)
+               # With a class schedule, when and how a course is taught is known even though the record has neither.
+               # 中文：有课表时，开课学期和授课方式从课表来，课程记录里没有也不算缺。
+               and not (schedule_known and field in ("term", "delivery_mode"))]
     warnings = []
     if catalog is None or not catalog.description:
         missing.insert(0, "catalog_description")
@@ -138,8 +142,8 @@ def course_answer_evidence(course: Course, catalog: CatalogSnapshot | None = Non
     )
 
 
-def build_answer_evidence(conn: sqlite3.Connection, courses: list[Course],
-                          *, program_seed: bool = False, selected_year: str | None = None) -> dict[str, CourseAnswerEvidence]:
+def build_answer_evidence(conn: sqlite3.Connection, courses: list[Course], *, program_seed: bool = False,
+                          selected_year: str | None = None, schedule_known: bool = False) -> dict[str, CourseAnswerEvidence]:
     catalogs = CatalogSourceRepository(conn).get_batch(courses)
     batch = CourseRequisiteRepository(conn).read_batch([course.course_id for course in courses])
     evidence = {}
@@ -152,7 +156,8 @@ def build_answer_evidence(conn: sqlite3.Connection, courses: list[Course],
             requisites = requisite_evidence(course, batch.documents.get(course.course_id, []),
                                             batch.unusable[course.course_id], selected_year=selected_year)
         evidence[course.course_id] = course_answer_evidence(
-            course, catalogs.get(course.course_id), program_seed=program_seed, requisites=requisites)
+            course, catalogs.get(course.course_id), program_seed=program_seed, requisites=requisites,
+            schedule_known=schedule_known)
     return evidence
 
 

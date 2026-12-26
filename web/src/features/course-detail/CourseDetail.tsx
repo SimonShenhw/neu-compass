@@ -10,6 +10,7 @@ import { MAX_COMPARE_COURSES } from '../../models/compareList';
 import { oneLine, percentEven, pyG } from '../../models/courseDetailFormat';
 import { DetailEvidence, DetailOverview } from './DetailEvidence';
 import { DetailDisclosure, DetailLine, DetailText } from './DetailPrimitives';
+import { DetailSchedule } from './DetailSchedule';
 import styles from './CourseDetail.module.css';
 
 export interface CourseDetailProps {
@@ -57,6 +58,7 @@ export function CourseDetail({
         ) : null}
       </div>
       <DetailOverview evidence={b.answer_evidence} />
+      <DetailSchedule value={b.class_schedule} code={b.primary_code} />
       {estimates.length > 0 && (
         <DetailLine label="学生评价里的估计" value={estimates.join(' · ')} />
       )}

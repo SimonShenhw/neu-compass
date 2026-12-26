@@ -31,7 +31,7 @@ import api.google_oauth
 from api.privacy_text import capture_notice
 from api.session_cookie import COOKIE_NAME
 from config import settings
-from tests.support import dev_api
+from tests.support import dev_api, dev_catalog
 
 ROOT = Path(__file__).resolve().parent.parent
 FRONT_END = dev_api.FRONT_ENDS[0]
@@ -311,6 +311,47 @@ def test_build_dev_app_and_configure_without_the_two_are_off_with_no_days(settin
     settings.query_log_retention_days = 30
     dev_api.build_dev_app(tmp_path / "built.sqlite3", base="https://dev-api.test")
     assert settings.answer_feedback_enabled is False and settings.query_log_retention_days == 0
+
+
+def test_the_pages_have_a_made_up_class_schedule_of_the_catalogs_own_courses(client):
+    """One of each thing the pages can show (tests/support/dev_catalog.py). 中文：页面能显示的各有一个。"""
+    known = {row[1] for row in dev_catalog.COURSES} | {"AAI 6600", "CS 5800", "DS 5220"}
+    schedule = dev_catalog.class_schedule()
+    assert set(schedule.courses) == known - {"CS 5001", "CS 5008", "PJM 5900"} | {"CS 5990"}
+    pages = {code: client.get(f"/course/c-{code.lower().replace(' ', '-')}").json()["class_schedule"] for code in known}
+    assert {page["term"]["season"] + str(page["term"]["year"]) for page in pages.values()} == {"spring2027"}
+    sections = {code: page["sections"] for code, page in pages.items()}
+    assert [section["count"] for section in sections["CS 5800"]] == [3, 1, 1, 1]
+    # A course's own name is never repeated on its classes. 中文：班的题目和课名一样时不重复。
+    assert {code for code, items in sections.items() if any(item["title"] for item in items)} == {"CS 7800"}
+    assert sections["CS 6140"][0]["ends_on"] == "2027-03-02" and sections["CS 6220"][0]["meetings"][0]["dates"] == 8
+    assert sections["AAI 5025"][0]["meetings"] == [] and len(sections["CS 5010"][0]["meetings"]) == 2
+    assert sections["CS 7990"] == [] and pages["CS 7990"]["arranged"] == 4
+    assert sections["CS 5200"] == [] and pages["CS 5200"]["past"] and not pages["PJM 5900"]["past"]
+    # The plans' open list ("any DS course") has something to show too. 中文：方案里开放的候选也有东西可看。
+    assert client.get("/programs/cs-ms").json()["class_schedule"]["courses"]["DS 5110"]["boston"] == 1
+    # And a course only the schedule has. 中文：还有一门只有课表上有的课。
+    only = client.get("/resolve/course", params={"ref": "CS-5990"}).json()
+    assert only["matches"] == [] and len(only["scheduled"]["class_schedule"]["sections"]) == 1
+
+
+@pytest.mark.parametrize(("flags", "printed"), [
+    ([], "Class schedule on."), (["--no-class-schedule"], "Class schedule off."),
+])
+def test_the_class_schedule_can_be_left_out(flags, printed, settings_back, monkeypatch, capsys):
+    import uvicorn  # noqa: PLC0415
+
+    seen = []
+
+    def ask(app, **options):  # While the temporary folder is there. 中文：趁临时文件夹还在。
+        with TestClient(app, base_url="https://testserver") as client:
+            seen.extend(client.get(url).json()["class_schedule"] for url in ("/course/c-cs-5800", "/programs/cs-ms"))
+        seen.append(settings.class_schedule_path.parent == Path(settings.sqlite_path).parent)
+
+    monkeypatch.setattr(uvicorn, "run", ask)
+    settings.class_schedule_path = Path("elsewhere.json")  # Whatever the process had. 中文：不管进程里原来是什么。
+    assert dev_api.main(["--port", "8123", *flags]) == 0
+    assert [bool(item) for item in seen] == [not flags, not flags, True] and printed in capsys.readouterr().out
 
 
 def test_a_code_the_sign_in_page_never_gave_is_refused_as_google_would():

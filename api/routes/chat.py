@@ -39,6 +39,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+import unicodedata
 from collections.abc import Iterator as _Iter
 from typing import Annotated, Any, Callable, Iterator
 
@@ -50,6 +51,7 @@ from api.dependencies import (
     DbConn,
     get_alias_repo,
     get_chat_stream_fn,
+    get_class_schedule,
     get_course_repo,
     get_hybrid_retriever,
     get_hyde_rescue_fn,
@@ -92,10 +94,11 @@ from rag.answer_evidence import build_answer_evidence, build_plan_context
 from rag.filters import scope_filters
 from rag.followup import is_followup_query
 from rag.hybrid import HybridRetriever
-from rag.query_normalizer import asks_for_alternatives, normalize_query_to_course_ids
+from rag.query_normalizer import asks_for_alternatives, normalize_query_to_course_ids, ref_course_codes
 from rag.rejection import build_gate_fn
 from rag.reranker import CrossEncoderReranker
 from rag.retriever import SearchHit
+from schemas.class_schedule import ClassSchedule
 from schemas.course import DeliveryMode
 from schemas.program_scope import _FOUNDATIONAL_INTENT_RE as _FOUNDATIONAL_INTENT_RE
 from schemas.unlisted_program import NOTICE
@@ -133,14 +136,16 @@ def _log_chat_timing(
     first_token_at: float | None,
     failed_stage: str | None,
     error_type: str | None,
+    model: dict[str, Any] | None = None,
 ) -> None:
     """One line per /chat answer: how long retrieval and the first token took, how long the whole
-    answer took, and in which stage it failed (if it failed at all). Logs only — nothing is stored.
+    answer took, and in which stage it failed (if it failed at all). `model`: which model answered and how much it
+    thought; null when it did not say. Logs only — nothing is stored.
 
-    中文：每次 /chat 回答记一行：检索耗时、首字耗时、整体耗时，以及在哪一阶段失败（若失败）。
-    只写日志，不进数据库。
+    中文：每次 /chat 回答记一行：检索耗时、首字耗时、整体耗时，以及在哪一阶段失败（若失败）；`model` 是哪个型号答的、想了
+    多少，模型没说就是空。只写日志，不进数据库。
     """
-    now = time.perf_counter()
+    now, model = time.perf_counter(), model or {}
     log.info(
         "chat.timing",
         retrieval_ms=None if retrieval_ms is None else round(retrieval_ms, 2),
@@ -148,6 +153,8 @@ def _log_chat_timing(
         total_ms=round((now - started) * 1000, 2),
         failed_stage=failed_stage,
         error_type=error_type,
+        model_version=model.get("model_version"),
+        thinking_tokens=model.get("thinking_tokens"),
     )
 
 
@@ -211,6 +218,7 @@ def chat(
     ] = None,
     x_eval_run: Annotated[str | None, Header()] = None,
     budget: Annotated[Any, Depends(get_model_budget)] = None,
+    schedule: Annotated[ClassSchedule | None, Depends(get_class_schedule)] = None,
 ) -> StreamingResponse:
     """Stream a Gemini-generated answer grounded in the retrieved courses.
 
@@ -316,12 +324,16 @@ def chat(
         prefix = (notice + named_paragraph(scope)) or note
         prefix = prefix if tokens is None else ""
         answer_evidence = {} if tokens is not None and not hits else build_answer_evidence(
-            conn, [hit.course for hit in hits], program_seed=scope.legacy_seed,
+            conn, [hit.course for hit in hits], program_seed=scope.legacy_seed, schedule_known=schedule is not None,
             **({"selected_year": plan.catalog_year} if plan is not None else {}),
         )
         # One placement result feeds the prompt and the meta, so the model and the evidence panel get the same positions.
         # 中文：提示词和 meta 用同一份课程位置结果，模型和证据面板拿到的位置相同。
         plan_context = build_plan_context(plan, [hit.course for hit in hits]) if plan is not None else None
+        # Codes in the question that the catalog lacks; the prompt gives the classes of those on the schedule (new
+        # courses, special topics). 中文：问题里写了、本站目录却没有的课号；课表上有的（新课、专题课），提示词里给出它的班。
+        asked_codes = [code for code in ref_course_codes(unicodedata.normalize("NFKC", req.query))
+                       if schedule is not None and not normalize_query_to_course_ids(code, alias_repo=alias_repo)]
         prompt = None if tokens is not None else build_prompt(
             req.query, hits,
             history=[t.model_dump() for t in req.history],
@@ -333,6 +345,7 @@ def chat(
             # 4.10: the model is told only when that no-plan sentence is what goes above the answer.
             # 中文：只有回答前面加的就是「没用到培养方案」那句时，才告诉模型。
             search_note_shown=bool(note) and not notice,
+            schedule=schedule, asked_codes=asked_codes,
         )
 
         # Meta first so the client can render evidence bubbles before LLM tokens land. It is built
@@ -380,14 +393,18 @@ def chat(
         _log_chat_timing(started, retrieval_ms, None, "retrieval", "internal_error")
         raise
 
+    stream: Iterator[str] | None = None
+
     def answer_chunks() -> Iterator[str]:
+        nonlocal stream
         if tokens is not None:
             yield from tokens
             return
         if prefix:
             yield prefix
         assert prompt is not None
-        yield from stream_fn(prompt)
+        stream = stream_fn(prompt)
+        yield from stream
 
     def event_stream() -> Iterator[bytes]:
         yield meta_line
@@ -458,7 +475,8 @@ def chat(
                     "plan": plan_selection(plan) if plan else None,
                 })
                 feedback_receipt = _store_completed_answer(conn, query_log_id, answer, effective)
-        _log_chat_timing(started, retrieval_ms, first_token_at, failed_stage, failure_type)
+        _log_chat_timing(started, retrieval_ms, first_token_at, failed_stage, failure_type,
+                         getattr(stream, "log_fields", None))
         done: dict[str, Any] = {"type": "done"}
         if feedback_receipt is not None:
             done['feedback'] = feedback_receipt

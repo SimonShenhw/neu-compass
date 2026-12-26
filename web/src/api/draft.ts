@@ -60,6 +60,7 @@ export interface DraftAnswer {
   added: string[];
   notices: DraftNotice[];
   result: DraftResult;
+  class_schedule?: unknown;
 }
 
 // R4c: exactly what the check sends, and nothing else the page holds. The API computes only, but like every write

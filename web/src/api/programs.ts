@@ -61,6 +61,7 @@ export interface ProgramCurriculum {
   notes: string | null;
   plans: unknown[];
   plan_schema_available: boolean;
+  class_schedule?: unknown;
 }
 
 export interface ProgramPlanDoc {

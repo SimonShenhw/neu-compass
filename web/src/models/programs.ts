@@ -43,6 +43,7 @@ export function parseCurriculum(
       notes: value.notes ?? null,
       plans: value.plans,
       plan_schema_available: value.plan_schema_available,
+      class_schedule: value.class_schedule,
     },
   };
 }

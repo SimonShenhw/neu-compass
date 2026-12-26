@@ -5,7 +5,7 @@ import type { ComparePageProps } from '../api/course';
 import { Button } from '../components/Button';
 import { CourseFactCell, CourseHeaderFacts } from '../components/CourseFacts';
 import { EmptyState } from '../components/EmptyState';
-import { resolveColumn, rowLabels } from '../models/compare';
+import { compareRows, resolveColumn, rowLabels } from '../models/compare';
 import { coursePath } from '../models/coursePath';
 import styles from './ComparePage.module.css';
 
@@ -21,6 +21,7 @@ export function ComparePage({
     id,
     column: resolveColumn(columns[id]),
   }));
+  const rows = compareRows(views.map((view) => view.column));
   const removeButtons = useRef(new Map<string, HTMLButtonElement>());
   const emptyAction = useRef<HTMLAnchorElement>(null);
   // 重新加载 goes as the columns it asks for load: focus goes to the table, which stays, without scrolling (R6).
@@ -87,7 +88,8 @@ export function ComparePage({
           >
             <table className={styles.table} style={tableStyle}>
               <caption className="visually-hidden">
-                按六项已记录信息比较所选课程，不排名或判断资格
+                按{rows.length > rowLabels.length ? '七' : '六'}
+                项已记录信息比较所选课程，不排名或判断资格
               </caption>
               <thead>
                 <tr>
@@ -147,7 +149,7 @@ export function ComparePage({
                 </tr>
               </thead>
               <tbody>
-                {rowLabels.map((row) => (
+                {rows.map((row) => (
                   <tr key={row}>
                     <th scope="row">{row}</th>
                     {views.map(({ id, column }) => (

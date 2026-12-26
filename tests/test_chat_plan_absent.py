@@ -117,7 +117,7 @@ def test_all_unselected_turns_keep_the_base_meta_and_course_block_bytes(monkeypa
             continue
         meta = json.loads(response.text.splitlines()[0])
         meta.pop("retrieval_ms")
-        assert meta.pop("prompt_version") == "4.12"
+        assert meta.pop("prompt_version") == "4.13"
         block = next(prompt_iter).split("# Courses found (JSON DATA)\n", 1)[1].rsplit("\n\nAnswer:", 1)[0].strip()
         if key in widened:
             n4_turns[key] = _n4_turn(meta, block)

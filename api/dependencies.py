@@ -109,6 +109,22 @@ def get_program_policy_reader():
         settings.program_catalog_source_dir or data_root / "raw/program_catalog")
 
 
+_class_schedule_reader: Any = None
+
+
+def get_class_schedule():
+    """The current class schedule, or None without a usable file. One reader per path keeps the parsed file in memory.
+    中文：当前的课表；没有能用的文件时为 None。每个路径一个读取器，解析好的文件留在内存里。"""
+    global _class_schedule_reader  # noqa: PLW0603
+    from rag.class_schedule import ClassScheduleReader  # noqa: PLC0415
+
+    path = settings.class_schedule_path or Path(settings.sqlite_path).expanduser().resolve().parent / "class_schedule.json"
+    reader = _class_schedule_reader
+    if reader is None or reader.path != Path(path):
+        reader = _class_schedule_reader = ClassScheduleReader(path)
+    return reader.read()
+
+
 # LLM streaming function. Override in tests via app.dependency_overrides
 # so /chat tests don't need a real Gemini call.
 # 中文：LLM 流式输出函数。测试里通过 app.dependency_overrides 覆盖，
@@ -304,6 +320,7 @@ __all__ = [
     "get_alias_repo",
     "get_bm25_corpus",
     "get_chat_stream_fn",
+    "get_class_schedule",
     "get_coop_repo",
     "get_course_repo",
     "get_db_conn",

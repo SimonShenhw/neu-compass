@@ -7,6 +7,7 @@ GenerativeModel.generate_content), so the fake mirrors that surface.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -169,11 +170,11 @@ def test_generate_text_api_error_wrapped() -> None:
 # === generate_text_stream ===
 
 def test_generate_text_stream_yields_chunks() -> None:
-    """SDK yields chunks each with .text; wrapper passes them through."""
-    chunks = [_FakeResponse(text="hello "), _FakeResponse(text="world")]
-    fake = _FakeClient(chunks)
-    out = list(generate_text_stream("p", client=fake))
-    assert out == ["hello ", "world"]
+    """SDK yields chunks each with .text; wrapper passes them through, a blank or a line break on its own too.
+    中文：每段原样往外给，单独一个空格或换行也算。"""
+    texts = ["hello", " ", "world", "\n\n", "bye"]
+    fake = _FakeClient([_FakeResponse(text=text) for text in texts])
+    assert list(generate_text_stream("p", client=fake)) == texts
 
 
 def test_generate_text_stream_empty_raises() -> None:
@@ -213,6 +214,69 @@ def test_generate_text_stream_interruption_keeps_the_earlier_chunks() -> None:
             received.append(chunk)
     assert received == ["partial "]
     assert info.value.kind == "stream_interrupted"
+
+
+class _Unreadable:
+    """Every attribute but the text fails. 中文：除了文字，读哪个属性都会出错。"""
+
+    text = "hi"
+
+    def __getattr__(self, name: str) -> Any:
+        raise RuntimeError("synthetic")
+
+
+def _chunk(text: str = "hi", version: Any = None, thinking: Any = None) -> Any:
+    return SimpleNamespace(text=text, model_version=version,
+                           usage_metadata=SimpleNamespace(thoughts_token_count=thinking))
+
+
+@pytest.mark.parametrize(("chunks", "expected"), [
+    ([_chunk(version="gemini-3.8-flash", thinking=12)], {"model_version": "gemini-3.8-flash", "thinking_tokens": 12}),
+    # Counted so far: the last one stands, on a chunk without text too. 中文：累计的，以最后一块为准，没有文字的块也算。
+    ([_chunk(version="m-1", thinking=5), _chunk(), _chunk("", "m-1", 90)],
+     {"model_version": "m-1", "thinking_tokens": 90}),
+    ([_chunk(version="m-1")], {"model_version": "m-1"}), ([_chunk(thinking=0)], {"thinking_tokens": 0}),
+    ([_chunk()], {}), ([_FakeResponse(text="hi")], {}), ([_Unreadable()], {}), ([MagicMock(text="hi")], {}),
+    # Nothing but a version name or a count. 中文：不是型号、不是个数的都不收。
+    ([_chunk(version="Which course is easy?", thinking="12")], {}), ([_chunk(version="x" * 101, thinking=True)], {}),
+    ([_chunk(version="student@example.edu")], {}),
+])
+def test_the_stream_tells_which_model_wrote_it_and_never_fails_for_it(chunks: list, expected: dict) -> None:
+    stream = generate_text_stream("p", client=_FakeClient(chunks))
+    assert stream.log_fields == {}
+    assert "".join(stream) in ("hi", "hihi") and stream.log_fields == expected
+
+
+def test_a_cut_stream_still_tells_the_model_and_a_closed_one_closes_geminis() -> None:
+    closed = []
+
+    def chunks() -> Any:
+        try:
+            yield _chunk(version="m-1")
+            raise RuntimeError("connection reset")
+        finally:
+            closed.append(True)
+
+    stream = generate_text_stream("p", client=_FakeClient(chunks()))
+    with pytest.raises(GeminiError, match="stream interrupted"):
+        list(stream)
+    assert stream.log_fields == {"model_version": "m-1"} and closed == [True]
+    upstream = chunks()
+    stream = generate_text_stream("p", client=_FakeClient(upstream))
+    assert next(stream) == "hi"
+    stream.close()
+    # At once, though someone still holds Gemini's. 中文：当场就关，不等别处放手。
+    assert closed == [True, True] and list(stream) == [] and list(upstream) == []
+
+
+def test_a_stream_that_will_not_close_spoils_no_answer() -> None:
+    class Stubborn(list):
+        def close(self) -> None:
+            raise RuntimeError("already closed")
+
+    assert "".join(generate_text_stream("p", client=_FakeClient(Stubborn([_chunk(), _chunk()])))) == "hihi"
+    with pytest.raises(GeminiError, match="no text chunks"):
+        list(generate_text_stream("p", client=_FakeClient(Stubborn())))
 
 
 # === error kinds and log-safe fields ===

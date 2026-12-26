@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from db.alias_repository import AliasRepository
 from db.repository import CourseRepository
 from rag.query_normalizer import resolve_course_ref
+from schemas.class_schedule import PlanScheduleOut
 from schemas.course import Course
 from schemas.plan_draft import MAX_DRAFT_COURSES, DraftCourse, DraftResult, evaluate_draft, parse_course_codes
 from schemas.program_plan import ProgramPlan
@@ -88,6 +89,9 @@ class DraftCheckOut(BaseModel):
     added: list[str] = Field(max_length=MAX_DRAFT_COURSES)
     notices: list[DraftNoticeOut]
     result: DraftResult
+    # The draft's courses on the class schedule; None without schedule data or courses. It never changes `result`.
+    # 中文：草案里的课在课表上的情况；没有课表数据或草案为空时为 None。不影响 `result`。
+    class_schedule: PlanScheduleOut | None = None
 
 
 def _notice(kind: NoticeKind, text: str, level: Literal["warning", "info"] = "warning", **extra) -> DraftNoticeOut:

@@ -18,7 +18,8 @@ from api.routes import chat as chat_route
 from llm.gemini_client import GeminiError
 
 EVENT = "chat.timing"
-KEYS = {"event", "log_level", "retrieval_ms", "first_token_ms", "total_ms", "failed_stage", "error_type"}
+KEYS = {"event", "log_level", "retrieval_ms", "first_token_ms", "total_ms", "failed_stage", "error_type", "model_version",
+        "thinking_tokens"}
 CANARY = "zqx7timing"
 QUERY = f"graph algorithms BFS {CANARY}"
 # Every key the meta line can carry at the base; the change adds none.
@@ -76,7 +77,8 @@ def _timing(entries: list[dict]) -> dict:
 
 def _expected(retrieval_ms, first_token_ms, total_ms, failed_stage, error_type) -> dict:
     return {"event": EVENT, "log_level": "info", "retrieval_ms": retrieval_ms, "first_token_ms": first_token_ms,
-            "total_ms": total_ms, "failed_stage": failed_stage, "error_type": error_type}
+            "total_ms": total_ms, "failed_stage": failed_stage, "error_type": error_type,
+            "model_version": None, "thinking_tokens": None}
 
 
 def test_a_complete_answer_logs_retrieval_first_token_and_total_once(api_client, monkeypatch):
@@ -96,6 +98,29 @@ def test_a_complete_answer_logs_retrieval_first_token_and_total_once(api_client,
     assert [line["type"] for line in lines] == ["meta", "token", "token", "done"]
     assert lines[0]["retrieval_ms"] == 250.0
     assert _timing(entries) == _expected(250.0, 750.0, 3750.0, None, None)
+
+
+def test_the_line_says_which_model_answered_and_how_much_it_thought(api_client, monkeypatch):
+    """Read when the answer ends, cut short or not: the counts come with the last chunks. 中文：回答结束时才读，中途断开也读：
+    用量是跟着最后几块来的。"""
+    clock = _clock(monkeypatch)
+
+    class Stream:
+        def __init__(self, cut: bool) -> None:
+            self.cut, self.log_fields = cut, {}
+
+        def __iter__(self):
+            clock.now += 0.5
+            yield "first"
+            self.log_fields.update(model_version="gemini-9-test", thinking_tokens=40)
+            if self.cut:
+                raise GeminiError("synthetic upstream failure", kind="stream_interrupted")
+
+    model = {"model_version": "gemini-9-test", "thinking_tokens": 40}
+    for cut, failure in ((False, (None, None)), (True, ("answer", "upstream_error"))):
+        _model(api_client, lambda prompt, cut=cut: Stream(cut))
+        _, entries = _post(api_client)
+        assert _timing(entries) == {**_expected(250.0, 750.0, 750.0, *failure), **model}
 
 
 def test_an_answer_without_tokens_or_error_has_no_first_token_and_no_failure(api_client, monkeypatch):

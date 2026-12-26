@@ -173,6 +173,15 @@ def test_local_vite_settings_stay_out_of_the_archive_and_image() -> None:
     assert {"--exclude=.env", "--exclude=web/.env.*"} <= set(tar_options())
 
 
+def test_the_api_image_takes_no_secret_or_data_of_the_deploy_folder() -> None:
+    """The NAS builds where it runs and the Dockerfile copies everything: the tunnel's credentials went into the image.
+    中文：NAS 就在部署目录里构建，Dockerfile 又是全部复制：隧道的凭证就这样进过镜像。"""
+    ignored = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    assert {"cloudflared/", "runtime-data/", "backups/", ".env"} <= set(ignored)
+    # The last matching line wins, so nothing may let one back in. 中文：后面的行说了算，不许再放回来。
+    assert [line for line in ignored if line.startswith("!")] == ["!.env.example"]
+
+
 def test_no_image_takes_what_a_checkout_of_web_installs_or_builds() -> None:
     """web/.gitignore lists what is installed or built there. The api's image takes none of web/; the web image's own
     context and deploy.ps1's archive (from which the NAS builds both) leave each file and directory out. The image's

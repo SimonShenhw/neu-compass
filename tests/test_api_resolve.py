@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import sqlite3
 
+import pytest
 from fastapi.testclient import TestClient
 
+from api.dependencies import get_class_schedule
 from db.query_log_repository import QueryLogRepository
+from schemas.class_schedule import ClassSchedule
 
 
 def _matches(client: TestClient, ref: str) -> list[dict]:
@@ -60,6 +63,58 @@ def test_resolve_unknown_ref_is_empty_not_404(api_client: TestClient) -> None:
     r = api_client.get("/resolve/course", params={"ref": "CS-9999"})
     assert r.status_code == 200
     assert r.json()["matches"] == []
+
+
+# === A course only the class schedule has ===
+
+
+SCHEDULE = {
+    "format": 1, "source_url": "https://example.edu/classes", "checked_on": "2026-12-20",
+    "past_terms": [{"season": "fall", "year": 2026}], "term_codes": ["202710", "202730"],
+    "term": {"season": "spring", "year": 2027, "code": "202730", "starts_on": "2027-01-13", "ends_on": "2027-05-02"},
+    "courses": {
+        "CS 5800": {"title": "Algorithms", "sections": [{"campus": "Boston", "mode": "in_person"}]},
+        "CS 9999": {"title": "New Course", "sections": [
+            {"campus": "Boston", "mode": "in_person", "title": "New Course"},
+            {"campus": "Online", "mode": "online", "title": "New Course: Honors"}]},
+        "INFO 7374": {"title": "Ran Before", "past": [{"season": "fall", "year": 2026, "places": ["boston"]}]},
+        "INFO 7375": {"arranged": 2}}}
+
+
+def test_resolve_a_course_only_the_schedule_has(api_client: TestClient) -> None:
+    """A plan page lists it with its classes, so its link must not end in "no such course".
+    中文：方案页会列出它和它的班，点进来不能是「没有这门课」。"""
+    api_client.app.dependency_overrides[get_class_schedule] = lambda: ClassSchedule.model_validate(SCHEDULE)
+    for ref in ["CS-9999", "cs9999", "CS 9999", "CS_9999"]:
+        body = api_client.get("/resolve/course", params={"ref": ref}).json()
+        assert body["matches"] == []
+        assert (body["scheduled"]["code"], body["scheduled"]["name"]) == ("CS 9999", "New Course")
+        # The same shape as a course page's; a class's title only when it says more. 中文：和课程页的一样。
+        schedule = body["scheduled"]["class_schedule"]
+        assert schedule["term"]["code"] == "202730" and schedule["arranged"] == 0
+        assert [(item["campus"], item["title"]) for item in schedule["sections"]] == [
+            ("Boston", None), ("Online", "New Course: Honors")]
+    topics = api_client.get("/resolve/course", params={"ref": "INFO-7375"}).json()["scheduled"]
+    assert (topics["code"], topics["name"], topics["class_schedule"]["arranged"]) == ("INFO 7375", None, 2)
+    # A plan may name a course that has none this term. 中文：方案点名的课，这学期不一定有班。
+    before = api_client.get("/resolve/course", params={"ref": "INFO-7374"}).json()["scheduled"]
+    assert (before["name"], before["class_schedule"]["sections"]) == ("Ran Before", [])
+    assert before["class_schedule"]["past"] == [{"season": "fall", "year": 2026, "places": ["boston"]}]
+
+
+@pytest.mark.parametrize("ref", ["CS-5800", "Algo", "c-cs-5800", "CS-9998", "9999", "Nothing", "CS-9999" + "x" * 80,
+                                 "x " * 33 + "CS-9999"])
+def test_resolve_leaves_scheduled_out_of_every_other_answer(ref: str, api_client: TestClient) -> None:
+    """A course the catalog has, a code nobody has, a bare number, words, a mangled link.
+    中文：目录里有的、谁都没有的、光一个数字、别的字、坏掉的链接。"""
+    api_client.app.dependency_overrides[get_class_schedule] = lambda: ClassSchedule.model_validate(SCHEDULE)
+    assert api_client.get("/resolve/course", params={"ref": ref}).json()["scheduled"] is None
+
+
+def test_resolve_without_a_schedule_has_no_scheduled_course(api_client: TestClient) -> None:
+    api_client.app.dependency_overrides[get_class_schedule] = lambda: None
+    assert api_client.get("/resolve/course", params={"ref": "CS-9999"}).json() == {
+        "ref": "CS-9999", "matches": [], "scheduled": None}
 
 
 def test_resolve_long_but_legal_ref_is_empty_not_422(

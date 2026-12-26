@@ -1,4 +1,12 @@
 import type { CompareColumn } from '../api/course';
+import {
+  courseCounts,
+  offerText,
+  onlyRegistration,
+  parseCourseSchedule,
+  pastText,
+  termLabel,
+} from './classSchedule';
 
 export const BAD_CELL = '这一项的数据格式不对，没有显示。';
 export const NO_RULES = '没有可用的年度规则；不表示没有先修或共修要求。';
@@ -10,7 +18,7 @@ export const rowLabels = [
   '考核构成',
   '缺的数据',
 ] as const;
-export type DetailRow = (typeof rowLabels)[number];
+export type DetailRow = (typeof rowLabels)[number] | '开课';
 export type JsonObject = Record<string, unknown>;
 export type Identity = {
   course_id: string;
@@ -551,9 +559,37 @@ export function gradingText(value: unknown): string {
       .join(' · ') || '没有记录'
   );
 }
+const MAX_PAST = 4;
+function scheduleCell(body: JsonObject): DetailCell {
+  const schedule = parseCourseSchedule(body.class_schedule);
+  if (!schedule) return { lines: [main('没有课表数据')] };
+  const { term, past, coop } = schedule;
+  // The earlier terms have a line of their own here, so the sentence leaves out the last one.
+  const now = offerText({ ...courseCounts(schedule), last: null, coop }, null);
+  return {
+    lines: [
+      main(`${termLabel(term)}：${now}`),
+      ...(past.length && !onlyRegistration(schedule)
+        ? [note(pastText(schedule, MAX_PAST))]
+        : []),
+    ],
+  };
+}
+// The credits are in the column heads, so the row of classes comes first; without any schedule it is not there.
+export function compareRows(
+  columns: readonly ResolvedColumn[],
+): readonly DetailRow[] {
+  return columns.some(
+    (c) => c.status === 'ready' && parseCourseSchedule(c.body.class_schedule),
+  )
+    ? ['开课', ...rowLabels]
+    : rowLabels;
+}
 export function detailCell(row: DetailRow, body: JsonObject): DetailCell {
   const value = guarded(() => {
     switch (row) {
+      case '开课':
+        return scheduleCell(body);
       case '官方目录描述':
         return catalogCell(body);
       case '学生评价里的估计':

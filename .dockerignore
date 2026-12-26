@@ -8,6 +8,8 @@
 *.pem
 credentials.json
 service_account*.json
+# The tunnel's credentials: the NAS builds in the deploy folder, where they live.
+cloudflared/
 
 # Virtual envs (rebuilt inside the image by uv sync)
 .venv/

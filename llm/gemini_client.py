@@ -55,6 +55,7 @@ quota retries cost real money. Caller logs + decides.
 
 from __future__ import annotations
 
+import contextlib
 import re
 from collections.abc import Iterator
 from functools import lru_cache
@@ -568,6 +569,37 @@ def generate_text(
     return _extract_text(response)
 
 
+_MODEL_VERSION = re.compile(r"[A-Za-z0-9._/-]{1,100}")
+
+
+def _note_model(chunk: Any, log_fields: dict[str, Any]) -> None:
+    """Which model wrote the answer and how much it thought, when the response says so: Google can change the model
+    behind a name. Never raises, and takes a plain version name only, so no text can reach the log this way.
+    中文：回应里写了的话，记下是哪个型号写的、想了多少：谷歌可能换掉一个名字背后的模型。从不抛异常；只收像型号的字，别的
+    文字进不了日志。"""
+    version = _attr(chunk, "model_version")
+    if isinstance(version, str) and _MODEL_VERSION.fullmatch(version):
+        log_fields["model_version"] = version
+    # Every chunk counts the answer so far, so the last one stands. 中文：每块的用量都是累计的，以最后一块为准。
+    thinking = _attr(_attr(chunk, "usage_metadata"), "thoughts_token_count")
+    if type(thinking) is int:
+        log_fields["thinking_tokens"] = thinking
+
+
+class AnswerStream(Iterator[str]):
+    """An answer's text chunks; `log_fields` fills in as they are read (see _note_model). 中文：回答的文字片段；边读边把
+    关于模型的几项填进 `log_fields`（见 _note_model）。"""
+
+    def __init__(self, chunks: Iterator[str], log_fields: dict[str, Any]) -> None:
+        self._chunks, self.log_fields = chunks, log_fields
+
+    def __next__(self) -> str:
+        return next(self._chunks)
+
+    def close(self) -> None:  # `yield from` calls it when the reader goes away. 中文：读的人走了，`yield from` 会调它。
+        self._chunks.close()
+
+
 def generate_text_stream(
     prompt: str,
     *,
@@ -575,7 +607,7 @@ def generate_text_stream(
     model_name: str | None = None,
     temperature: float = DEFAULT_TEMPERATURE,
     max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
-) -> Iterator[str]:
+) -> AnswerStream:
     """Yield text chunks as Gemini produces them.
 
     Used by /chat to stream the answer token by token to the front end.
@@ -609,6 +641,13 @@ def generate_text_stream(
     "stream_init_failed":来自调用,或在还没有 chunk 带文字时的迭代中。
     "stream_interrupted" 表示已经 yield 过一些文字。
     """
+    log_fields: dict[str, Any] = {}
+    chunks = _text_chunks(prompt, client, model_name, temperature, max_output_tokens, log_fields)
+    return AnswerStream(chunks, log_fields)
+
+
+def _text_chunks(prompt: str, client: _ClientLike | None, model_name: str | None, temperature: float,
+                 max_output_tokens: int, log_fields: dict[str, Any]) -> Iterator[str]:
     from config import settings  # noqa: PLC0415
 
     if client is None:
@@ -634,11 +673,13 @@ def generate_text_stream(
     saw_any_text = False
     try:
         for chunk in stream:
+            _note_model(chunk, log_fields)
             text = getattr(chunk, "text", None)
             if text:
                 saw_any_text = True
                 yield str(text)
     except Exception as e:
+        # A reader who went away ends in the `finally` below. 中文：读的人走了，直接到下面的 finally。
         if saw_any_text:
             raise GeminiError(
                 f"Gemini stream interrupted: {type(e).__name__}: {e}", kind="stream_interrupted"
@@ -646,6 +687,11 @@ def generate_text_stream(
         raise GeminiError(
             f"Gemini stream init failed: {type(e).__name__}: {e}", kind="stream_init_failed"
         ) from e
+    finally:
+        # A plain iterator has no close, and one that fails must not spoil an answer already given.
+        # 中文：普通迭代器没有 close；关的时候出错，也不能弄坏已经给出去的回答。
+        with contextlib.suppress(Exception):
+            stream.close()
 
     if not saw_any_text:
         raise GeminiError(

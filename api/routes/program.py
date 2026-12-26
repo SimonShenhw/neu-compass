@@ -44,7 +44,9 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from api.dependencies import DbConn, get_alias_repo, get_course_repo, get_program_policy_reader, get_program_repo
+from api.dependencies import (
+    DbConn, get_alias_repo, get_class_schedule, get_course_repo, get_program_policy_reader, get_program_repo,
+)
 from api.error_fields import safe_error_fields
 from api.exceptions import PlanSelectionConflict
 from api.plan_draft import DraftCheckIn, DraftCheckOut, check_draft
@@ -52,8 +54,10 @@ from db.alias_repository import AliasRepository
 from db.program_plan_repository import ProgramPlanRepository, content_hash
 from db.program_repository import ProgramNotFound, ProgramRepository
 from db.repository import CourseRepository
+from schemas.class_schedule import ClassSchedule, PlanScheduleOut
 from schemas.program_plan import ProgramPlan
 from schemas.program_policy_view import ProgramPolicyView
+from rag.class_schedule import codes_schedule, plan_schedule
 from rag.program_policy_evidence import ProgramPolicyReader
 
 router = APIRouter(prefix="/programs", tags=["programs"])
@@ -128,6 +132,9 @@ class ProgramCurriculumOut(BaseModel):
     plans: list[ProgramPlan] = Field(default_factory=list)
     plan_revisions: dict[str, str] = Field(default_factory=dict)
     plan_schema_available: bool = False
+    # The courses of these plans on the class schedule; None without schedule data or plans.
+    # 中文：这些方案里的课在课表上的情况；没有课表数据或没有方案时为 None。
+    class_schedule: PlanScheduleOut | None = None
     warnings: list[str] = Field(default_factory=lambda: ["legacy_seed_unverified", "legacy_scope_unknown"])
 
 
@@ -207,6 +214,7 @@ def get_program_curriculum(
     conn: DbConn,
     program_repo: Annotated[ProgramRepository, Depends(get_program_repo)],
     course_repo: Annotated[CourseRepository, Depends(get_course_repo)],
+    schedule: Annotated[ClassSchedule | None, Depends(get_class_schedule)],
 ) -> ProgramCurriculumOut:
     try:
         program = program_repo.get_program(program_id)
@@ -257,6 +265,7 @@ def get_program_curriculum(
         plans=plans,
         plan_revisions=_revisions(plans),
         plan_schema_available=ProgramPlanRepository(conn).available(),
+        class_schedule=plan_schedule(schedule, plans) if schedule and plans else None,
     )
 
 
@@ -334,6 +343,7 @@ def check_plan_draft(
     program_repo: Annotated[ProgramRepository, Depends(get_program_repo)],
     course_repo: Annotated[CourseRepository, Depends(get_course_repo)],
     alias_repo: Annotated[AliasRepository, Depends(get_alias_repo)],
+    schedule: Annotated[ClassSchedule | None, Depends(get_class_schedule)],
 ) -> DraftCheckOut:
     try:
         try:
@@ -346,6 +356,8 @@ def check_plan_draft(
             raise PlanSelectionConflict(resolution.outcome if resolution.outcome != "selected" else "unusable")
         out = check_draft(resolution.plan, body.plan_content_sha256, body, course_repo=course_repo,
                           alias_repo=alias_repo)
+        if schedule and out.courses:
+            out.class_schedule = codes_schedule(schedule, [course.code for course in out.courses])
     except sqlite3.Error as exc:
         # The plan step answers its own read errors (any DatabaseError) with a 409 `unavailable`; every other sqlite3
         # error ends here as a 503, a programming error included, and the log keeps its type (A30 recheck).

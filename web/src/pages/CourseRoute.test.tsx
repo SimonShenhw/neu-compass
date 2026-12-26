@@ -5,6 +5,7 @@ import { axe } from 'vitest-axe';
 import { INVALID_DETAIL } from '../features/course-detail/CourseDetail';
 import { FALLBACK_NOTICE } from '../layout/AppShell';
 import { addToCompare, getCompareList } from '../models/compareList';
+import { courseSchedule, section } from '../test/classScheduleData';
 import { apiError, asked, held, json } from '../test/fakeApi';
 import type { Call } from '../test/fakeApi';
 import { SHARE_NOTE, notFound } from './CourseRoute';
@@ -224,6 +225,55 @@ it.each([
     );
     await heading('Machine Learning');
     expect(document.title).toBe('CS 6140 · NEU-Compass');
+  },
+);
+
+// A plan page lists every course with a class this term, some of them missing from this site's catalog.
+it.each([
+  ['INFO 7375', 'New Course', 'New Course'],
+  ['INFO 7375', null, '专题课，各班题目不同'],
+  ['DS 5230A', 'New Course', 'New Course'],
+])(
+  '%s, a course only the class schedule has (named %j), shows its classes, not a dead link',
+  async (code, name, title) => {
+    const ref = code.replace(' ', '-');
+    const api = world((call) =>
+      call.path === '/resolve/course'
+        ? json({
+            ref,
+            matches: [],
+            scheduled: {
+              code,
+              name,
+              class_schedule: courseSchedule({
+                sections: [section({ title: 'Agents' })],
+              }),
+            },
+          })
+        : undefined,
+    );
+    const { container } = page(`/course/${ref}`);
+    expect(await heading(title)).toBeInTheDocument();
+    expect(detail()).toHaveTextContent(
+      new RegExp(
+        `^${code}.*本站还没有这门课的介绍和先修要求，下面只有学校课表上的信息。2027 春季课表波士顿周一、周四 11:45–13:25 · 面授 · Agents`,
+      ),
+    );
+    // Looked up by its code: a name like this one finds nothing there.
+    expect(screen.getByRole('link', { name: /SearchNEU/ })).toHaveAttribute(
+      'href',
+      `https://searchneu.com/catalog/2027301/${code.replace(' ', '%20')}`,
+    );
+    expect(document.title).toBe(`${code} · NEU-Compass`);
+    expect(screen.queryByText(notFound(code))).toBeNull();
+    expect(own(api.calls)).toEqual([`GET /resolve/course?ref=${ref}`]);
+    expect(
+      (
+        await axe(container, {
+          rules: { 'color-contrast': { enabled: false } },
+        })
+      ).violations,
+    ).toEqual([]);
   },
 );
 
