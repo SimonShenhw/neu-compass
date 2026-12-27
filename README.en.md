@@ -175,7 +175,7 @@ uv run python scripts/scrape_neu_catalog.py
 uv run python scripts/ingest_neu_catalog.py
 ```
 
-Rebuild FAISS (the whole catalog, loading the model included: about 85 seconds on an RTX 5090, 25 of them inference; 28 on an M5 Ultra's GPU, and over 4 minutes on its CPU alone), flip the status to 'indexed', and load the slang dictionary (39 entries across 7 courses):
+Rebuild FAISS (the whole catalog, loading the model included: about 85 seconds on an RTX 5090, 25 of them inference; 28 on an M5 Ultra's GPU, and over 4 minutes on its CPU alone; an ordinary desktop CPU takes an estimated 20 minutes), flip the status to 'indexed', and load the slang dictionary (39 entries across 7 courses):
 
 ```bash
 uv run python scripts/rebuild_faiss.py --all

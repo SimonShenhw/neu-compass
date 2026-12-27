@@ -251,7 +251,7 @@ uv run python scripts/scrape_neu_catalog.py
 uv run python scripts/ingest_neu_catalog.py
 ```
 
-重建 FAISS(整个 catalog 连加载模型:RTX 5090 上约 85 秒,其中推理约 25 秒;M5 Ultra 的苹果显卡上 28 秒,只用它的 CPU 要 4 分多钟),把 status 翻成 'indexed',加载 slang 字典(39 条,对应 7 门课):
+重建 FAISS(整个 catalog 连加载模型:RTX 5090 上约 85 秒,其中推理约 25 秒;M5 Ultra 的苹果显卡上 28 秒,只用它的 CPU 要 4 分多钟;普通台式机的 CPU 估计 20 分钟上下),把 status 翻成 'indexed',加载 slang 字典(39 条,对应 7 门课):
 
 ```bash
 uv run python scripts/rebuild_faiss.py --all
