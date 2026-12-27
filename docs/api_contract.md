@@ -395,8 +395,8 @@ NOT mixed in here — call `GET /coop?course_id=...` separately.
 
 Store a Co-op experience in a private review queue. Nothing is published here: a
 curator reviews and redacts it, and it becomes public once at least two different
-signed-in users have reviewed submissions for the same (company, role, coop_term).
-See [coop-moderation.md](coop-moderation.md).
+contributors share the same (company, role, coop_term) after that review. See
+[coop-moderation.md](coop-moderation.md).
 
 ### Request
 
@@ -458,14 +458,16 @@ without that header, the API's session cookie (R2a).
 ```
 
 - `accepted` means stored, not public. `status` is `pending`, `approved`, `rejected` or `published`.
-- One submission per user for the same (company, role, coop_term): sending it again returns the
-  stored one with `duplicate: true` and leaves its content as it is.
-- A contribution is credited when the submission is published, not when it is sent.
+- One submission per user for the same (company, role, coop_term) as sent, whatever the case and
+  spacing: sending it again returns the stored one with `duplicate: true` and leaves it as it is.
+- A contribution is credited when the submission is published, not when it is sent, and once per
+  user for each (company, role, coop_term) as reviewed.
 
 ### Error responses
 
 - **401** when nobody is signed in, the session token is invalid or expired, or the user no longer exists.
-- **403** when the session cookie comes from an origin that isn't allowed (see *Session cookie, CSRF and CORS*).
+- **403** when the session cookie comes without an allowed origin and `X-NEU-Compass: 1` (see *Session cookie,
+  CSRF and CORS*).
 - **422** when validation fails (extra fields, invalid `industry`, `duration_months` out of range, etc.).
   A (company, role, coop_term) that nobody else has reported is no error.
 - **503** when the database has no review tables yet (`scripts/migrate_coop_submissions.py`).
@@ -860,8 +862,8 @@ and no newer file came; on a course page, not before the last of the course's ow
 
 For the new web front end, which calls `api.<zone>` from `compass.<zone>` (the same site, two origins):
 
-- **Identity:** a non-empty `Authorization` header first, exactly as before (a bad one, or one that is not
-  `Bearer …`, is a 401, and the cookie is not looked at); an empty header counts as none. Without it, the cookie
+- **Identity:** a non-empty `Authorization` header first, exactly as before (a bad one, or one of another
+  kind such as `Basic …`, is a 401, and the cookie is not looked at); an empty header counts as none. Without it, the cookie
   `__Host-nc_api_session` from the cookie mode of `/auth/callback`. A cookie that no longer works (bad, expired,
   account gone) counts as anonymous on public routes; `GET /auth/me` answers 401 and expires it. The 401 `detail`
   texts for a missing or failed session predate the cookie and are kept for existing clients: `Unknown user.`,

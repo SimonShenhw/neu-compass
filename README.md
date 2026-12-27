@@ -116,7 +116,7 @@ HTTP API (FastAPI)  · Public:  https://api.neu-compass.me
   POST /search     认项目和课号 → 向量 + BM25 → 重排 → 拒答门 (见下)
   GET  /course/{id}  Course Pydantic dump
   POST /coop       只收进待审队列,不直接公开
-  GET  /coop       列策展的种子,和审过、同一 (公司, 岗位, 学期) 至少两人投过的投稿;细节按贡献解锁
+  GET  /coop       列策展的种子,和审核后同一 (公司, 岗位, 学期) 凑到两个投稿人的投稿;细节按贡献解锁
   POST /chat       NDJSON stream: meta → tokens → done
   POST /auth/callback  Google OAuth code → JWT verify → upsert_login
   GET  /health, /ready
@@ -131,15 +131,15 @@ HTTP API (FastAPI)  · Public:  https://api.neu-compass.me
 ─────────────────────────────────────────────────────
   user query
     │
-    ├─→ prepare_scope: 问句点了哪个项目,是不是在问它的培养方案 (不调模型)
-    │     问方案   → 照方案取课 (matched_via='program')
-    │     点了院系 → 只在这些院系里搜
-    │     拿不准   → 409,让学生点一下
+    ├─→ prepare_scope: 是不是在问某个项目的培养方案,有没有指定开课院系 (不调模型)
+    │     能照方案列的   → 直接列方案里的课 (matched_via='program')
+    │     指定了开课院系 → 只在这些院系里搜;说不要的就排除
+    │     拿不准是哪个   → 409,让学生点一下
     │
     ├─→ query_normalizer → AliasRepository.resolve (v_course_lookup)
-    │     认得的课号或简称 → 直接返回那门课 (matched_via='alias')
+    │     认得的课号或简称 → 过一遍筛选条件,直接返回 (matched_via='alias')
     │
-    └─→ HybridRetriever: 取 10 个候选 [20] (ADR-0017)
+    └─→ HybridRetriever: 取 10 个候选 [20],要的条数更多就取那么多 (ADR-0017)
           ├── 向量: bge-m3 → FAISS IndexIDMap
           └── BM25: rank_bm25,滤停用词,中文按二元组切 (ADR-0020)
               ↓
@@ -149,15 +149,16 @@ HTTP API (FastAPI)  · Public:  https://api.neu-compass.me
               ↓
             bge-reranker-v2-m3 给候选打分
               ↓
-            拒答门: 逻辑回归看重排分、BM25 分、向量分、像不像不存在的课号 (ADR-0018)
-              │     [只看重排的最高分,低于 0.05 就拒 (ADR-0016)]
+            拒答门: 逻辑回归看重排分、向量分、BM25 分 (中文问句不看,换成一个固定的补偿)、
+              │     像不像不存在的课号 (ADR-0018) [只看重排的最高分,低于 0.05 就拒 (ADR-0016)]
               ├─→ P ≥ 0.4: 按 0.4·融合分 + 0.6·重排分 排序 (先做 Z-score,ADR-0015)
               │     → 前 k 门 (matched_via='hybrid')
               ├─→ 0.05 ≤ P < 0.4,又不像课号: 请小模型看是不是在问课;是就补一段假想的
               │     课程描述,再搜一遍 [不看,直接拒] (ADR-0019)
               └─→ 其余: matched_via='rejected' + reason
 
-  /chat 走同一条路,再把搜到的课、方案、先修规则和课表交给 Gemini 3.8 Flash 写回答
+  /chat 的搜索走同一条路,追问时可以直接接着上一轮的课 (matched_via='context')。再把搜到的课,
+  和查得到的方案、先修规则、课表交给 Gemini 3.8 Flash 写回答;有几种问法只给固定的话,不调模型
 
 
 数据路径 (ADR-0013: SQLite 是真相源)
@@ -221,7 +222,7 @@ cd /mnt/h/neu-compass
 # 跑测试 (七千多条,CI 上约 5 分钟)
 uv run pytest tests/
 
-# 建库建表 (新装必须先跑;可以重复跑,只补缺的表)
+# 建库建表 (新装必须先跑;可以重复跑)
 uv run python scripts/init_db.py
 
 # 抓全 NEU catalog (~25 min, 1 req/sec polite, resumable)
@@ -237,12 +238,12 @@ uv run python scripts/mark_pending_indexed.py
 # 加载 slang 字典 (39 条对应 7 课)
 uv run python scripts/load_slang_dict.py
 
-# Co-op seed 30 条入库 (data/coop_seed/curated.json gitignored,见 template)
-uv run python scripts/ingest_coop_seed.py --file data/coop_seed/curated.json --commit
+# Co-op 种子 (可选:整理好的 curated.json 不进仓库,格式见 data/coop_seed/template.example.json)
+# uv run python scripts/ingest_coop_seed.py --file data/coop_seed/curated.json --commit
 
 # 验真实 query 跑通
 uv run python eval/run_eval.py --mode hybrid_with_alias --rerank --with-rejection
-# → 在本机照代码默认值重建 (RRF + α=0.4 + T=0.05),不是线上那套;线上的用 scripts/eval_via_api.py 量
+# → 在本机照代码默认值跑 (RRF + α=0.4 + T=0.05),不是线上那套设置
 
 uv run python eval/sweep_blend_alpha.py        # ADR-0015 9-α grid
 uv run python eval/sweep_reject_threshold.py   # ADR-0016 9-T ROC
@@ -251,7 +252,7 @@ uv run python scripts/probe_latency.py         # p50 ~40ms hybrid-only
 
 ### 起 API
 
-**一键启动(Windows + WSL2,v3.1 加)**:
+**一键启动(Windows + WSL2,v3.1 加)**。头一次用 `-Local -Pytorch`:不带参数的那条要先跑 `scripts/export_models_onnx.py --fp16` 导出模型,还要装好、配好 cloudflared:
 
 ```cmd
 scripts\start_stack.bat              # uvicorn + cloudflared
@@ -365,7 +366,7 @@ neu-compass/
 - **非商业**: 不商业化, 不收款, 不接受投资 (PLAN §9 红线)
 - **个人 API key 独立**: 不共享, 不进对话/Slack/邮件/截图
 - **pre-commit detect-secrets 严格模式**: 任何 secret 入 commit 直接 fail
-- **PII k-anonymity 强制**: `POST /coop` 只收进待审队列 (201),不直接公开;人工脱敏审核以后,同一三元组 (company, role, term) 有至少两个不同的登录用户投过才公开,server-side 强制(见 [docs/coop-moderation.md](docs/coop-moderation.md))
+- **PII k-anonymity 强制**: `POST /coop` 只收进待审队列 (201),不直接公开;人工脱敏审核,审核后的三元组 (company, role, term) 凑到至少两个不同的投稿人才公开,server-side 强制(见 [docs/coop-moderation.md](docs/coop-moderation.md))
 - **OAuth 域名白名单**: `is_email_allowed` 走 split-on-`@` 精确匹配,**禁止子串攻击** (`attacker@husky.neu.edu.evil.com` 必拒)
 - **API 鉴权 (ADR-0021)**: `POST /coop` 等写路径要登录:`Authorization: Bearer <session_token>`,没带这个头就认 API 的 HttpOnly 会话 cookie(网页用的是它,写请求另查来源,防 CSRF)。两种都是 itsdangerous 签名,仅 `POST /auth/callback` 经 Google OAuth 后签发;OAuth 回调带 `state` CSRF 一次性核销
 

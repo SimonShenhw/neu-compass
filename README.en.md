@@ -38,8 +38,8 @@ HTTP API (FastAPI)
   POST /search           programs and codes first → vector + BM25 → rerank → gate (below)
   GET  /course/{id}      Course Pydantic dump
   POST /coop             into a private review queue, not published
-  GET  /coop             curated seeds, and reviewed posts once two people reported the same
-                         (company, role, term); details unlock as you contribute
+  GET  /coop             curated seeds, and reviewed posts once two contributors share the same
+                         (company, role, term) after review; details unlock as you contribute
   POST /chat             NDJSON stream: meta → tokens → done
   POST /auth/callback    Google OAuth code → JWT verify → upsert_login
   GET  /health, /ready
@@ -53,15 +53,15 @@ Query path (drawn with the live settings, see docker-compose.yml; where the code
 ─────────────────────────────────────────────────────
   user query
     │
-    ├─→ prepare_scope: which program or department it names, and whether it asks about its plan (no model)
-    │     asks about a plan  → the plan's courses (matched_via='program')
-    │     names departments  → search only those
-    │     unclear            → 409, the student picks
+    ├─→ prepare_scope: does it ask about a program's plan, or limit who offers the course? (no model)
+    │     the plan can list them → the plan's courses (matched_via='program')
+    │     limits the departments → searches only those, or leaves out the ones it rules out
+    │     unclear which          → 409, the student picks
     │
     ├─→ query_normalizer → AliasRepository.resolve (v_course_lookup)
-    │     a known code or nickname → that course (matched_via='alias')
+    │     a known code or nickname → that course, if it passes the filters (matched_via='alias')
     │
-    └─→ HybridRetriever: 10 candidates [20] (ADR-0017)
+    └─→ HybridRetriever: 10 candidates [20], or as many as asked for if that is more (ADR-0017)
           ├── vector: bge-m3 → FAISS IndexIDMap
           └── BM25:   rank_bm25, English stopwords out, Chinese cut into character pairs (ADR-0020)
               ↓
@@ -71,15 +71,18 @@ Query path (drawn with the live settings, see docker-compose.yml; where the code
               ↓
             bge-reranker-v2-m3 scores the candidates
               ↓
-            gate: logistic regression on the reranker, BM25 and vector scores, and on whether the query looks
-              │   like a course code that doesn't exist (ADR-0018) [best reranker score under 0.05: reject (ADR-0016)]
+            gate: logistic regression on the reranker, vector and BM25 scores (for a Chinese query a fixed term
+              │   stands in for BM25), and on whether the query looks like a course code that doesn't exist
+              │   (ADR-0018) [best reranker score under 0.05: reject (ADR-0016)]
               ├─→ P ≥ 0.4: sort by 0.4·fusion + 0.6·reranker, as Z-scores (ADR-0015)
               │     → top k (matched_via='hybrid')
               ├─→ 0.05 ≤ P < 0.4 and not a course code: a small model says whether it asks for courses; if so,
               │     add an imagined course description and search again [off: reject] (ADR-0019)
               └─→ otherwise: matched_via='rejected' + reason
 
-  /chat takes the same path, then hands the courses, plan, requisite rules and class schedule to Gemini 3.8 Flash
+  /chat searches the same way; a follow-up can keep the last answer's courses (matched_via='context'). The courses,
+  and the plan, requisite rules and class schedule where there are any, go to Gemini 3.8 Flash. A few kinds of
+  question get a fixed text and no model call.
 
 
 Data path (ADR-0013: SQLite is the source of truth)
@@ -231,7 +234,7 @@ Full list: [docs/adr/](docs/adr/)
 - **Non-commercial**: no commercialization, no payment, no investor money (PLAN §9)
 - **Personal API keys are personal**: never share via chat / Slack / email / screenshot
 - **pre-commit detect-secrets in strict mode**: any detected secret fails the commit
-- **PII k-anonymity enforced**: `POST /coop` only stores a private submission (201); it is published after a person has reviewed and redacted it, and once at least two different signed-in users have reported the same (company, role, coop_term). Enforced server-side, see [docs/coop-moderation.md](docs/coop-moderation.md)
+- **PII k-anonymity enforced**: `POST /coop` only stores a private submission (201); a person reviews and redacts it, and it is published once at least two different contributors share the same (company, role, coop_term) after that review. Enforced server-side, see [docs/coop-moderation.md](docs/coop-moderation.md)
 - **OAuth domain whitelist**: `is_email_allowed` uses split-on-`@` exact match — substring attacks like `attacker@husky.neu.edu.evil.com` are rejected
 
 Details: [docs/pii_redaction.md](docs/pii_redaction.md) + [PLAN v2.1 §3](docs/PLAN_v2.1.md)
