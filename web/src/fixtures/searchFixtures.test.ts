@@ -74,7 +74,7 @@ const frozen = {
   'expected/answer-markdown-edge.json':
     'dee4e395e8c72aea2e5e2b2d1041ce20f3c1a78bab92c2a9d66690980531f996',
   'expected/answer-text-vectors.json':
-    '4ee4d61d035fd9b9eff905c75270047a1bdb1f195913c199b31874a1247de2f9',
+    '9a1760069895edd9d841e08d24105530ec33cab8c79f9d9216745b6112fe71aa',
   'expected/context-followup.json':
     '0f85ef50d74753b285ee030fd8821b60ec29f18713028acf0408050d7b028509',
   'expected/conversation-followup.json':

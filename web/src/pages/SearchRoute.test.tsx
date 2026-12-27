@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import {
   act,
   fireEvent,
@@ -619,6 +620,21 @@ it('while the program list cannot be read, a question carries no program or plan
   await waitFor(() => expect(chats(api.calls)).toHaveLength(1));
   expect(chats(api.calls)[0]).not.toHaveProperty('program_id');
   expect(chats(api.calls)[0]).not.toHaveProperty('plan');
+});
+
+it('keeps program and plan labels on one line with long selections', async () => {
+  world();
+  page('/');
+  await landed();
+  await choose('项目', CS_PROGRAM);
+  await choose('方案', ALIGN_PLAN);
+  const css = readFileSync('src/components/Select.module.css', 'utf8');
+  for (const label of ['项目', '方案']) {
+    const span = within(combobox(label)!).getByText(label);
+    const rule = css.split(`.${span.className} {`)[1]?.split('}')[0];
+    expect(rule).toContain('flex-shrink: 0');
+    expect(rule).toContain('white-space: nowrap');
+  }
 });
 
 it('a plan refusal clears the plan on the page, keeps the program and asks for its plans again', async () => {

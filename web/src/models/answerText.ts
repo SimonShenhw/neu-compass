@@ -2,10 +2,17 @@ export type Inline =
   | { t: 'text'; v: string }
   | { t: 'code'; v: string }
   | { t: 'strong'; c: Inline[] }
+  | { t: 'em'; c: Inline[] }
   | { t: 'link'; v: string; href: string };
+export type AnswerList = {
+  type: 'list';
+  ordered: boolean;
+  start: number | null;
+  items: (Inline[] | { inlines: Inline[]; children: AnswerList[] })[];
+};
 export type AnswerBlock =
   | { type: 'paragraph' | 'heading'; inlines: Inline[] }
-  | { type: 'list'; ordered: boolean; start: number | null; items: Inline[][] }
+  | AnswerList
   | { type: 'code'; text: string };
 
 // The only addresses an answer links to: a subject's page in the official catalog, the catalog's index of subjects,
@@ -40,19 +47,26 @@ function merge(nodes: Inline[]): Inline[] {
   }
   return out;
 }
+// A long answer can exceed the argument limit of push(...nodes).
+// 中文：长回答的节点数可能超过函数实参数量上限。
+function append(target: Inline[], nodes: Inline[]) {
+  for (const node of nodes) target.push(node);
+}
 function split(
   text: string,
   pattern: RegExp,
   make: (m: RegExpMatchArray) => Inline,
-  rest: (text: string) => Inline[],
+  rest: (text: string, offset: number) => Inline[],
 ): Inline[] {
   const nodes: Inline[] = [];
   let at = 0;
   for (const match of text.matchAll(pattern)) {
-    nodes.push(...rest(text.slice(at, match.index)), make(match));
+    append(nodes, rest(text.slice(at, match.index), at));
+    nodes.push(make(match));
     at = match.index + match[0].length;
   }
-  nodes.push(...rest(text.slice(at)));
+  if (!at) return rest(text, 0);
+  append(nodes, rest(text.slice(at), at));
   return nodes;
 }
 function links(text: string): Inline[] {
@@ -80,40 +94,99 @@ function links(text: string): Inline[] {
     auto,
   );
 }
+// Keep links and unsupported nested bold intact while looking for single stars.
+// 中文：找单星号时整段跳过链接和不支持的嵌套加粗，避免拆断它们。
+const markers = new RegExp(
+  markdownLink.source + String.raw`|\*\*(?:[^*\n]|\*(?!\*))*\*\*|\*+|\n`,
+  'gu',
+);
+const boundary = (ch: string | undefined) =>
+  ch === undefined ||
+  (/[\s\p{Script=Han}\p{P}]/u.test(ch) && !/[_*\\]/u.test(ch));
+function emphasis(text: string, source: string, offset: number): Inline[] {
+  if (!text.includes('*')) return links(text);
+  const nodes: Inline[] = [];
+  let at = 0;
+  let open = -1;
+  for (const { 0: token, index } of text.matchAll(markers)) {
+    if (token.startsWith('[') && !token.includes('*')) continue;
+    if (token !== '*') {
+      open = -1;
+      continue;
+    }
+    // A Han character can occupy two UTF-16 code units. 中文：有些汉字占两个 UTF-16 码元。
+    const pos = offset + index;
+    const before = [...source.slice(Math.max(0, pos - 2), pos)].at(-1);
+    const after = [...source.slice(pos + 1, pos + 3)][0];
+    if (open >= 0 && !/[\s\\]/u.test(before!) && boundary(after)) {
+      append(nodes, links(text.slice(at, open)));
+      nodes.push({
+        t: 'em',
+        c: merge(links(text.slice(open + 1, index))),
+      });
+      at = index + 1;
+      open = -1;
+    } else
+      open = boundary(before) && after && !/[\s\\]/u.test(after) ? index : -1;
+  }
+  append(nodes, links(text.slice(at)));
+  return nodes;
+}
 export function answerInlines(text: string): Inline[] {
   const bold = (part: string) =>
     split(
       part,
       strong,
       (m) => ({ t: 'strong', c: merge(links(m[1]!)) }),
-      links,
+      (rest, offset) => emphasis(rest, part, offset),
     );
   return merge(split(text, code, (m) => ({ t: 'code', v: m[1]! }), bold));
 }
 export function answerBlocks(text: string): AnswerBlock[] {
   const blocks: AnswerBlock[] = [];
   let paragraph: string[] | null = null;
-  let listing: {
-    ordered: boolean;
-    start: number | null;
-    items: string[][];
-  } | null = null;
+  const levels: { indent: number; list: AnswerList }[] = [];
+  let lines: string[] = [];
   let fence: { marker: string; lines: string[] } | null = null;
+  function finishItem() {
+    if (lines.length) {
+      levels.at(-1)!.list.items.push(answerInlines(lines.join('\n')));
+      lines = [];
+    }
+  }
   function flush() {
     if (paragraph)
       blocks.push({
         type: 'paragraph',
         inlines: answerInlines(paragraph.join('\n')),
       });
-    if (listing)
-      blocks.push({
-        type: 'list',
-        ordered: listing.ordered,
-        start: listing.start,
-        items: listing.items.map((lines) => answerInlines(lines.join('\n'))),
-      });
+    finishItem();
+    levels.length = 0;
     paragraph = null;
-    listing = null;
+  }
+  function startItem(indent: number, start: number | null) {
+    finishItem();
+    // A partial dedent still belongs to the deeper list. 中文：退到两级之间仍在较深的那一级。
+    while (levels.length > 1 && indent <= levels.at(-2)!.indent) levels.pop();
+    const current = levels.at(-1);
+    const ordered = start !== null;
+    if (current && (indent < current.indent + 2 || levels.length === 3)) {
+      if (current.list.ordered === ordered) {
+        current.indent = indent;
+        return;
+      }
+      levels.pop();
+    }
+    const list: AnswerList = { type: 'list', ordered, start, items: [] };
+    const parent = levels.at(-1);
+    if (parent) {
+      const items = parent.list.items;
+      const last = items.at(-1)!;
+      if (Array.isArray(last))
+        items[items.length - 1] = { inlines: last, children: [list] };
+      else last.children.push(list);
+    } else blocks.push(list);
+    levels.push({ indent, list });
   }
   const trim = (s: string) => s.replace(/^[ \t]+|[ \t]+$/gu, '');
   for (const line of text
@@ -149,18 +222,15 @@ export function answerBlocks(text: string): AnswerBlock[] {
       blocks.push({ type: 'heading', inlines: answerInlines(heading[1]) });
       continue;
     }
-    const bullet = /^[ \t]*[-*+][ \t]+(.*)$/u.exec(line);
-    const numbered = /^[ \t]*(\d{1,9})[.)][ \t]+(.*)$/u.exec(line);
-    if (bullet || numbered) {
-      const ordered = numbered !== null;
-      if (paragraph || (listing && listing.ordered !== ordered)) flush();
-      listing ??= {
-        ordered,
-        start: numbered ? Number(numbered[1]) : null,
-        items: [],
-      };
-      listing.items.push([trim(numbered ? numbered[2]! : bullet![1]!)]);
-    } else if (listing) listing.items.at(-1)!.push(trim(line));
+    const item = /^([ \t]*)(?:[-*+]|(\d{1,9})[.)])[ \t]+(.*)$/u.exec(line);
+    if (item) {
+      if (paragraph) flush();
+      startItem(
+        item[1]!.replaceAll('\t', '    ').length,
+        item[2] ? Number(item[2]) : null,
+      );
+      lines.push(trim(item[3]!));
+    } else if (levels.length) lines.push(trim(line));
     else {
       paragraph ??= [];
       paragraph.push(trim(line));

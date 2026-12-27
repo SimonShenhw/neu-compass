@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import userEvent from '@testing-library/user-event';
-import type { AnswerBlock, Inline } from '../../models/answerText';
+import type { AnswerBlock, AnswerList, Inline } from '../../models/answerText';
 import type { Turn } from '../../models/chatTurn';
 import { newTurn, turnReducer } from '../../models/chatTurn';
 import { searchFixture } from '../../fixtures/searchDemo';
@@ -95,17 +95,22 @@ export async function expandSearch(container: HTMLElement) {
   ))
     await user.click(node);
 }
-function readInlines(parent: Element): Inline[] {
+function readInlines(nodes: Iterable<ChildNode>): Inline[] {
   const out: Inline[] = [];
-  for (const node of parent.childNodes) {
+  for (const node of nodes) {
     let inline: Inline;
     if (node.nodeType === Node.TEXT_NODE)
       inline = { t: 'text', v: node.textContent! };
     else {
       const e = node as Element;
-      if (e.tagName === 'STRONG') inline = { t: 'strong', c: readInlines(e) };
-      else if (e.tagName === 'CODE') inline = { t: 'code', v: e.textContent! };
-      else if (e.tagName === 'A')
+      if (e.tagName === 'STRONG' || e.tagName === 'EM')
+        inline = {
+          t: e.tagName === 'EM' ? 'em' : 'strong',
+          c: readInlines(e.childNodes),
+        };
+      else if (e.tagName === 'CODE' && !e.childElementCount)
+        inline = { t: 'code', v: e.textContent! };
+      else if (e.tagName === 'A' && !e.childElementCount)
         inline = {
           t: 'link',
           v: e.textContent!,
@@ -119,19 +124,44 @@ function readInlines(parent: Element): Inline[] {
   }
   return out;
 }
+function readList(node: Node): AnswerList {
+  if (
+    !(node instanceof Element) ||
+    !node.matches('ol[data-answer-block="list"], ul[data-answer-block="list"]')
+  )
+    throw new Error('Expected an answer list');
+  const ordered = node.tagName === 'OL';
+  const start = node.getAttribute('start');
+  if (ordered ? !start || !/^\d+$/u.test(start) : start !== null)
+    throw new Error('Unexpected list start');
+  const items = [...node.childNodes].map((li) => {
+    if (!(li instanceof HTMLLIElement))
+      throw new Error('Expected a direct list item');
+    const parts = [...li.childNodes];
+    const first = parts.findIndex(
+      (part) => part.nodeName === 'OL' || part.nodeName === 'UL',
+    );
+    if (first < 0) return readInlines(parts);
+    return {
+      inlines: readInlines(parts.slice(0, first)),
+      children: parts.slice(first).map(readList),
+    };
+  });
+  return {
+    type: 'list',
+    ordered,
+    start: start === null ? null : Number(start),
+    items,
+  };
+}
 export function readAnswerDOM(parent: Element): AnswerBlock[] {
-  return [...parent.children].map((e) => {
+  return [...parent.childNodes].map((e) => {
+    if (!(e instanceof Element)) throw new Error('Expected an answer block');
     const type = e.getAttribute('data-answer-block');
     if (type === 'code') return { type, text: e.textContent! };
-    if (type === 'list')
-      return {
-        type,
-        ordered: e.tagName === 'OL',
-        start: e.tagName === 'OL' ? Number(e.getAttribute('start')) : null,
-        items: [...e.children].map(readInlines),
-      };
+    if (type === 'list') return readList(e);
     if (type === 'heading' || type === 'paragraph')
-      return { type, inlines: readInlines(e) };
+      return { type, inlines: readInlines(e.childNodes) };
     throw new Error('Unexpected answer block');
   });
 }
