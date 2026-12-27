@@ -597,6 +597,7 @@ include [scope, notices and plan context](#scope-fields-on-successful-responses)
 
 Plain JSON, NOT NDJSON — the stream never starts:
 
+- **413** when the request body exceeds 1 MiB, before the request guard takes a place or spends a token.
 - **422** on invalid request body.
 - **404** for an unknown `program_id`.
 - **409** follows the [shared confirmation and page plan contracts](#question-scope-shared-by-search-and-chat).
@@ -893,8 +894,9 @@ For the new web front end, which calls `api.<zone>` from `compass.<zone>` (the s
   (`api/private_cache.py`): RFC 9111 keeps shared caches off answers to `Authorization`, but not to `Cookie`.
   Other answers keep the headers they had before (most have no `Cache-Control`). Starlette adds `Vary: Origin` only
   to answers for an allowed origin, so `api.<zone>` must not get a cache rule.
-- **Layers**, from the outside in: CORS, request log, CSRF, request guard, private cache, routes. CORS is outermost,
-  so the guard's 429/503, the CSRF 403 and the logging's 500 are readable by the front end.
+- **Layers**, from the outside in: CORS, request log, body limit, CSRF, request guard, private cache, routes.
+  With CORS outermost, the front end can read the body limit's 413, the CSRF 403, the guard's 429/503 and the
+  request log's 500.
 
 ### Safe error exits (SAFE-02)
 
@@ -902,6 +904,9 @@ The `{detail, error_type, status_code}` shape and existing HTTP status codes rem
 has `reason` (R2b, below), and so does the draft check's 409 (R4b, above).
 Uncaught 500 uses `internal_error`; other HTTP 5xx use `server_error` unless explicitly
 mapped (502 `upstream_error`, 503 `service_unavailable`); 429 is `rate_limited`.
+On every route (a CORS preflight is answered before it), a body over 1 MiB (1,048,576 bytes) gets **413**
+`{"detail": "Request body exceeds 1 MiB.", "error_type": "payload_too_large", "status_code": 413}` with
+`Cache-Control: no-store`, as soon as the declared length or the bytes received exceed the limit.
 No request ID is added to the body. An inbound `x-request-id` is retained only if it
 matches `[A-Za-z0-9._-]{1,64}`, otherwise a UUID4 replaces it in the response header
 and request log context.
