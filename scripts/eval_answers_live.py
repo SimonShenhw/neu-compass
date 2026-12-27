@@ -376,9 +376,10 @@ def _prompt_section(prompt: str, header: str) -> dict | None:
 def _rule_codes(node, found: set[str], class_codes: set[str] | None = None) -> set[str]:
     """Course codes a projected rule tree names: a course node's `course`, a select node's `course_codes`,
     `excluded_course_codes` and its areas' `course_codes` (llm/prompts/chat_v4.format_plan_block). Subjects
-    and code ranges are not codes, so they are not collected.
+    are not codes. The two ends of a code range go to `class_codes`: "CS 5100 to CS 7980" is in the data too.
     中文：投影后的规则树点名的课号：course 节点的 course、select 节点的 course_codes、excluded_course_codes
-    和各 areas 的 course_codes（见 llm/prompts/chat_v4.format_plan_block）。专业前缀和课号区间不是课号，不收。"""
+    和各 areas 的 course_codes（见 llm/prompts/chat_v4.format_plan_block）。专业前缀不是课号。编号范围的头尾放进
+    class_codes：「CS 5100 至 CS 7980」也是资料里写着的。"""
     if isinstance(node, dict):
         code = node.get("course")
         if isinstance(code, str) and code.strip():
@@ -386,6 +387,8 @@ def _rule_codes(node, found: set[str], class_codes: set[str] | None = None) -> s
         select = node.get("select")
         if isinstance(select, dict):
             if class_codes is not None:
+                for span in select.get("course_ranges") or []:
+                    class_codes.update((span["start"], span["end"]))
                 groups = select.get("classes", {})
                 for group in (groups, groups.get("also_by_prefix_or_range", {})):
                     for listed in group.values():

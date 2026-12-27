@@ -83,7 +83,8 @@ REF_DEF = re.compile(r"^\s*\[([^\]]+)\]:\s*(\S+)", re.M)
 # 中文：裸网址读到中文就停，跟网页一样；域名本身就是中文的，照旧读到底。
 BARE_URL = re.compile(
     r"(?:https?://|www\.)(?:[^\s<>()\[\]\"'“”‘’…\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\U00020000-\U000323af"
-    r"\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]+|[^\s<>()\[\]\"'，。、；）（]+)", re.I)
+    r"\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]+|"
+    r"(?=[\u3400-\u9fff])[^\s<>()\[\]\"'，。、；）（]+)", re.I)
 PROGRAM_LABEL = re.compile(r"培养方案|\bprograms?\b", re.I)  # Not "Programming" in a course name.
 CJK = re.compile(r"[一-鿿]")
 
@@ -94,12 +95,15 @@ COUNT_ZH = re.compile(
 # Up to two words between the number and the noun, but never a preposition ("3 options for
 # students" is not a count of reviews); a hyphenated word that starts with one ("in-depth") is not
 # a preposition. 中文：数字和名词之间最多两个词，但不能是介词；以介词开头的连字符词（in-depth）不算介词。
-# Nor "or"/"and" ("Spring 2027 or reviews"), except in "10 or more reviews" and "a dozen or so reviews".
-# 中文：也不能是 or、and（「Spring 2027 or reviews」不是条数），除非是「10 or more」「a dozen or so」这种。
+# Nor "or"/"and" ("Spring 2027 or reviews"), except in "10 or more reviews" and "a dozen or so reviews"; nor what the
+# number really counts ("fifteen minutes of review", "five courses students take"), while "12 course reviews" is one.
+# 中文：也不能是 or、and（「Spring 2027 or reviews」不是条数），除非是「10 or more」「a dozen or so」这种；也不能是数字
+# 真正在数的东西（fifteen minutes of review、five courses students take），「12 course reviews」照旧算。
 COUNT_EN = re.compile(
     r"\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|"
     r"twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|dozens?)"
-    r"\s+(?:(?!(?:for|to|in|on|at|with|about|per|from|by|into|than|and|or(?!\s+(?:so|more|fewer|less)\b))\b(?!-))"
+    r"\s+(?:(?!(?:for|to|in|on|at|with|about|per|from|by|into|than|and|or(?!\s+(?:so|more|fewer|less)\b)|"
+    r"minutes?|hours?|days|weeks|credits|courses|classes|sections)\b(?!-))"
     r"[A-Za-z\-]+\s+){0,2}"
     r"(?:reviews?|reviewers?|students?|ratings?|comments?)\b", re.I)
 # The 4-digit number of a course code ("CS 5800 students") is not a count.

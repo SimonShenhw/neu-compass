@@ -271,6 +271,10 @@ def test_a_hyphenated_word_that_starts_with_a_preposition_is_not_one():
     ("about forty reviews", True),
     ("a hundred reviews", True),
     ("3 credits and reviews", False),
+    ("Set aside fifteen minutes of review time each day.", False),
+    ("Here are fifteen courses students can take in the spring.", False),
+    ("12 course reviews say so", True),
+    ("dozens of reviews", True),
 ])
 def test_conjunctions_do_not_connect_a_count_to_its_noun(text, fail):
     assert check_answer(text, AnswerContext(lang="en"))["counts_fail"] is fail
@@ -286,6 +290,10 @@ def test_bare_link_stops_before_chinese(tail):
 def test_the_catalog_link_counts_when_chinese_follows_it():
     result = check_answer(CATALOG + "请看这里", ZH)
     assert not result["links_fail"] and [link["target"] for link in result["links"]] == [CATALOG]
+
+
+def test_an_address_prefix_in_curly_quotes_is_no_link():
+    assert check_answer("网址要以“https://”开头。", ZH)["links"] == []
 
 
 @pytest.mark.parametrize("target", ["https://例子.测试/path", "www.例子.com/path"])

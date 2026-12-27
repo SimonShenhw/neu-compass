@@ -435,8 +435,9 @@ def test_route_checks_use_only_the_visible_schedule_and_plan_data(part):
     plan = json.loads(plan_block(prompt))
     # Make each source observable even when the real plan would repeat a code in two places.
     # 中文：让每处各有一个独有课号，避免重复出现掩盖漏读。
-    groups = plan["rules"]["all_of"][1]["any_of"][1]["select"]["classes"]
-    groups["online_only"] = "CS 7991, CS 7992"
+    select = plan["rules"]["all_of"][1]["any_of"][1]["select"]
+    select["classes"]["online_only"] = "CS 7991, CS 7992"
+    select["course_ranges"] = [{"start": "CS 7100", "end": "CS 7198"}]
     plan["class_times"] = {"CS 7993": {"name": "See CS 9001"}}
     plan["last_ran"] = {"CS 7994": "Spring 2026"}
     prompt = prompt.replace(plan_block(prompt), json.dumps(plan))
@@ -460,8 +461,9 @@ def test_route_checks_use_only_the_visible_schedule_and_plan_data(part):
             assert check_answer(key, context)["ids_fail"], key
     else:
         assert set(context.plan_codes) == {"CS 5010", "CS 7999", "AAI 6600", "CS 5002"}
-        answer = f"{question} CS 9001, DS 5230A, CS 5870, CS 7991, CS 7992, CS 7993, CS 7994"
-        assert check_answer(answer, context)["course_codes_outside_evidence"] == ["CS 9001", "CS 9876", "CS 9999"]
+        answer = f"{question} CS 9001, DS 5230A, CS 5870, CS 7991, CS 7992, CS 7993, CS 7994, CS 7100 to CS 7198, CS 7150"
+        assert check_answer(answer, context)["course_codes_outside_evidence"] == [
+            "CS 7150", "CS 9001", "CS 9876", "CS 9999"]
 
 
 def test_a_plan_question_needs_the_flag_and_a_plan_run_needs_a_plan(tmp_path, monkeypatch):
