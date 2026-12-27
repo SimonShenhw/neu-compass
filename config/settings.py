@@ -144,7 +144,9 @@ class Settings(BaseSettings):
     # EMBEDDING_DIM —— 一个没人读、反而容易误导人的 settings 字段,已在
     # 2026-06 的技术债清理中删除。
     embedding_model: str = "BAAI/bge-m3"
-    embedding_device: str = "cuda"
+    # The API's. Empty: an NVIDIA card, else Apple's GPU, else the CPU (rag/embedder.py pick_device).
+    # 中文:接口用的。留空就自己挑:NVIDIA 显卡、苹果显卡、CPU,依次来。
+    embedding_device: str = ""
 
     # === Inference backend ===
     # 中文:推理后端选择。

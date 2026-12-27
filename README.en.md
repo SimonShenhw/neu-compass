@@ -165,7 +165,7 @@ In `.env`, fill in `GEMINI_API_KEY`; for logging in, also `GOOGLE_OAUTH_CLIENT_I
 
 ### End-to-end: full catalog ingest (Week 6+ canonical path)
 
-Building the index and running the real API need an NVIDIA GPU for now. The first use downloads two models, about 7 GB in all.
+The models run on an NVIDIA GPU if there is one, on Apple's GPU on a Mac, and otherwise on the CPU, much more slowly. The first use downloads two models, about 7 GB in all.
 
 Create the database and its tables (first, on a new install; safe to run again), scrape the full NEU catalog (about 25 minutes at one request per second; run it again to pick up where it stopped), and ingest it into SQLite with the cross-list aliases linked:
 
@@ -175,7 +175,7 @@ uv run python scripts/scrape_neu_catalog.py
 uv run python scripts/ingest_neu_catalog.py
 ```
 
-Rebuild FAISS (about 25 seconds on an RTX 5090), flip the status to 'indexed', and load the slang dictionary (39 entries across 7 courses):
+Rebuild FAISS (the whole catalog, loading the model included: about 85 seconds on an RTX 5090, 25 of them inference; 28 on an M5 Ultra's GPU, and over 4 minutes on its CPU alone), flip the status to 'indexed', and load the slang dictionary (39 entries across 7 courses):
 
 ```bash
 uv run python scripts/rebuild_faiss.py --all

@@ -43,7 +43,7 @@ TESTS: list[tuple[str, str | None]] = [
 def main() -> int:
     print("=> loading components")
     index = FaissIndex.load(settings.faiss_index_path)
-    emb = BGEM3Embedder(device="cuda")
+    emb = BGEM3Embedder()
     emb.encode(["warmup"])
     conn = connect(settings.sqlite_path)
     course_repo = CourseRepository(conn)

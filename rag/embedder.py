@@ -43,10 +43,23 @@ class EmbedderProtocol(Protocol):
     def encode(self, texts: list[str], *, normalize: bool = True) -> np.ndarray: ...
 
 
+def pick_device() -> str:
+    """The device when none is named: an NVIDIA card, else Apple's GPU, else the CPU.
+
+    中文:没写明设备时用哪个:有 NVIDIA 显卡就用它,其次苹果显卡,都没有用 CPU。
+    """
+    import torch  # noqa: PLC0415
+
+    if torch.cuda.is_available():
+        return "cuda"
+    return "mps" if torch.backends.mps.is_available() else "cpu"
+
+
 class BGEM3Embedder:
     """BAAI/bge-m3 with FlagEmbedding. Lazy load on first encode().
 
-    Set device='cpu' to skip GPU. On 5090 + cu128, batch=32 should embed
+    device=None (or '') leaves it to pick_device(); set device='cpu' to skip
+    the GPU. On 5090 + cu128, batch=32 should embed
     ~1k chunks in a few seconds. Caller controls batch_size to balance
     throughput vs VRAM (max_length=8192 means a batch of 32 is ~10GB).
 
@@ -57,7 +70,7 @@ class BGEM3Embedder:
     embedder still works.
 
     中文:基于 FlagEmbedding 的 BAAI/bge-m3。首次调用 encode() 时懒加载。
-    设 device='cpu' 可以跳过 GPU。在 5090 + cu128 上,batch=32 应该能在
+    device=None(或空串)由 pick_device() 挑;设 device='cpu' 可以跳过 GPU。在 5090 + cu128 上,batch=32 应该能在
     几秒内 embed 约 1k 个 chunk。调用方通过 batch_size 平衡吞吐量与显存
     占用(max_length=8192 意味着 batch=32 约占 10GB 显存)。
     `compile_mode` 是第 9 周 Day 2 的挂钩:设置后(如 "default"、
@@ -71,7 +84,7 @@ class BGEM3Embedder:
         self,
         model_name: str = "BAAI/bge-m3",
         *,
-        device: str = "cuda",
+        device: str | None = None,
         use_fp16: bool = True,
         batch_size: int = 32,
         max_length: int = 8192,
@@ -104,10 +117,11 @@ class BGEM3Embedder:
         # FlagEmbedding + torch。
         from FlagEmbedding import BGEM3FlagModel  # noqa: PLC0415
 
+        self.device = self.device or pick_device()
         self._model = BGEM3FlagModel(
             self.model_name,
             use_fp16=self.use_fp16,
-            devices=[self.device] if self.device else None,
+            devices=[self.device],
         )
 
         if self.compile_mode:

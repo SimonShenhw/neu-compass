@@ -455,3 +455,38 @@ def test_cross_encoder_reranker_accepts_compile_mode() -> None:
 
     rer2 = CrossEncoderReranker(compile_mode="reduce-overhead")
     assert rer2.compile_mode == "reduce-overhead"
+
+
+@pytest.mark.parametrize(("cuda", "mps", "picked"), [(True, False, "cuda"), (False, True, "mps"), (False, False, "cpu")])
+def test_the_model_and_its_input_are_on_the_picked_device(monkeypatch, cuda, mps, picked) -> None:
+    """Half precision only on CUDA, as before. 中文:半精度照旧只在 CUDA 上用。"""
+    import torch
+    import transformers
+
+    ran = []
+
+    class Placed:
+        """A model or a tensor that knows where it is. Moving it gives a new one, as with a real tensor."""
+
+        def __init__(self, where="cpu", halved=False):
+            self.where, self.halved = where, halved
+
+        def eval(self):
+            return self
+
+        def half(self):
+            return Placed(self.where, True)
+
+        def to(self, where):
+            return Placed(where, self.halved)
+
+        def __call__(self, input_ids, attention_mask):
+            ran.append([(each.where, each.halved) for each in (self, input_ids, attention_mask)])
+            return type("Output", (), {"logits": torch.zeros(1, 1)})
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: cuda)
+    monkeypatch.setattr(torch.backends.mps, "is_available", lambda: mps)
+    monkeypatch.setattr(transformers.AutoTokenizer, "from_pretrained", lambda *_: lambda *_, **__: {"input_ids": Placed(), "attention_mask": Placed()})
+    monkeypatch.setattr(transformers.AutoModelForSequenceClassification, "from_pretrained", lambda *_: Placed())
+    assert len(CrossEncoderReranker().score("question", ["course"])) == 1
+    assert ran == [[(picked, picked == "cuda"), (picked, False), (picked, False)]]

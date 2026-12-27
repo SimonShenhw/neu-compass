@@ -57,6 +57,7 @@ from __future__ import annotations
 import threading
 from typing import Callable, TypeVar
 
+from rag.embedder import pick_device
 from rag.retriever import SearchHit
 from rag.profiling import stage
 
@@ -87,7 +88,7 @@ class CrossEncoderReranker:
         self,
         model_name: str = DEFAULT_RERANKER_MODEL,
         *,
-        device: str = "cuda",
+        device: str | None = None,
         use_fp16: bool = True,
         compile_mode: str | None = None,
     ) -> None:
@@ -130,10 +131,10 @@ class CrossEncoderReranker:
         self._tokenizer = AutoTokenizer.from_pretrained(self.model_name)
         model = AutoModelForSequenceClassification.from_pretrained(self.model_name)
         model.eval()
-        if self.device == "cuda" and torch.cuda.is_available():
-            model = model.to("cuda")
-            if self.use_fp16:
-                model = model.half()
+        self.device = self.device or pick_device()
+        model = model.to(self.device)
+        if self.device == "cuda" and self.use_fp16:
+            model = model.half()
 
         if self.compile_mode:
             try:
@@ -179,8 +180,7 @@ class CrossEncoderReranker:
                 return_tensors="pt",
                 max_length=512,
             )
-            if self.device == "cuda" and torch.cuda.is_available():
-                inputs = {k: v.to("cuda") for k, v in inputs.items()}
+            inputs = {k: v.to(self.device) for k, v in inputs.items()}
 
             with torch.no_grad():
                 logits = model(**inputs).logits.view(-1).float()

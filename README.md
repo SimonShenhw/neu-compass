@@ -241,7 +241,7 @@ cp .env.example .env
 
 ### 端到端跑通整个 catalog (Week 7 后的标准路径)
 
-建索引和真的接口现在要 NVIDIA 显卡。第一次用到时会自动下载两个模型,共约 7 GB。
+跑模型的设备自己挑:有 NVIDIA 显卡用它,Mac 用苹果显卡,都没有就用 CPU,慢得多。第一次用到时会自动下载两个模型,共约 7 GB。
 
 建库建表(新装必须先跑;可以重复跑),抓全 NEU catalog(约 25 分钟,每秒一个请求,断了再跑会接着抓),入库 SQLite 并自动连上 cross-list aliases:
 
@@ -251,7 +251,7 @@ uv run python scripts/scrape_neu_catalog.py
 uv run python scripts/ingest_neu_catalog.py
 ```
 
-重建 FAISS(约 25 秒纯推理,含 bge-m3 冷启约 85 秒),把 status 翻成 'indexed',加载 slang 字典(39 条,对应 7 门课):
+重建 FAISS(整个 catalog 连加载模型:RTX 5090 上约 85 秒,其中推理约 25 秒;M5 Ultra 的苹果显卡上 28 秒,只用它的 CPU 要 4 分多钟),把 status 翻成 'indexed',加载 slang 字典(39 条,对应 7 门课):
 
 ```bash
 uv run python scripts/rebuild_faiss.py --all
