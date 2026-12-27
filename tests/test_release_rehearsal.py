@@ -182,6 +182,29 @@ def test_rehearsal_avoids_tempfile_default_writable_probes(monkeypatch):
     assert module.run_rehearsal()['machine_status'] == 'rehearsal_checks_passed'
 
 
+@pytest.mark.skipif(sys.platform == 'win32', reason='making a link needs a privilege there')
+def test_the_temporary_folder_may_lie_behind_a_link(tmp_path, monkeypatch):
+    """macOS reaches its temporary folder through a link of its own: /var is /private/var.
+
+    中文:macOS 的临时文件夹要穿过系统自带的一个链接。
+    """
+    rehearsal()
+    import scripts.rehearse_release as module
+    real = tmp_path / 'private' / 'T'
+    real.mkdir(parents=True)
+    (tmp_path / 'var').symlink_to(tmp_path / 'private', target_is_directory=True)
+    monkeypatch.setattr(module.tempfile, 'tempdir', str(tmp_path / 'var' / 'T'))
+    assert module.run_rehearsal()['machine_status'] == 'rehearsal_checks_passed'
+    assert list(real.iterdir()) == []
+    # Where the link leads is still checked. 中文:链接通到哪里,照样要核对。
+    secret = tmp_path / '.env.d'
+    secret.mkdir()
+    (tmp_path / 'plain').symlink_to(secret, target_is_directory=True)
+    monkeypatch.setattr(module.tempfile, 'tempdir', str(tmp_path / 'plain'))
+    assert module.run_rehearsal()['machine_status'] == 'failed'
+    assert list(secret.iterdir()) == []
+
+
 @pytest.mark.parametrize('kind', ['existing', 'dangling_symlink'])
 def test_internal_backup_never_overwrites_or_follows_existing_target(tmp_path, kind):
     from scripts.rehearse_release import _backup_new

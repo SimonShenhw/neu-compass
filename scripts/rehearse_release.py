@@ -329,7 +329,12 @@ def _temporary_parent():
     if candidate is None:
         candidate = (os.environ.get('TEMP') or os.environ.get('TMP')) if sys.platform == 'win32' else (os.environ.get('TMPDIR') or '/tmp')
     _require(candidate is not None, 'local_temporary_parent_unavailable')
-    return _existing(Path(os.fsdecode(candidate)), directory=True)
+    parent = os.fsdecode(candidate)
+    if sys.platform != 'win32':
+        # macOS reaches its own through a link, /var to /private/var. Where that leads is checked below, as before.
+        # 中文:macOS 的临时文件夹要穿过系统自带的一个链接,先解开;通到哪里,下面照旧核对。
+        parent = os.path.realpath(parent)
+    return _existing(Path(parent), directory=True)
 
 
 def run_rehearsal() -> dict:

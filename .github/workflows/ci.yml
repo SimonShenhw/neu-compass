@@ -12,9 +12,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # This job and the last one run on macOS too, because the README's quick start gives the same commands for it. What only
+  # those cells can show: a package with no macOS build in the lock files, and code that takes Linux for granted.
+  # 中文：首页的安装说明写了 macOS 也照这些命令来，所以这一格和最后一格在 macOS 上也各跑一遍。只有它们查得出的是：
+  # 锁文件里缺 macOS 能用的包，代码想当然地以为自己在 Linux 上。
   frontend:
-    name: Frontend checks
-    runs-on: ubuntu-latest
+    name: Frontend checks (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     defaults:
       run:
         working-directory: web
@@ -149,8 +157,13 @@ jobs:
         run: docker compose logs web
 
   test:
-    name: Test & Integrity Checks
-    runs-on: ubuntu-latest
+    name: Test & Integrity Checks (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     env:
       # config.settings requires GEMINI_API_KEY at import time and CI has no
       # .env (gitignored). A non-secret placeholder lets Settings() construct;
