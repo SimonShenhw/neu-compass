@@ -130,12 +130,16 @@ source ~/.bashrc
 cd /mnt/h/neu-compass
 uv venv && uv sync --extra dev
 
-# 6) Configure secrets (do NOT commit .env)
+# 6) Run the tests (more than 7,000, about 5 minutes in CI). Before .env exists: the offline
+#    evaluation tests refuse to run next to one
+GEMINI_API_KEY=placeholder uv run pytest tests/
+
+# 7) Configure secrets (do NOT commit .env)
 cp .env.example .env
 # Edit .env: GEMINI_API_KEY / GOOGLE_OAUTH_CLIENT_ID/SECRET /
 #            REDDIT_CLIENT_ID / API_BASE_URL / ...
 
-# 7) Create runtime data directory (ADR-0014: WSL home is 77x faster)
+# 8) Create runtime data directory (ADR-0014: WSL home is 77x faster)
 mkdir -p ~/neu-compass-data
 ```
 
@@ -143,9 +147,6 @@ mkdir -p ~/neu-compass-data
 
 ```bash
 cd /mnt/h/neu-compass
-
-# Run tests (more than 7,000, about 5 minutes in CI)
-uv run pytest tests/
 
 # Create the database and its tables (first, on a new install; safe to run again)
 uv run python scripts/init_db.py

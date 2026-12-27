@@ -205,12 +205,15 @@ source ~/.bashrc
 cd /mnt/h/neu-compass
 uv venv && uv sync --extra dev
 
-# 6) 配置 secrets
+# 6) 跑测试 (七千多条,CI 上约 5 分钟)。要在建 .env 以前跑:离线评测那几组旁边有 .env 就拒绝跑
+GEMINI_API_KEY=placeholder uv run pytest tests/
+
+# 7) 配置 secrets
 cp .env.example .env
 # 编辑 .env 填: GEMINI_API_KEY / GOOGLE_OAUTH_CLIENT_ID/SECRET /
 #               REDDIT_CLIENT_ID / API_BASE_URL / ...
 
-# 7) 创建运行时数据目录 (ADR-0014: WSL home,比 H 盘快 77x)
+# 8) 创建运行时数据目录 (ADR-0014: WSL home,比 H 盘快 77x)
 mkdir -p ~/neu-compass-data
 ```
 
@@ -218,9 +221,6 @@ mkdir -p ~/neu-compass-data
 
 ```bash
 cd /mnt/h/neu-compass
-
-# 跑测试 (七千多条,CI 上约 5 分钟)
-uv run pytest tests/
 
 # 建库建表 (新装必须先跑;可以重复跑)
 uv run python scripts/init_db.py
@@ -252,7 +252,7 @@ uv run python scripts/probe_latency.py         # p50 ~40ms hybrid-only
 
 ### 起 API
 
-**一键启动(Windows + WSL2,v3.1 加)**。头一次用 `-Local -Pytorch`:不带参数的那条要先导出 ONNX 模型(见 [docs/tensorrt_runbook.md](docs/tensorrt_runbook.md)),还要装好、配好 cloudflared:
+**一键启动(Windows + WSL2,v3.1 加)**。仓库和数据的位置写死在 `scripts/start_stack.ps1` 开头(`$ProjectRoot`、`$WslProject`、`$DataDir`),别的机器先改那几行,或者用下面的手动启动。不带参数的那条还要先导出 ONNX 模型(见 [docs/tensorrt_runbook.md](docs/tensorrt_runbook.md)),并配好 cloudflared:
 
 ```cmd
 scripts\start_stack.bat              # uvicorn + cloudflared
