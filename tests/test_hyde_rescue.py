@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import sqlite3
 
+import pytest
 from fastapi.testclient import TestClient
 from structlog.testing import capture_logs
 
@@ -27,6 +28,18 @@ def test_rescue_expand_reject_with_whitespace_and_case() -> None:
     assert rescue_expand("x", generate_fn=lambda p: "  reject\n") is None
 
 
+@pytest.mark.parametrize("answer", ["**REJECT**", "`REJECT`", "- REJECT", "__Reject__", "\n> REJECT."])
+def test_rescue_expand_reject_verdict_in_markup_is_still_a_reject(answer: str) -> None:
+    """The model sometimes answers "**REJECT**". Taken for a description, it would bring back five courses that
+    nothing vouched for: the second pass runs with the gate off."""
+    assert rescue_expand("x", generate_fn=lambda p: answer) is None
+
+
+def test_rescue_expand_keeps_a_description_that_only_mentions_rejecting() -> None:
+    desc = "Students learn when to reject a null hypothesis."
+    assert rescue_expand("hypothesis testing", generate_fn=lambda p: desc) == desc
+
+
 def test_rescue_expand_empty_output_returns_none() -> None:
     assert rescue_expand("x", generate_fn=lambda p: "   ") is None
 
@@ -47,6 +60,17 @@ def test_rescue_prompt_includes_query() -> None:
     rescue_expand("CRM 认知偏差", generate_fn=fake)
     assert "CRM 认知偏差" in captured[0]
     assert "REJECT" in RESCUE_PROMPT_TEMPLATE
+
+
+def test_rescue_prompt_does_not_count_time_and_place_against_a_question() -> None:
+    """Without this the model refused "network security, no fridays pls" as campus business (ADR-0019, 2026-12-26)."""
+    before, verdicts = RESCUE_PROMPT_TEMPLATE.split("- If NO")
+    assert "Judge only what they want to learn." in before
+    for condition in ("next term", "evenings", "no Fridays", "once a week", "online", "in person", "a campus",
+                      "something about themselves"):
+        assert condition in before
+    assert before.rstrip().endswith("that never makes it a NO.")
+    assert "Leave those conditions out of it." in verdicts.split("- If YES")[1]
 
 
 # === attempt_hyde_rescue (fakes) ===

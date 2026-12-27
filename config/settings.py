@@ -223,11 +223,15 @@ class Settings(BaseSettings):
     # p_answerable in [this, REJECT_BELOW)). High-confidence garbage
     # (p≈0.02 gibberish) gets no LLM second opinion — Gemini's verdict
     # proved flaky exactly there, and the gate was never in doubt.
+    # 0.05 since 2026-12-26 (was 0.08): words about time and place pull down
+    # the score of a real question; see ADR-0019.
     # 中文:补救只对"临界拒答"生效(即校准门给出的 p_answerable 落在
     # [此值, REJECT_BELOW) 区间内)。高置信度的垃圾查询(p≈0.02 的乱码)
     # 不会拿到 LLM 复议 —— 恰恰是在这个区间里 Gemini 的判断被证明不稳定,
     # 而拒答门本身其实从未犹豫过。
-    rescue_min_probability: float = 0.08
+    # 中文:2026-12-26 起是 0.05(原来 0.08):时间、地点的字眼会压低真问句的
+    # 分数;见 ADR-0019。
+    rescue_min_probability: float = 0.05
 
     # Reranker tokenizer truncation length. 512 is the model max, but
     # catalog raw_text (description-only) rarely needs it — the June

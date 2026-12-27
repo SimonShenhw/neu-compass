@@ -32,6 +32,7 @@ weak results (PLAN §8 budget discipline).
 
 from __future__ import annotations
 
+import re
 from typing import Any, Callable, Protocol
 
 from llm.gemini_client import generate_text
@@ -70,6 +71,10 @@ class _RetrieverLike(Protocol):
 # 意图判断(守住对抗性防线:垃圾查询得不到第二次机会)和 HyDE 扩写
 # (给"真实但证据稀少"的查询,如 "VC dimension PAC learning" /
 # "CRM 认知偏差",一次重新检索的机会)。
+# The "Judge only what they want to learn" paragraph (2026-12-26): without it the model took a question
+# for campus business as soon as it named a term, an hour or a place. ADR-0019 has the numbers.
+# 中文:"Judge only what they want to learn" 那段是 2026-12-26 加的:没有它时,问句里一带学期、
+# 钟点、地点,模型就当成在问校园杂事。数字见 ADR-0019。
 RESCUE_PROMPT_TEMPLATE = """A university course-search engine rejected the \
 query below as "no matching course". You are the second-opinion judge.
 
@@ -78,16 +83,25 @@ university course or course topic? The query may be in Chinese or mixed \
 Chinese/English; technical jargon, theory terms, and field acronyms (expand \
 them from context) are all plausible course topics.
 
+Judge only what they want to learn. Many also say when, where or how they can \
+take it (next term, evenings, no Fridays, once a week, online, in person, a \
+campus) or something about themselves; that never makes it a NO.
+
 - If NO — gibberish, homework/assignment requests, campus services or \
 admin questions, chit-chat, jokes, or fictional/speculative topics that no \
 real university teaches as a course today (e.g. time travel, teleportation, \
 magic) — output exactly: REJECT
 - If YES — output a 2-3 sentence hypothetical course description (in \
 English) that would answer it, written as if from the course catalog. \
-Spell out any acronyms using the query's context. No preamble.
+Leave those conditions out of it. Spell out any acronyms using the query's \
+context. No preamble.
 
 Query: {query}
 """
+
+# The verdict however the model dresses it up: now and then it answers "**REJECT**".
+# 中文:模型偶尔把判决写成 "**REJECT**",前面的符号不算。
+_REJECT_VERDICT = re.compile(r"[\W_]*REJECT", re.IGNORECASE)
 
 
 def rescue_expand(
@@ -106,8 +120,8 @@ def rescue_expand(
     borderline fictional queries ("time travel paradox engineering")
     flipped verdicts between runs (observed on the v0.3 eval, with
     gemini-2.5-flash). Gemini 3.5 and later ignore the temperature, so
-    with today's model nothing here steadies the verdict; how often it
-    flips now has not been measured.
+    with today's model nothing here steadies the verdict; asked twice on
+    2026-12-26, 2 of 156 questions got a different one.
 
     中文:拒答 rescue 环节(ADR-0019)的第二意见扩写。
     返回假设性描述;当 LLM 判定该查询并非在找课程(REJECT)时返回 None ——
@@ -116,7 +130,8 @@ def rescue_expand(
     判断题,必须尽可能确定性 —— 在 0.3 温度下,边界性的虚构查询
     ("time travel paradox engineering")在多次运行间会翻转判断结果
     (在 v0.3 评测中观察到,当时是 gemini-2.5-flash)。Gemini 3.5 起不理会
-    温度,所以用现在的模型,这里并不能让判断更稳;现在多久翻一次,没有量过。
+    温度,所以用现在的模型,这里并不能让判断更稳;2026-12-26 拿 156 句各问
+    两遍,有 2 句前后判得不一样。
     """
     prompt = RESCUE_PROMPT_TEMPLATE.format(query=query)
     if generate_fn is None:
@@ -138,7 +153,7 @@ def rescue_expand(
     else:
         out = generate_fn(prompt)
     text = out.strip()
-    if not text or text.upper().startswith("REJECT"):
+    if not text or _REJECT_VERDICT.match(text):
         return None
     return text
 
