@@ -635,7 +635,7 @@ cases.push(
   answerCase(
     'S74',
     'an address is passed over whole',
-    '|(?:https?://|www\\.)[^\\s<>[\\]"\\p{Script=Han}\\u3000-\\u303F\\uFF00-\\uFFEF]+',
+    '|(?:[hH][tT]{2}[pP][sS]?://|[wW]{3}\\.)[^\\s<>[\\]"\\p{Script=Han}\\u3000-\\u303F\\uFF00-\\uFFEF]+',
     '',
     'stars and addresses: a star after an address',
   ),
@@ -663,7 +663,7 @@ cases.push(
   answerCase(
     'S78',
     'an address leaves the opener alone',
-    '/^[[hw]/iu',
+    '/^[[hHwW]/u',
     '/^\\[/u',
     'stars and addresses: an address in italics',
   ),
@@ -680,6 +680,20 @@ cases.push(
     " && !token.includes('*')) continue",
     ') continue',
     'literal emphasis: *见 https://example.org/*/b 那页*',
+  ),
+  answerCase(
+    'S81',
+    'capitals open an address',
+    '[hH][tT]{2}[pP][sS]?',
+    'https?',
+    'literal emphasis: HTTPS://example.org/*/b/*',
+  ),
+  answerCase(
+    'S82',
+    'links keep to their capitals',
+    "\\*+|\\n`,\n  'gu',",
+    "\\*+|\\n`,\n  'giu',",
+    'stars and addresses: a link in capitals is none',
   ),
 );
 if (import.meta.main !== false) runSuite('search-mutations', cases);

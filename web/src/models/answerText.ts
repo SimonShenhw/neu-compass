@@ -99,9 +99,9 @@ function links(text: string): Inline[] {
 // 中文：找单星号时，链接、别的网址和不支持的嵌套加粗整段跳过：网址里的星号是网址的，从那儿切开，前半截就变成能点的了。
 const markers = new RegExp(
   markdownLink.source +
-    String.raw`|(?:https?://|www\.)[^\s<>[\]"\p{Script=Han}\u3000-\u303F\uFF00-\uFFEF]+` +
+    String.raw`|(?:[hH][tT]{2}[pP][sS]?://|[wW]{3}\.)[^\s<>[\]"\p{Script=Han}\u3000-\u303F\uFF00-\uFFEF]+` +
     String.raw`|\*\*(?:[^*\n[]|\[(?![^[\]\n]*\]\()|\*(?!\*))*\*\*|\*+|\n`,
-  'giu',
+  'gu',
 );
 const boundary = (ch: string | undefined) =>
   ch === undefined ||
@@ -112,7 +112,7 @@ function emphasis(text: string, source: string, offset: number): Inline[] {
   let at = 0;
   let open = -1;
   for (const { 0: token, index } of text.matchAll(markers)) {
-    if (/^[[hw]/iu.test(token) && !token.includes('*')) continue;
+    if (/^[[hHwW]/u.test(token) && !token.includes('*')) continue;
     if (token !== '*') {
       open = -1;
       continue;

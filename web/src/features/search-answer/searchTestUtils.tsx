@@ -159,7 +159,7 @@ export function readAnswerDOM(parent: Element): AnswerBlock[] {
     if (!(e instanceof Element)) throw new Error('Expected an answer block');
     const type = e.getAttribute('data-answer-block');
     if (type === 'code') {
-      if (e.querySelector('code > *'))
+      if (e.childElementCount !== 1 || e.querySelector('code > *'))
         throw new Error('Unexpected element in a code block');
       return { type, text: e.textContent! };
     }

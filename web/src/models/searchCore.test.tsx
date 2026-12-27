@@ -190,6 +190,7 @@ it.each([
   '*x*y*z*',
   '(2+1)*3*(1+1)=18',
   '*见 https://example.org/*/b 那页*',
+  'HTTPS://example.org/*/b/*',
   '**x*',
   '*x**',
   '**含 *课名* 加粗**',
@@ -225,6 +226,11 @@ it.each([
       { t: 'link', v: schedule, href: schedule },
       { t: 'link', v: '** *x*', href: index },
     ],
+  ],
+  [
+    'a link in capitals is none',
+    `[a](${index}CS/ "[//x")/*a*](${index})`,
+    [words(`[a](${index}CS/ "//x")/*a*`)],
   ],
   [
     'italics after an address',
@@ -289,6 +295,13 @@ it.each([
       <code>
         <em>x</em>
       </code>
+    </pre>,
+  ],
+  [
+    'text beside a code block',
+    <pre data-answer-block="code">
+      <code>x</code>
+      <em>y</em>
     </pre>,
   ],
   [
