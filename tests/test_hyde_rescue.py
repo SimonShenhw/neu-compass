@@ -30,8 +30,8 @@ def test_rescue_expand_reject_with_whitespace_and_case() -> None:
 
 @pytest.mark.parametrize("answer", ["**REJECT**", "`REJECT`", "- REJECT", "__Reject__", "\n> REJECT."])
 def test_rescue_expand_reject_verdict_in_markup_is_still_a_reject(answer: str) -> None:
-    """The model sometimes answers "**REJECT**". Taken for a description, it would bring back five courses that
-    nothing vouched for: the second pass runs with the gate off."""
+    """The model sometimes answers "**REJECT**". Taken for a description, it brings back five courses that nothing
+    vouched for: the second pass runs with the gate off."""
     assert rescue_expand("x", generate_fn=lambda p: answer) is None
 
 
@@ -63,14 +63,19 @@ def test_rescue_prompt_includes_query() -> None:
 
 
 def test_rescue_prompt_does_not_count_time_and_place_against_a_question() -> None:
-    """Without this the model refused "network security, no fridays pls" as campus business (ADR-0019, 2026-12-26)."""
-    before, verdicts = RESCUE_PROMPT_TEMPLATE.split("- If NO")
+    """Without this the model refused this very question as campus business (ADR-0019, 2026-12-26). Checked on what is
+    sent, not on the template."""
+    sent: list[str] = []
+    question = "network security, no fridays pls"
+    assert rescue_expand(question, generate_fn=lambda p: sent.append(p) or "A course on network security.")
+    before, verdicts = sent[0].split("- If NO")
     assert "Judge only what they want to learn." in before
     for condition in ("next term", "evenings", "no Fridays", "once a week", "online", "in person", "a campus",
                       "something about themselves"):
         assert condition in before
     assert before.rstrip().endswith("that never makes it a NO.")
     assert "Leave those conditions out of it." in verdicts.split("- If YES")[1]
+    assert verdicts.rstrip().endswith(f"Query: {question}")
 
 
 # === attempt_hyde_rescue (fakes) ===
