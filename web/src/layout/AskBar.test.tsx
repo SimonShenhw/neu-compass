@@ -285,6 +285,20 @@ it('does not send while the input method is composing', async () => {
   expect(send).not.toHaveBeenCalled();
 });
 
+// Safari ends the composition first and sends the key after it, so isComposing is already false; the keyCode of a key
+// the input method took, 229, is all that is left to tell it by (bugs.webkit.org 165004).
+it('does not send on the Enter that ended a composition in Safari, but does on the next', async () => {
+  const { user, send, input } = setup();
+  await user.type(input, '算法');
+  fireEvent.compositionStart(input);
+  fireEvent.compositionEnd(input, { data: '算法' });
+  fireEvent.keyDown(input, { key: 'Enter', keyCode: 229, isComposing: false });
+  expect(send).not.toHaveBeenCalled();
+  expect(input).toHaveValue('算法');
+  await user.keyboard('{Enter}');
+  expect(send).toHaveBeenCalledExactlyOnceWith('算法');
+});
+
 it('takes 500 characters, counted as the API counts them, and says so past that', async () => {
   const { send, input, button } = setup();
   // A character outside the BMP is two UTF-16 units and one character.

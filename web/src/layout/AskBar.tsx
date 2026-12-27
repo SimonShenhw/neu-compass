@@ -144,10 +144,13 @@ export function AskBar({ onSend }: { onSend: (question: string) => void }) {
             aria-invalid={tooLong}
             placeholder={placeholder}
             onKeyDown={(event) => {
+              // Not the Enter that picks a word in an input method. Safari sends that one after the composition has
+              // ended, with isComposing already false: its keyCode, 229, still says whose it was.
               if (
                 event.key === 'Enter' &&
                 !event.shiftKey &&
-                !event.nativeEvent.isComposing
+                !event.nativeEvent.isComposing &&
+                event.keyCode !== 229
               ) {
                 event.preventDefault();
                 send();
