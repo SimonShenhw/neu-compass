@@ -1374,6 +1374,24 @@ rows.push(
     'src/models/courseDetailFormat.test.ts',
     'confidence exact binary half-even Python oracle',
   ],
+  [
+    'M153',
+    'the Enter that ended a composition in Safari',
+    'src/layout/AskBar.tsx',
+    'event.keyCode !== 229',
+    'true',
+    'src/layout/AskBar.test.tsx',
+    'Enter that ended a composition in Safari',
+  ],
+  [
+    'M154',
+    'Enter while composing',
+    'src/layout/AskBar.tsx',
+    '!event.nativeEvent.isComposing',
+    'true',
+    'src/layout/AskBar.test.tsx',
+    'does not send while the input method is composing',
+  ],
 );
 export const cases = rows.map(
   ([id, label, file, from, to, test, expected]) => ({
