@@ -40,6 +40,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.admission import AdmissionGuard, AdmissionMiddleware, AdmissionPolicy
+from api.body_limit import BodyLimitMiddleware
 from api.csrf import MARKER_HEADER, CsrfMiddleware
 from api.exceptions import register_exception_handlers
 from api.logging import RequestLogMiddleware, configure_logging
@@ -410,8 +411,11 @@ def create_app(*, run_startup: bool = True, admission_guard: AdmissionGuard | No
     # R2a: a write that carries the session cookie must come from WEB_ORIGINS. Outside the guard, so a refused request
     # takes no place. 中文：带会话 cookie 的写请求必须来自 WEB_ORIGINS；放在门禁外面，被拒的请求不占名额。
     app.add_middleware(CsrfMiddleware, origins=tuple(settings.web_origins))
-    # Access logging wraps both so denied requests also get x-request-id.
-    # 中文：日志包住门禁，拒绝响应也有既有 request-id；不新增 query_log。
+    # A body that is too large is refused before any code reads it, and takes no place in the guard.
+    # 中文：太大的请求体，在任何代码去读以前就拒收，也不占门禁的名额。
+    app.add_middleware(BodyLimitMiddleware)
+    # Access logging wraps all of these so refused requests also get x-request-id.
+    # 中文：日志包住它们，拒绝响应也有既有 request-id；不新增 query_log。
     app.add_middleware(RequestLogMiddleware)
     if settings.web_origins:
         # R2a, outermost: the guard's 429/503, the CSRF 403 and the logging's last-resort 500 all carry CORS headers,
