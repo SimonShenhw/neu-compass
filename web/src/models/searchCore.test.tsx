@@ -42,6 +42,280 @@ function expectOnlyKnownLinks(container: HTMLElement) {
     expect(a).toHaveAttribute('rel', 'noopener noreferrer');
   }
 }
+const words = (v: string) => ({ t: 'text', v });
+const italic = (v: string) => ({ t: 'em', c: [words(v)] });
+const list = (start: number | null, ...items: unknown[]) => ({
+  type: 'list',
+  ordered: start !== null,
+  start,
+  items: items.map((item) => (typeof item === 'string' ? [words(item)] : item)),
+});
+const parent = (v: string, ...children: unknown[]) => ({
+  inlines: [words(v)],
+  children,
+});
+const link = (v: string) => ({ t: 'link', v, href: schedule });
+it.each([
+  [
+    'resume numbering',
+    '3. A\n  - B\n  * C\n4. D',
+    [list(3, parent('A', list(null, 'B', 'C')), 'D')],
+  ],
+  [
+    'two child lists',
+    '*   A\n    *   B\n    7) C\n* D',
+    [list(null, parent('A', list(null, 'B'), list(7, 'C')), 'D')],
+  ],
+  ['one space stays flat', '- A\n * B\n  - C', [list(null, 'A', 'B', 'C')]],
+  [
+    'tab counts as four',
+    '- A\n\t- B\n     - C',
+    [list(null, parent('A', list(null, 'B', 'C')))],
+  ],
+  [
+    'between levels',
+    '- A\n    - B\n  - C\n- D',
+    [list(null, parent('A', list(null, 'B', 'C')), 'D')],
+  ],
+  [
+    'three levels only',
+    '- A\n  2. B\n    - C\n      - D\n        - E\n  3. F\n- G',
+    [
+      list(
+        null,
+        parent('A', list(2, parent('B', list(null, 'C', 'D', 'E')), 'F')),
+        'G',
+      ),
+    ],
+  ],
+  [
+    'blank resets nesting',
+    '- A\n  - B\n\n  - C',
+    [list(null, parent('A', list(null, 'B'))), list(null, 'C')],
+  ],
+  [
+    'nearest continuation',
+    '- A\n  - B\nmore\n1. C',
+    [list(null, parent('A', list(null, 'B\nmore'))), list(1, 'C')],
+  ],
+  [
+    'course title',
+    '- *Applied Deep Learning* (Mon 18:00–21:20)',
+    [
+      list(null, [
+        italic('Applied Deep Learning'),
+        words(' (Mon 18:00–21:20)'),
+      ]),
+    ],
+  ],
+] as const)('answer list: %s', (_, text, expected) => {
+  expect(answerBlocks(text)).toStrictEqual(expected);
+  const { container } = render(<AnswerText text={text} />);
+  expect(readAnswerDOM(container.firstElementChild!)).toStrictEqual(expected);
+});
+it.each([
+  [
+    'Han and punctuation',
+    '见*课名*和（*Python*，3 credits）',
+    [
+      words('见'),
+      italic('课名'),
+      words('和（'),
+      italic('Python'),
+      words('，3 credits）'),
+    ],
+  ],
+  [
+    'supplementary Han',
+    '𠀀*课名*𠀀',
+    [words('𠀀'), italic('课名'), words('𠀀')],
+  ],
+  [
+    'next to a link',
+    `见 *Python* 和 [NEU 课表](${schedule})`,
+    [words('见 '), italic('Python'), words(' 和 '), link('NEU 课表')],
+  ],
+  [
+    'around a link',
+    `*[NEU 课表](${schedule})*`,
+    [{ t: 'em', c: [link('NEU 课表')] }],
+  ],
+  ['inside a label', `[查 *课表*](${schedule})`, [link('查 *课表*')]],
+  [
+    'beside bold markers',
+    '**粗***x*',
+    [{ t: 'strong', c: [words('粗')] }, words('*x*')],
+  ],
+  [
+    'untrusted link',
+    '*[x](javascript:alert)*',
+    [italic('[x](javascript:alert)')],
+  ],
+  [
+    'code and bold',
+    '`*x*` **课名**：*ST: Trading System Engineering*，周三',
+    [
+      { t: 'code', v: '*x*' },
+      words(' '),
+      { t: 'strong', c: [words('课名')] },
+      words('：'),
+      italic('ST: Trading System Engineering'),
+      words('，周三'),
+    ],
+  ],
+] as const)('answer emphasis: %s', (_, text, inlines) => {
+  const expected = [{ type: 'paragraph', inlines }];
+  expect(answerBlocks(text)).toEqual(expected);
+  const { container } = render(<AnswerText text={text} />);
+  expect(readAnswerDOM(container.firstElementChild!)).toEqual(expected);
+  expectOnlyKnownLinks(container);
+});
+it.each([
+  '3*4',
+  'CS 5*',
+  '2*3*4',
+  'a*x*',
+  '*x*b',
+  '_*x*',
+  '*x*_',
+  '*x*2',
+  '3*x*',
+  '\\*x*',
+  '*x\\*',
+  '*x*\\',
+  '*x *',
+  '见 * x*',
+  '*x\ny*',
+  '*x*y*',
+  '*x*y*z*',
+  '(2+1)*3*(1+1)=18',
+  '*见 https://example.org/*/b 那页*',
+  'HTTPS://example.org/*/b/*',
+  '**x*',
+  '*x**',
+  '**含 *课名* 加粗**',
+  '_x_',
+  '*Python',
+])('literal emphasis: %s', (text) => {
+  expect(answerBlocks(text)).toEqual([
+    { type: 'paragraph', inlines: [words(text)] },
+  ]);
+});
+const index = 'https://catalog.northeastern.edu/course-descriptions/';
+it.each([
+  ['a star after an address', `*${index}*`, [words(`*${index}*`)]],
+  [
+    'stars in an address',
+    '[x](https://example.org/*/sections/*/details)',
+    [words('[x](https://example.org/*/sections/*/details)')],
+  ],
+  [
+    'stars written onto an address',
+    `[x](${index}*a*)`,
+    [words(`[x](${index}*a*)`)],
+  ],
+  [
+    'bold markers in a label',
+    `** [** *x*](${index})`,
+    [words('** '), { t: 'link', v: '** *x*', href: index }],
+  ],
+  [
+    'a link right after an address',
+    `${schedule}[** *x*](${index})`,
+    [
+      { t: 'link', v: schedule, href: schedule },
+      { t: 'link', v: '** *x*', href: index },
+    ],
+  ],
+  [
+    'a link in capitals is none',
+    `[a](${index}CS/ "[//x")/*a*](${index})`,
+    [words(`[a](${index}CS/ "//x")/*a*`)],
+  ],
+  [
+    'italics after an address',
+    `见 ${schedule}，*Python* 那门`,
+    [
+      words('见 '),
+      { t: 'link', v: schedule, href: schedule },
+      words('，'),
+      italic('Python'),
+      words(' 那门'),
+    ],
+  ],
+  [
+    'an address in italics',
+    `*见 ${schedule} 那页*`,
+    [
+      {
+        t: 'em',
+        c: [
+          words('见 '),
+          { t: 'link', v: schedule, href: schedule },
+          words(' 那页'),
+        ],
+      },
+    ],
+  ],
+] as const)('stars and addresses: %s', (_, text, inlines) => {
+  const expected = [{ type: 'paragraph', inlines }];
+  expect(answerBlocks(text)).toEqual(expected);
+  const { container } = render(<AnswerText text={text} />);
+  expect(readAnswerDOM(container.firstElementChild!)).toEqual(expected);
+  expectOnlyKnownLinks(container);
+});
+it('streams emphasis only after the closing star', () => {
+  const { container, rerender } = render(<AnswerText text="见 *Python" />);
+  expect(container.textContent).toBe('见 *Python');
+  rerender(<AnswerText text="见 *Python*" />);
+  expect(container.querySelector('p > em')?.textContent).toBe('Python');
+});
+it.each([
+  [
+    'fake list',
+    <div data-answer-block="list">
+      <li>x</li>
+    </div>,
+  ],
+  [
+    'missing start',
+    <ol data-answer-block="list">
+      <li>x</li>
+    </ol>,
+  ],
+  [
+    'wrong child',
+    <ul data-answer-block="list">
+      <div>x</div>
+    </ul>,
+  ],
+  [
+    'emphasis hidden in a code block',
+    <pre data-answer-block="code">
+      <code>
+        <em>x</em>
+      </code>
+    </pre>,
+  ],
+  [
+    'text beside a code block',
+    <pre data-answer-block="code">
+      <code>x</code>
+      <em>y</em>
+    </pre>,
+  ],
+  [
+    'emphasis hidden in code',
+    <p data-answer-block="paragraph">
+      <code>
+        <em>x</em>
+      </code>
+    </p>,
+  ],
+] as const)('answer DOM rejects %s', (_, block) => {
+  const { container } = render(block);
+  expect(() => readAnswerDOM(container)).toThrow();
+});
 it('answer parser tolerates long plain lines and delimiter runs without pathological slowdown', () => {
   const text =
     '**<b>x</b>**\n' +
@@ -50,8 +324,16 @@ it('answer parser tolerates long plain lines and delimiter runs without patholog
     '*'.repeat(10000) +
     '\n' +
     '`'.repeat(10000);
+  const deep = Array.from(
+    { length: 3000 },
+    (_, i) => '  '.repeat(i) + '- a',
+  ).join('\n');
+  const singles = '*x* '.repeat(100000);
   const start = performance.now();
   expect(answerBlocks(text).length).toBeGreaterThan(0);
+  expect(answerBlocks(deep)).toHaveLength(1);
+  const first = answerBlocks(singles)[0];
+  expect(first?.type === 'paragraph' && first.inlines.length).toBe(199999);
   expect(performance.now() - start).toBeLessThan(1500);
 });
 // Each limit next to its first value past it; the blocks come from the same Python reference as the vectors.

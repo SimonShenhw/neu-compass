@@ -176,15 +176,24 @@
     ]
   },
   {
-    "name": "one star is not italic",
+    "name": "single stars mark emphasis and underscores stay literal",
     "text": "*CS 6140* 和 _CS 5800_",
     "blocks": [
       {
         "type": "paragraph",
         "inlines": [
           {
+            "t": "em",
+            "c": [
+              {
+                "t": "text",
+                "v": "CS 6140"
+              }
+            ]
+          },
+          {
             "t": "text",
-            "v": "*CS 6140* 和 _CS 5800_"
+            "v": " 和 _CS 5800_"
           }
         ]
       }
@@ -714,7 +723,7 @@
     ]
   },
   {
-    "name": "indented items are flattened; a plain line continues the item",
+    "name": "indented items nest and a plain line continues the child",
     "text": "- a\n  - b\n  接着 b",
     "blocks": [
       {
@@ -722,18 +731,29 @@
         "ordered": false,
         "start": null,
         "items": [
-          [
-            {
-              "t": "text",
-              "v": "a"
-            }
-          ],
-          [
-            {
-              "t": "text",
-              "v": "b\n接着 b"
-            }
-          ]
+          {
+            "inlines": [
+              {
+                "t": "text",
+                "v": "a"
+              }
+            ],
+            "children": [
+              {
+                "type": "list",
+                "ordered": false,
+                "start": null,
+                "items": [
+                  [
+                    {
+                      "t": "text",
+                      "v": "b\n接着 b"
+                    }
+                  ]
+                ]
+              }
+            ]
+          }
         ]
       }
     ]
