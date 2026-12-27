@@ -62,6 +62,19 @@ def test_rescue_threshold_is_read_from_settings(decision_client, monkeypatch, ro
 
 
 @pytest.mark.parametrize("route", ["/search", "/chat"])
+@pytest.mark.parametrize(("p", "asked"), [(0.049, False), (0.05, True), (0.079, True)])
+def test_default_cut_off_still_asks_about_unlikely_questions(decision_client, monkeypatch, route, p, asked):
+    """The shipped default is 0.05: "a regression class that doesn't meet before noon" scored 0.06."""
+    state = decision_client
+    monkeypatch.setattr(settings, "rejection_mode", "calibrated")
+    monkeypatch.setattr(settings, "rescue_min_probability", type(settings).model_fields["rescue_min_probability"].default)
+    state.gate_p = p
+    state.enable_rescue()
+    _post(state, route, {"query": "opaque topic", "k": 1})
+    assert state.rescue_calls == (["opaque topic"] if asked else [])
+
+
+@pytest.mark.parametrize("route", ["/search", "/chat"])
 def test_rescue_with_k_above_pool_keeps_k_order_and_scores(decision_client, monkeypatch, route):
     """A rescue with k > RERANK_POOL_SIZE retrieves k candidates and returns the second pass's full order."""
     state = decision_client
