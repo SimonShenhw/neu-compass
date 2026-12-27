@@ -185,6 +185,8 @@ it('the page describes itself to students, not as a prototype, and has an icon (
 });
 
 it('first-party TypeScript has no any types and only the API client makes requests', () => {
+  // Collected, and asserted once: an assertion for every node took seconds, over Vitest's five on a slow CI machine.
+  const found: string[] = [];
   for (const path of files(resolve(root, 'src')).filter((path) =>
     CODE.test(path),
   )) {
@@ -196,7 +198,7 @@ it('first-party TypeScript has no any types and only the API client makes reques
       true,
     );
     function visit(node: ts.Node) {
-      expect(node.kind, name).not.toBe(ts.SyntaxKind.AnyKeyword);
+      if (node.kind === ts.SyntaxKind.AnyKeyword) found.push(`${name} any`);
       if (!name.includes('.test.') && !name.startsWith('src/test/')) {
         // A name, a property (window.navigator.sendBeacon) or a string key (globalThis['fetch']).
         const used = ts.isIdentifier(node)
@@ -205,15 +207,18 @@ it('first-party TypeScript has no any types and only the API client makes reques
               ts.isStringLiteralLike(node.argumentExpression)
             ? node.argumentExpression.text
             : null;
-        if (used !== null && NETWORK_NAMES.has(used))
-          expect(ALLOWED_NETWORK_USES, `${name} ${used}`).toContain(
-            `${name} ${used}`,
-          );
+        if (
+          used !== null &&
+          NETWORK_NAMES.has(used) &&
+          !ALLOWED_NETWORK_USES.has(`${name} ${used}`)
+        )
+          found.push(`${name} ${used}`);
       }
       ts.forEachChild(node, visit);
     }
     visit(source);
   }
+  expect(found).toEqual([]);
 });
 
 it('all authored files use LF and CSS colors and font sizes come from tokens', () => {
