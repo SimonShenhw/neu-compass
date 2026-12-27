@@ -92,9 +92,15 @@
 
 ## 5. 评测和测量
 
+`scripts/eval_answers_live.py` 的 `--api-base` 指定接口，`--out` 指定输出目录，`--eval-run` 设置评测标记。
+`--questions` 读取题目 JSON。`--plan-questions` 改问方案题。`--class-schedule FILE` 读取网站格式的本地课表。
+题目可用 `asked_codes` 列出目录里没有的课号，用 `asks_description` 标记是否问课程介绍。
+`--runs` 指定每题次数，`--max-calls` 限制总调用次数。`--dry-run` 只取资料、生成提示词和报告。
+`--rescore RESULTS_JSON --out DIR` 离线重评已有回答，输出目录必须是新目录。
+
 | 文件 | 用途 | 怎么运行 | 会碰什么 | 状态 |
 |---|---|---|---|---|
-| `scripts/eval_answers_live.py` | 用固定的课程证据和可选的培养方案像 /chat 那样问真实模型，再检查回答 | `--api-base --out --questions --plan-questions --runs --max-calls --dry-run --rescore` | 联网读取课程，带 `--plan-questions` 时还核对方案。调模型最多 `--max-calls` 次，结果写入文件。`--dry-run` 不调模型。`--rescore` 只重新检查已保存的回答，不联网、不调模型 | 在用 |
+| `scripts/eval_answers_live.py` | 按 /chat 方式检查回答 | 见上方参数 | 联网取课、核对所选方案、调模型、写文件。重评只读写文件 | 在用 |
 | `eval/answer_checks.py` | /chat 回答的检查器 | 模块 | —（纯函数） | 在用 |
 | `eval/run_eval.py` | 进程内重建的 Recall@K、MRR 评测 | `--test-set --mode --db-path --out-json --k --rerank` | 读库、本地模型、写文件 | 在用（离线）。⚠️ 测线上性能用 `eval_via_api.py` |
 | `eval/ragas_runner.py` | Ragas 指标（Faithfulness、Context Precision／Recall） | 模块 | 读库；调用方传入 LLM 客户端时调模型 | 在用 |

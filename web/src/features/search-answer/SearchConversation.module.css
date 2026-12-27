@@ -60,6 +60,7 @@
 .answer ol,
 .answer ul {
   padding-left: var(--space-6);
+  min-width: 0;
 }
 .modelHeading {
   font-size: var(--text-lg);

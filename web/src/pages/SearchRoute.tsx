@@ -96,6 +96,7 @@ function ProgramChoice() {
       <div className={styles.context}>
         <Select
           label="项目"
+          fixedLabel
           value={programId ?? NONE}
           onChange={(value) => chooseProgram(value === NONE ? null : value)}
           options={[
@@ -109,6 +110,7 @@ function ProgramChoice() {
         {programId !== null && search.plans.length > 0 && (
           <Select
             label="方案"
+            fixedLabel
             value={search.plan?.plan.plan_id ?? NONE}
             onChange={(value) =>
               search.choosePlan(value === NONE ? null : value)

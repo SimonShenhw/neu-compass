@@ -177,7 +177,7 @@ def _few_dates(days: str, blocks: list[tuple[date, date]]) -> int | None:
     return sum(WEEKDAYS[day.weekday()] in days for day in dates) or None
 
 
-def _section(row: dict[str, Any], term_dates: tuple[date, date]) -> ClassSection:
+def _section(row: dict[str, Any], term_dates: set[tuple[date, date]]) -> ClassSection:
     blocks: dict[tuple[str, str, str], list[tuple[date, date]]] = defaultdict(list)
     runs = [_dates(item) for item in _times(row)]
     for item, run in zip(_times(row), runs, strict=True):
@@ -189,8 +189,8 @@ def _section(row: dict[str, Any], term_dates: tuple[date, date]) -> ClassSection
     # Beside weekly classes a single day (an exam) does not say when they run. 中文：有每周的课时，单独一天（考试）不算起止。
     if any(last - first >= _WEEK for first, last in runs):
         runs = [(first, last) for first, last in runs if first < last]
-    span = (min(first for first, _ in runs), max(last for _, last in runs)) if runs else term_dates
-    own_dates = {} if span == term_dates else {"starts_on": span[0], "ends_on": span[1]}
+    span = (min(first for first, _ in runs), max(last for _, last in runs)) if runs else None
+    own_dates = {} if span is None or span in term_dates else {"starts_on": span[0], "ends_on": span[1]}
     return ClassSection(campus=_campus(row), mode=_MODES.get(row["instructionalMethod"], "other"),
                         title=_clean(row["courseTitle"]), meetings=meetings, **own_dates)
 
@@ -206,7 +206,7 @@ def _credits(row: dict[str, Any]) -> float | None:
     return row["creditHourLow"] if row["creditHourHigh"] is None else None
 
 
-def _sections(rows: Iterable[dict[str, Any]], term_dates: tuple[date, date]) -> list[ClassSection]:
+def _sections(rows: Iterable[dict[str, Any]], term_dates: set[tuple[date, date]]) -> list[ClassSection]:
     alike = Counter(_section(row, term_dates).model_dump_json() for row in rows)
     sections = [ClassSection.model_validate_json(text).model_copy(update={"count": count}) for text, count in alike.items()]
 
@@ -241,7 +241,16 @@ def build_schedule(folders: Iterable[Path], current: str) -> ClassSchedule:
     spans = Counter(span for row in terms[current][1] for span in map(_dates, _times(row)) if span[0] < span[1])
     if not spans:
         raise ValueError(f"Term {current} has no class with dates")
-    term_dates = spans.most_common(1)[0][0]
+    # A tie goes to the pair that starts first, then to the one that ends last, in whatever order the pages list them.
+    # 中文：一样多就取开始得早的，再取结束得晚的，跟页面里谁先出现无关。
+    (start, end), peak = max(spans.items(), key=lambda item: (item[1], -item[0][0].toordinal(), item[0][1]))
+    # Undergraduate classes often end a week or so before graduate ones, both by the thousand: neither is a short class,
+    # and the term is over only after the later end. In 21 saved terms such a second end had at least 19% as many class
+    # times as the first; any other end within two weeks had 6% at most.
+    # 中文：本科的班常比研究生的早结束一周左右，两边都有几千个：都算上满一学期，学期到晚的那天才结束。存着的 21 个学期
+    # 代码里，第二个正常结束日的上课时间条数至少是第一个的 19%，两周以内别的结束日最多 6%。
+    term_dates = {(first, last) for (first, last), count in spans.items()
+                  if first == start and abs(last - end) <= 2 * _WEEK and count * 10 >= peak}
 
     this_term: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in now_rows:
@@ -263,6 +272,6 @@ def build_schedule(folders: Iterable[Path], current: str) -> ClassSchedule:
                   for order in sorted(earlier, reverse=True) for places in [{_place(row) for row in earlier[order]}]])
     return ClassSchedule(
         format=1, source_url=SOURCE_URL, checked_on=min(day for ref, _, day in terms.values() if ref == now),
-        term=ClassTerm(**now.model_dump(), code=current, starts_on=term_dates[0], ends_on=term_dates[1]),
+        term=ClassTerm(**now.model_dump(), code=current, starts_on=start, ends_on=max(last for _, last in term_dates)),
         past_terms=[past_refs[order] for order in sorted(past_refs, reverse=True)], term_codes=sorted(terms),
         courses=courses)

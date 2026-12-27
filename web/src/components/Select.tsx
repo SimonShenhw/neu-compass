@@ -7,6 +7,7 @@ export type SelectOption = { value: string; label: string };
 export function Select({
   ref,
   label,
+  fixedLabel = false,
   value,
   onChange,
   options,
@@ -14,6 +15,7 @@ export function Select({
 }: {
   ref?: Ref<HTMLButtonElement>;
   label: string;
+  fixedLabel?: boolean;
   value: string;
   onChange: (value: string) => void;
   options: readonly SelectOption[];
@@ -32,7 +34,10 @@ export function Select({
         className={styles.trigger}
         aria-labelledby={`${labelId} ${valueId}`}
       >
-        <span id={labelId} className={styles.label}>
+        <span
+          id={labelId}
+          className={fixedLabel ? styles.fixedLabel : styles.label}
+        >
           {label}
         </span>
         <span id={valueId}>

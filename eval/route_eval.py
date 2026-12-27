@@ -18,8 +18,9 @@ from pathlib import Path
 
 from eval.answer_checks import HARD_FAILURES, check_answer, summarize
 from eval.route_ui import SEARCH_K, context_course_ids, failure_detail, recent_history
+from schemas.unlisted_program import NOTICE
 from scripts.eval_answers_live import (checker_identity, code_identity, context_from_records,
-                                       context_to_json, course_records, plan_codes_from_prompt)
+                                       context_to_json, course_records)
 
 ROOT = Path(__file__).resolve().parents[1]
 CASE_FILE = ROOT / "eval/route_cases_v1.json"
@@ -149,10 +150,11 @@ def context_from_chat(meta, prompt, lang):
     if [item["course_id"] for item in records] != [item["course_id"] for item in meta["results"]]:
         raise ValueError("prompt/meta course identity mismatch")
     notices = json.loads(prompt.split("# Retrieval notices (DATA)\n", 1)[1].split("\n\n# ", 1)[0])
-    if notices != meta.get("notices", []):
+    # /chat keeps this one out of the prompt: the page says it. 中文：这条由页面自己说，/chat 不放进提示词。
+    if notices != [code for code in meta.get("notices", []) if code != NOTICE]:
         raise ValueError("prompt/meta notice mismatch")
     return context_from_records(block, [item["answer_evidence"] for item in meta["results"]],
-                                lang=lang, notices=notices, plan_codes=plan_codes_from_prompt(prompt))
+                                lang=lang, notices=notices, prompt=prompt)
 
 
 def score_retrieval(expected, actual):
