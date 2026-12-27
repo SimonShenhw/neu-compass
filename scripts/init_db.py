@@ -8,12 +8,20 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import re
 import sqlite3
 import sys
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 INIT_SQL_PATH = PROJECT_ROOT / "db" / "init.sql"
+
+
+def schema_version(conn: sqlite3.Connection) -> str:
+    """The highest version on record. init.sql adds its rows in the same second, so their times can't tell.
+    中文：登记过的最高版本。init.sql 的几行是同一秒写进去的，按时间分不出先后。"""
+    versions = [row[0] for row in conn.execute("SELECT version FROM schema_versions")]
+    return max(versions, key=lambda version: [int(part) for part in re.findall(r"\d+", version)], default="unknown")
 
 
 def init_database(db_path: str | Path) -> None:
@@ -28,9 +36,7 @@ def init_database(db_path: str | Path) -> None:
         conn.executescript(sql)
         conn.commit()
 
-        version_row = conn.execute(
-            "SELECT version FROM schema_versions ORDER BY applied_at DESC LIMIT 1"
-        ).fetchone()
+        version = schema_version(conn)
         table_count = conn.execute(
             "SELECT COUNT(*) FROM sqlite_master WHERE type='table'"
         ).fetchone()[0]
@@ -38,7 +44,7 @@ def init_database(db_path: str | Path) -> None:
         conn.close()
 
     print(f"OK Initialized SQLite at {db_path}")
-    print(f"   Schema version: {version_row[0] if version_row else 'unknown'}")
+    print(f"   Schema version: {version}")
     print(f"   Tables: {table_count}")
 
 

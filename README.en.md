@@ -35,9 +35,11 @@ All numbers reproducible from [docs/PLAN_v2.1.md](docs/PLAN_v2.1.md) §2 +
 ```
 HTTP API (FastAPI)
 ─────────────────────────────────────────────────────
-  POST /search           alias-first → HybridRetriever
+  POST /search           programs and codes first → vector + BM25 → rerank → gate (below)
   GET  /course/{id}      Course Pydantic dump
-  GET  /coop, POST /coop k=2 anonymity gated, tier-aware visibility
+  POST /coop             into a private review queue, not published
+  GET  /coop             curated seeds, and reviewed posts once two people reported the same
+                         (company, role, term); details unlock as you contribute
   POST /chat             NDJSON stream: meta → tokens → done
   POST /auth/callback    Google OAuth code → JWT verify → upsert_login
   GET  /health, /ready
@@ -47,26 +49,37 @@ HTTP API (FastAPI)
   React; api/chatStream.ts reads the NDJSON stream
   login: the API's HttpOnly session cookie
 
-Query path (alias-first → hybrid → optional rerank)
+Query path (drawn with the live settings, see docker-compose.yml; where the code's default differs, it is in [ ])
 ─────────────────────────────────────────────────────
   user query
     │
-    ├─→ query_normalizer (regex → AliasRepository.resolve via v_course_lookup)
-    │     ↓
-    │   alias hit? → return Course directly (matched_via='alias')
-    │     ↓ no
+    ├─→ prepare_scope: which program or department it names, and whether it asks about its plan (no model)
+    │     asks about a plan  → the plan's courses (matched_via='program')
+    │     names departments  → search only those
+    │     unclear            → 409, the student picks
     │
-    └─→ HybridRetriever
-          ├── vector leg: bge-m3 (warm) → FAISS IndexIDMap (6469 vectors)
-          └── BM25 leg:   rank_bm25 + 110-word English stopwords filter
+    ├─→ query_normalizer → AliasRepository.resolve (v_course_lookup)
+    │     a known code or nickname → that course (matched_via='alias')
+    │
+    └─→ HybridRetriever: 10 candidates [20] (ADR-0017)
+          ├── vector: bge-m3 → FAISS IndexIDMap
+          └── BM25:   rank_bm25, English stopwords out, Chinese cut into character pairs (ADR-0020)
               ↓
-            RRF fusion (k=60)
+            fusion: both scores normalised, 0.7·vector + 0.3·BM25 [RRF, k=60] (ADR-0022)
               ↓
             SQLite rehydrate (status='indexed' only)
               ↓
-            (optional) bge-reranker-v2-m3 cross-encoder (sigmoid [0,1])
+            bge-reranker-v2-m3 scores the candidates
               ↓
-            list[SearchHit]
+            gate: logistic regression on the reranker, BM25 and vector scores, and on whether the query looks
+              │   like a course code that doesn't exist (ADR-0018) [best reranker score under 0.05: reject (ADR-0016)]
+              ├─→ P ≥ 0.4: sort by 0.4·fusion + 0.6·reranker, as Z-scores (ADR-0015)
+              │     → top k (matched_via='hybrid')
+              ├─→ 0.05 ≤ P < 0.4 and not a course code: a small model says whether it asks for courses; if so,
+              │     add an imagined course description and search again [off: reject] (ADR-0019)
+              └─→ otherwise: matched_via='rejected' + reason
+
+  /chat takes the same path, then hands the courses, plan, requisite rules and class schedule to Gemini 3.8 Flash
 
 
 Data path (ADR-0013: SQLite is the source of truth)
@@ -78,7 +91,7 @@ Data path (ADR-0013: SQLite is the source of truth)
                 ↓
         scripts/ingest_neu_catalog.py / enrich_course_via_rmp.py
                 ↓
-          llm/extract_v1.py + llm/prompts/chat_v1.py
+          llm/prompts/: extract_v1_1.py (extraction) / chat_v4.py (answers, prompt 4.13)
                 ↓
           Gemini 3.5 Flash-Lite (structured output) / 3.8 Flash (streamed answers)
                 ↓
@@ -128,8 +141,11 @@ mkdir -p ~/neu-compass-data
 ```bash
 cd /mnt/h/neu-compass
 
-# Run tests (~10s)
-uv run pytest tests/                          # 601 passed
+# Run tests (more than 7,000, about 5 minutes in CI)
+uv run pytest tests/
+
+# Create the database and its tables (first, on a new install; safe to run again)
+uv run python scripts/init_db.py
 
 # Scrape full NEU catalog (~25 min, 1 req/sec polite, resumable)
 uv run python scripts/scrape_neu_catalog.py
@@ -171,7 +187,7 @@ neu-compass/
 ├── schemas/        Pydantic models (course v1.1, alias, coop, user)
 ├── db/             SQLite repositories (course, alias, coop, user) + connection helper
 ├── scrapers/       syllabus + neu_catalog (live) + rmp (live) + reddit (PRAW, mock-tested)
-├── llm/            Gemini client (+ stream) + formatter + extract_v1 + chat_v1 + alias_detector + review_enrichment
+├── llm/            Gemini client (+ stream) + formatter + prompts/{extract_v1, extract_v1_1, chat_v2, chat_v3, chat_v4 (in use)} + alias_detector + review_enrichment
 ├── rag/            embedder (bge-m3) + FAISS + retriever + hybrid (BM25+RRF + stopwords) + hyde + reranker (bge-reranker-v2-m3)
 ├── eval/           test_set v0.2 (42 q) + run_eval (4 modes) + Ragas + compare_prompts
 ├── api/            FastAPI: main + dependencies + models + logging + routes/{health,search,course,coop,chat,auth}
@@ -215,7 +231,7 @@ Full list: [docs/adr/](docs/adr/)
 - **Non-commercial**: no commercialization, no payment, no investor money (PLAN §9)
 - **Personal API keys are personal**: never share via chat / Slack / email / screenshot
 - **pre-commit detect-secrets in strict mode**: any detected secret fails the commit
-- **PII k-anonymity enforced**: (company, role, coop_term) triples must occur ≥ 2 times in the combined corpus before publish — server-side at `POST /coop`
+- **PII k-anonymity enforced**: `POST /coop` only stores a private submission (201); it is published after a person has reviewed and redacted it, and once at least two different signed-in users have reported the same (company, role, coop_term). Enforced server-side, see [docs/coop-moderation.md](docs/coop-moderation.md)
 - **OAuth domain whitelist**: `is_email_allowed` uses split-on-`@` exact match — substring attacks like `attacker@husky.neu.edu.evil.com` are rejected
 
 Details: [docs/pii_redaction.md](docs/pii_redaction.md) + [PLAN v2.1 §3](docs/PLAN_v2.1.md)

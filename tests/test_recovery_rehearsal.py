@@ -23,6 +23,7 @@ def test_rehearse_recovery_synthetic_fixture_success() -> None:
     assert report["success"] is True
     assert report["sqlite_integrity"] == "ok"
     assert report["sqlite_fk_check"] == "ok"
+    assert report["schema_version"] == "1.7"
     assert report["courses_count"] == 5
     assert report["faiss_status"] == "restored_from_backup"
     assert report["faiss_checksums_match"] is True

@@ -47,7 +47,7 @@ from db.repository import CourseRepository  # noqa: E402
 from rag.embedder import EMBEDDING_DIM, EmbedderProtocol, _l2_normalize  # noqa: E402
 from rag.index import FaissIndex  # noqa: E402
 from schemas.course import Course  # noqa: E402
-from scripts.init_db import init_database  # noqa: E402
+from scripts.init_db import init_database, schema_version  # noqa: E402
 from scripts.rebuild_faiss import rebuild  # noqa: E402
 from scripts.verify_index_manifest import verify_index  # noqa: E402
 
@@ -190,8 +190,7 @@ def rehearse_recovery(
             tbl_count = conn.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0]
             report["tables_count"] = tbl_count
 
-            ver_row = conn.execute("SELECT version FROM schema_versions ORDER BY applied_at DESC LIMIT 1").fetchone()
-            report["schema_version"] = ver_row[0] if ver_row else "unknown"
+            report["schema_version"] = schema_version(conn)
 
             # Course count
             course_count = conn.execute("SELECT count(*) FROM courses WHERE status = 'indexed'").fetchone()[0]

@@ -25,7 +25,7 @@
 | **Eval R@5 / MRR — + 词汇层 ADR-0020 (doc2query+中文BM25+缩写词表)** ⭐ | **0.778 / 0.723** (中文类 0.92,q093 CRM 歧义修复 top1 正解,p95 1.2s) |
 | **Eval R@5 / MRR — + 凸组合融合 ADR-0022 (w=0.7, α=0.4 重确认)** ⭐ | **0.789 / 0.745** (中文类 **1.000**,误拒 0/92,p50 844ms) |
 | **Eval R@5 / MRR — test_set v0.3.1 (n=116 +code_switched) + 瘦身镜像 (ADR-0023)** ⭐ | **0.799 / 0.743** (中英混合类 0.917 已覆盖,镜像 9GB→**2.59GB**) |
-| **Eval R@5 / MRR — test_set v0.4 多标签口径 (ADR-0024, 同一系统)** ⭐ | **0.863 / 0.931** (93% 查询 top-1 即相关;medium 0.644→0.762 证实评测假阴性;ColBERT 迁移否决) |
+| **Eval R@5 / MRR — test_set v0.4 多标签口径 (ADR-0024, 同一系统)** ⭐ | **0.863 / 0.931** (104 道有答案的题里 93 道头一条就对,89.4%;R@5 的分母封顶 5,不封顶是 0.776,28 道题的答案多于 5 门;medium 0.644→0.762 证实评测假阴性;ColBERT 迁移否决) |
 | **api 容器 RSS — NAS (reranker on + Iris Xe)** | **4.9 GB** (vs ONNX+CPU 17 GB) |
 | **NAS 冷启 lifespan(OpenVINO compile cache 持久化)** | **13 s** (首次 ~50 s,缓存命中后 5 s) |
 | Eval R@5 / MRR — `hybrid_with_alias` (α=1.0) | 0.601 / **0.603** |
@@ -36,7 +36,7 @@
 | BM25 stopword-filter inversion gap | +0.001 → **+0.016** (16x) |
 | WSL home vs H 盘 (SQLite write) | **77x faster** (ADR-0014) |
 | Co-op seed records 入库 | **30 条 (12 quant / 8 big_tech / 5 biotech / 5 startup)** |
-| Schema 版本 | **1.1** (user_courses 表 v3.0 social 预留 DDL only) |
+| Schema 版本 | 数据库 **1.7**;课程记录 1.1 |
 | 测试套件 — Week 9 baseline | 679 tests / ~13 s |
 
 实测数字 + 决策依据:[docs/PLAN_v2.2.md](docs/PLAN_v2.2.md) (Week 7 sprint) + [docs/adr/0015-z-score-blending.md](docs/adr/0015-z-score-blending.md) (α 决策) + [docs/adr/0016-reranker-reject-threshold.md](docs/adr/0016-reranker-reject-threshold.md) (T 校准) + [docs/rag_smoke_results.md](docs/rag_smoke_results.md) + [docs/path_decision.md](docs/path_decision.md)。
@@ -113,10 +113,10 @@
 ```
 HTTP API (FastAPI)  · Public:  https://api.neu-compass.me
 ─────────────────────────────────────────────────────
-  POST /search     alias-first → HybridRetriever → rerank+Z-blend+reject
-                   (ADR-0015 α=0.4, ADR-0016 T=0.05)
+  POST /search     认项目和课号 → 向量 + BM25 → 重排 → 拒答门 (见下)
   GET  /course/{id}  Course Pydantic dump
-  GET  /coop / POST /coop  k=2 anonymity gated, tier-aware
+  POST /coop       只收进待审队列,不直接公开
+  GET  /coop       列策展的种子,和审过、同一 (公司, 岗位, 学期) 至少两人投过的投稿;细节按贡献解锁
   POST /chat       NDJSON stream: meta → tokens → done
   POST /auth/callback  Google OAuth code → JWT verify → upsert_login
   GET  /health, /ready
@@ -127,44 +127,37 @@ HTTP API (FastAPI)  · Public:  https://api.neu-compass.me
   ↓  NDJSON stream; login is the       ↑
   ↓  API's HttpOnly cookie             ↑
 
-查询路径 (alias-first → program ontology → hybrid + Layer 2 prefix filter → reranker reject)
+查询路径 (照线上的设置画,写在 docker-compose.yml;跟代码默认值不同的,默认值写在 [ ] 里)
 ─────────────────────────────────────────────────────
   user query
     │
-    ├─→ query_normalizer (regex re.ASCII → AliasRepository.resolve via v_course_lookup)
-    │     ↓
-    │   alias hit? → return Course directly (matched_via='alias')
-    │     ↓ no
+    ├─→ prepare_scope: 问句点了哪个项目,是不是在问它的培养方案 (不调模型)
+    │     问方案   → 照方案取课 (matched_via='program')
+    │     点了院系 → 只在这些院系里搜
+    │     拿不准   → 409,让学生点一下
     │
-    ├─→ Layer 3: program ontology shortcut (v3.1, /chat path only)
-    │     IF query has program prefix (AAI/CS/...) AND foundational intent (第一学期/...)
-    │     AND program is seeded in `programs` table
-    │     → return program_required_courses(program_id, semester=1)
-    │     (matched_via='program', deterministic SQL graph lookup)
-    │     ↓ miss
+    ├─→ query_normalizer → AliasRepository.resolve (v_course_lookup)
+    │     认得的课号或简称 → 直接返回那门课 (matched_via='alias')
     │
-    ├─→ Layer 2: regex prefix extractor (v3.1)
-    │     extracts {program_prefix: 'AAI'} → hard_filter primary_code LIKE 'AAI %'
-    │     sanitized_query strips prefix word → embedder sees pure intent
-    │     ↓
-    │
-    └─→ HybridRetriever (pool size = 20, prefix-narrowed when applicable)
-          ├── vector leg: bge-m3 (warm) → FAISS IndexIDMap (6469 vectors)
-          └── BM25 leg:   rank_bm25 + 110-word English stopwords filter
+    └─→ HybridRetriever: 取 10 个候选 [20] (ADR-0017)
+          ├── 向量: bge-m3 → FAISS IndexIDMap
+          └── BM25: rank_bm25,滤停用词,中文按二元组切 (ADR-0020)
               ↓
-            RRF fusion (k=60)
+            融合: 两路分数各自归一,0.7·向量 + 0.3·BM25 [RRF, k=60] (ADR-0022)
               ↓
             SQLite rehydrate (status='indexed' only)
               ↓
-            bge-reranker-v2-m3 cross-encoder (single pass; v3.1 also gates /chat)
-              ├─→ if max(sigmoid) < threshold
-              │     /search:  threshold = 0.05 (ADR-0016)
-              │     /chat:    threshold = 0.05 generic OR 0.0 when Layer 2 prefix
-              │               filter narrowed candidates (within-prefix subset
-              │               doesn't need wholesale rejection)
-              │     return matched_via='rejected' + reason
-              └─→ else: Z-score blend α=0.4·rrf_z + 0.6·rerank_z
-                  → sort desc → top-k SearchHit (matched_via='hybrid')
+            bge-reranker-v2-m3 给候选打分
+              ↓
+            拒答门: 逻辑回归看重排分、BM25 分、向量分、像不像不存在的课号 (ADR-0018)
+              │     [只看重排的最高分,低于 0.05 就拒 (ADR-0016)]
+              ├─→ P ≥ 0.4: 按 0.4·融合分 + 0.6·重排分 排序 (先做 Z-score,ADR-0015)
+              │     → 前 k 门 (matched_via='hybrid')
+              ├─→ 0.05 ≤ P < 0.4,又不像课号: 请小模型看是不是在问课;是就补一段假想的
+              │     课程描述,再搜一遍 [不看,直接拒] (ADR-0019)
+              └─→ 其余: matched_via='rejected' + reason
+
+  /chat 走同一条路,再把搜到的课、方案、先修规则和课表交给 Gemini 3.8 Flash 写回答
 
 
 数据路径 (ADR-0013: SQLite 是真相源)
@@ -176,7 +169,7 @@ HTTP API (FastAPI)  · Public:  https://api.neu-compass.me
                 ↓
         scripts/ingest_neu_catalog.py / enrich_course_via_rmp.py
                 ↓
-          llm/extract_v1.py / chat_v1.py prompts
+          llm/prompts/: extract_v1_1.py (抽取) / chat_v4.py (回答,提示词 4.13)
                 ↓
           Gemini 3.5 Flash-Lite (structured output) / 3.8 Flash (streamed answers)
                 ↓
@@ -225,11 +218,11 @@ mkdir -p ~/neu-compass-data
 ```bash
 cd /mnt/h/neu-compass
 
-# 跑测试 (~12s)
-uv run pytest tests/                         # 631 passed
+# 跑测试 (七千多条,CI 上约 5 分钟)
+uv run pytest tests/
 
-# 旧 DB 升 schema 1.1 (一次性,新装跳过此步)
-uv run python scripts/migrate_db_to_v1_1.py --commit
+# 建库建表 (新装必须先跑;可以重复跑,只补缺的表)
+uv run python scripts/init_db.py
 
 # 抓全 NEU catalog (~25 min, 1 req/sec polite, resumable)
 uv run python scripts/scrape_neu_catalog.py
@@ -249,7 +242,7 @@ uv run python scripts/ingest_coop_seed.py --file data/coop_seed/curated.json --c
 
 # 验真实 query 跑通
 uv run python eval/run_eval.py --mode hybrid_with_alias --rerank --with-rejection
-# → 公网生产路径:hybrid + rerank + Z-score blend α=0.4 + reject T=0.05
+# → 在本机照代码默认值重建 (RRF + α=0.4 + T=0.05),不是线上那套;线上的用 scripts/eval_via_api.py 量
 
 uv run python eval/sweep_blend_alpha.py        # ADR-0015 9-α grid
 uv run python eval/sweep_reject_threshold.py   # ADR-0016 9-T ROC
@@ -302,7 +295,7 @@ neu-compass/
 ├── schemas/        Pydantic models (course v1.1, alias, coop, user, program v3.1, query_filter v3.1)
 ├── db/             SQLite repositories (course, alias, coop, user, program v3.1) + connection
 ├── scrapers/       syllabus + neu_catalog (live) + rmp (live) + reddit (PRAW, mock-tested)
-├── llm/            Gemini client (+ stream) + formatter + extract_v1 + chat_v1 + chat_v2 (v3.1) + query_filter_extractor (v3.1) + alias_detector + review_enrichment
+├── llm/            Gemini client (+ stream) + formatter + prompts/{extract_v1, extract_v1_1, chat_v2, chat_v3, chat_v4 (在用)} + query_filter_extractor (v3.1) + alias_detector + review_enrichment
 ├── rag/            embedder (bge-m3) + FAISS index + retriever + hybrid (BM25+RRF + stopwords) + hyde + reranker (bge-reranker-v2-m3) + onnx_backend (ORT EP) + openvino_backend (optimum-intel direct IR, Week 10)
 ├── eval/           test_set v0.2 (42 q) + run_eval (4 modes) + Ragas + compare_prompts
 ├── api/            FastAPI: main + dependencies + models + logging + routes/{health,search,course,coop,chat,auth}
@@ -372,9 +365,9 @@ neu-compass/
 - **非商业**: 不商业化, 不收款, 不接受投资 (PLAN §9 红线)
 - **个人 API key 独立**: 不共享, 不进对话/Slack/邮件/截图
 - **pre-commit detect-secrets 严格模式**: 任何 secret 入 commit 直接 fail
-- **PII k-anonymity 强制**: 三元组 (company, role, term) 必须 ≥ 2 次出现才发布,server-side 在 `POST /coop` 强制
+- **PII k-anonymity 强制**: `POST /coop` 只收进待审队列 (201),不直接公开;人工脱敏审核以后,同一三元组 (company, role, term) 有至少两个不同的登录用户投过才公开,server-side 强制(见 [docs/coop-moderation.md](docs/coop-moderation.md))
 - **OAuth 域名白名单**: `is_email_allowed` 走 split-on-`@` 精确匹配,**禁止子串攻击** (`attacker@husky.neu.edu.evil.com` 必拒)
-- **API 鉴权 (ADR-0021)**: `POST /coop` 等写路径要求 `Authorization: Bearer <session_token>`(itsdangerous 签名,仅 `POST /auth/callback` 经 Google OAuth 后签发);OAuth 回调带 `state` CSRF 一次性核销
+- **API 鉴权 (ADR-0021)**: `POST /coop` 等写路径要登录:`Authorization: Bearer <session_token>`,没带这个头就认 API 的 HttpOnly 会话 cookie(网页用的是它,写请求另查来源,防 CSRF)。两种都是 itsdangerous 签名,仅 `POST /auth/callback` 经 Google OAuth 后签发;OAuth 回调带 `state` CSRF 一次性核销
 
 详见 [docs/pii_redaction.md](docs/pii_redaction.md) + [PLAN v2.1 §3](docs/PLAN_v2.1.md)
 
