@@ -182,27 +182,33 @@ def test_rehearsal_avoids_tempfile_default_writable_probes(monkeypatch):
     assert module.run_rehearsal()['machine_status'] == 'rehearsal_checks_passed'
 
 
-@pytest.mark.skipif(sys.platform == 'win32', reason='making a link needs a privilege there')
-def test_the_temporary_folder_may_lie_behind_a_link(tmp_path, monkeypatch):
-    """macOS reaches its temporary folder through a link of its own: /var is /private/var.
-
-    中文:macOS 的临时文件夹要穿过系统自带的一个链接。
-    """
+@pytest.mark.skipif(sys.platform == 'win32', reason='paths of the other systems')
+@pytest.mark.parametrize(('system', 'given', 'checked'), [
+    ('darwin', '/var/folders/ab/T', '/private/var/folders/ab/T'), ('darwin', b'/tmp', '/private/tmp'),
+    ('darwin', '/variable/T', '/variable/T'), ('darwin', '//tmp', '//tmp'), ('darwin', 'var/T', 'var/T'),
+    ('linux', '/var/T', '/var/T'), ('linux', '/tmp', '/tmp'),
+])
+def test_only_the_links_macos_comes_with_are_followed(monkeypatch, system, given, checked):
+    """A Mac's temporary folder is behind one: /var is /private/var. 中文:Mac 的临时文件夹就在系统自带的链接后面。"""
     rehearsal()
     import scripts.rehearse_release as module
-    real = tmp_path / 'private' / 'T'
-    real.mkdir(parents=True)
-    (tmp_path / 'var').symlink_to(tmp_path / 'private', target_is_directory=True)
-    monkeypatch.setattr(module.tempfile, 'tempdir', str(tmp_path / 'var' / 'T'))
-    assert module.run_rehearsal()['machine_status'] == 'rehearsal_checks_passed'
-    assert list(real.iterdir()) == []
-    # Where the link leads is still checked. 中文:链接通到哪里,照样要核对。
-    secret = tmp_path / '.env.d'
-    secret.mkdir()
-    (tmp_path / 'plain').symlink_to(secret, target_is_directory=True)
-    monkeypatch.setattr(module.tempfile, 'tempdir', str(tmp_path / 'plain'))
-    assert module.run_rehearsal()['machine_status'] == 'failed'
-    assert list(secret.iterdir()) == []
+    monkeypatch.setattr(module, '_existing', lambda path, *, directory: str(path))
+    monkeypatch.setattr(module.tempfile, 'tempdir', given)
+    monkeypatch.setattr(module.sys, 'platform', system)
+    assert module._temporary_parent() == checked
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='making a link needs a privilege there')
+def test_a_temporary_folder_behind_any_other_link_is_refused(tmp_path, monkeypatch):
+    rehearsal()
+    import scripts.rehearse_release as module
+    real = tmp_path / 'real'
+    real.mkdir()
+    (tmp_path / 'link').symlink_to(real, target_is_directory=True)
+    for given, status in ((real, 'rehearsal_checks_passed'), (tmp_path / 'link', 'failed')):
+        monkeypatch.setattr(module.tempfile, 'tempdir', str(given))
+        assert module.run_rehearsal()['machine_status'] == status
+        assert list(real.iterdir()) == []
 
 
 @pytest.mark.parametrize('kind', ['existing', 'dangling_symlink'])

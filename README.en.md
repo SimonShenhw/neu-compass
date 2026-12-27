@@ -145,7 +145,7 @@ GEMINI_API_KEY=placeholder uv run pytest tests/
 GEMINI_API_KEY=placeholder uv run python -m tests.support.dev_api
 ```
 
-Then start the site in a second terminal and open `http://127.0.0.1:5173/`. More in [web/README.md](web/README.md).
+Then start the site in a second terminal, from the parent folder of `neu-compass`, and open `http://127.0.0.1:5173/`. More in [web/README.md](web/README.md).
 
 ```bash
 cd neu-compass/web
@@ -153,13 +153,15 @@ npm ci
 npm run dev
 ```
 
+When you have seen enough, stop the API with Ctrl+C: the real one uses port 8000 too. The site can stay up. Go on in the first terminal, at the root of the repository.
+
 **6. Configuration.** Do not commit `.env`.
 
 ```bash
 cp .env.example .env
 ```
 
-In `.env`, fill in `GEMINI_API_KEY`; for logging in, also `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` and `SESSION_SECRET`; for the site on this machine to reach this API, take the `#` off the last line, `WEB_ORIGINS`. If the code is on a Windows drive (under `/mnt/`), point `SQLITE_PATH` and `FAISS_INDEX_PATH` to a folder in your WSL home, where SQLite writes are 77 times faster ([ADR-0014](docs/adr/0014-h-drive-code-wsl-data.md)); otherwise the default `./data` is fine.
+In `.env`, fill in `GEMINI_API_KEY`; for logging in, also `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` and `SESSION_SECRET`; for the site on this machine to reach this API, take the `#` off the last line, `WEB_ORIGINS`. If the code is on a Windows drive (under `/mnt/`), move `SQLITE_PATH` and `FAISS_INDEX_PATH` to your WSL home, where SQLite writes are 77 times faster ([ADR-0014](docs/adr/0014-h-drive-code-wsl-data.md)). Write full paths, as section 3 of [docs/wsl2_setup.md](docs/wsl2_setup.md) shows; `~` is not expanded. Otherwise the default `./data` is fine.
 
 ### End-to-end: full catalog ingest (Week 6+ canonical path)
 

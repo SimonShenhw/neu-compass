@@ -221,7 +221,7 @@ GEMINI_API_KEY=placeholder uv run pytest tests/
 GEMINI_API_KEY=placeholder uv run python -m tests.support.dev_api
 ```
 
-另开一个终端起网页,再打开 `http://127.0.0.1:5173/`。详见 [web/README.md](web/README.md)。
+另开一个终端,在 `neu-compass` 的上一级文件夹里起网页,再打开 `http://127.0.0.1:5173/`。详见 [web/README.md](web/README.md)。
 
 ```bash
 cd neu-compass/web
@@ -229,13 +229,15 @@ npm ci
 npm run dev
 ```
 
+看完把接口按 Ctrl+C 停掉:真的接口也用 8000 端口。网页可以留着。下面几步接着在第一个终端里做,位置是仓库根目录。
+
 **6. 配置**
 
 ```bash
 cp .env.example .env
 ```
 
-打开 `.env` 填 `GEMINI_API_KEY`;要登录,再填 `GOOGLE_OAUTH_CLIENT_ID`、`GOOGLE_OAUTH_CLIENT_SECRET` 和 `SESSION_SECRET`;本机的网页要连这个接口,把最后一行 `WEB_ORIGINS` 前面的 `#` 去掉。代码放在 Windows 盘上(`/mnt/` 底下)的,把 `SQLITE_PATH`、`FAISS_INDEX_PATH` 改到 WSL 的家目录里,SQLite 写入实测快 77 倍([ADR-0014](docs/adr/0014-h-drive-code-wsl-data.md));别的情况用默认的 `./data` 就好。
+打开 `.env` 填 `GEMINI_API_KEY`;要登录,再填 `GOOGLE_OAUTH_CLIENT_ID`、`GOOGLE_OAUTH_CLIENT_SECRET` 和 `SESSION_SECRET`;本机的网页要连这个接口,把最后一行 `WEB_ORIGINS` 前面的 `#` 去掉。代码放在 Windows 盘上(`/mnt/` 底下)的,把 `SQLITE_PATH`、`FAISS_INDEX_PATH` 改到 WSL 的家目录里,SQLite 写入实测快 77 倍([ADR-0014](docs/adr/0014-h-drive-code-wsl-data.md));要写完整路径,`~` 不认,照 [docs/wsl2_setup.md](docs/wsl2_setup.md) 第 3 节的样子写。别的情况用默认的 `./data` 就好。
 
 ### 端到端跑通整个 catalog (Week 7 后的标准路径)
 
