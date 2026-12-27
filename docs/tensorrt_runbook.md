@@ -72,10 +72,10 @@ uv pip install --upgrade onnxruntime-openvino
 
 ```bash
 # FP16 是推荐路径(几乎无损 quality + 50% RAM 减少)
-uv run python scripts/export_models_onnx.py --fp16
+uv run python scripts/export_models_onnx.py
 
 # 或 FP32 (兼容性最佳但更大 / 更慢)
-uv run python scripts/export_models_onnx.py
+uv run python scripts/export_models_onnx.py --dtype fp32
 ```
 
 输出在 `~/neu-compass-data/onnx/`(可用 `--output` 改):
@@ -192,7 +192,7 @@ uv run python eval/run_eval.py --mode hybrid_with_alias --rerank --with-rejectio
 | 切换后 R@5 大跌 | FP16/FP8 量化误差(罕见) | 重导出用 `--fp32` |
 | 第一次 search 慢 30+ s | TRT EP 在 build engine cache | 正常,后续 query 快 |
 | /ready 长期 `warming` | ONNX session 加载失败但没 raise | 看 uvicorn 日志,看 `api.startup.embedder_warm` 是否 emit |
-| 导出时 OOM | bge-m3 FP16 export 需 ~6 GB GPU RAM | 改用 FP32 export(`--fp16` 不加),后期再 build TRT FP16 engine |
+| 导出时 OOM | bge-m3 FP16 export 需 ~6 GB GPU RAM | 改用 FP32 export(`--dtype fp32`),后期再 build TRT FP16 engine |
 
 ---
 

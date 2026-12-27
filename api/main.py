@@ -244,7 +244,7 @@ def _build_onnx_stack(log: Any) -> tuple[Any, Any]:
     if not settings.onnx_model_dir:
         raise RuntimeError(
             "INFERENCE_BACKEND=onnx but ONNX_MODEL_DIR not set. "
-            "Run `uv run python scripts/export_models_onnx.py --fp16` and set "
+            "Run `uv run python scripts/export_models_onnx.py` and set "
             "ONNX_MODEL_DIR=<output path> in .env. "
             "See docs/tensorrt_runbook.md."
         )
@@ -256,7 +256,7 @@ def _build_onnx_stack(log: Any) -> tuple[Any, Any]:
     if not embedder_path.exists():
         raise RuntimeError(
             f"ONNX embedder not found at {embedder_path}. "
-            "Run `uv run python scripts/export_models_onnx.py --fp16` first."
+            "Run `uv run python scripts/export_models_onnx.py` first."
         )
 
     providers = (

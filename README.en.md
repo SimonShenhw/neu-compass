@@ -35,9 +35,11 @@ All numbers reproducible from [docs/PLAN_v2.1.md](docs/PLAN_v2.1.md) §2 +
 ```
 HTTP API (FastAPI)
 ─────────────────────────────────────────────────────
-  POST /search           alias-first → HybridRetriever
+  POST /search           programs and codes first → vector + BM25 → rerank → gate (below)
   GET  /course/{id}      Course Pydantic dump
-  GET  /coop, POST /coop k=2 anonymity gated, tier-aware visibility
+  POST /coop             into a private review queue, not published
+  GET  /coop             curated seeds, and reviewed posts once two contributors share the same
+                         (company, role, term) after review; details unlock as you contribute
   POST /chat             NDJSON stream: meta → tokens → done
   POST /auth/callback    Google OAuth code → JWT verify → upsert_login
   GET  /health, /ready
@@ -47,26 +49,40 @@ HTTP API (FastAPI)
   React; api/chatStream.ts reads the NDJSON stream
   login: the API's HttpOnly session cookie
 
-Query path (alias-first → hybrid → optional rerank)
+Query path (drawn with the live settings, see docker-compose.yml; where the code's default differs, it is in [ ])
 ─────────────────────────────────────────────────────
   user query
     │
-    ├─→ query_normalizer (regex → AliasRepository.resolve via v_course_lookup)
-    │     ↓
-    │   alias hit? → return Course directly (matched_via='alias')
-    │     ↓ no
+    ├─→ prepare_scope: does it ask about a program's plan, or limit who offers the course? (no model)
+    │     the plan can list them → the plan's courses (matched_via='program')
+    │     limits the departments → searches only those, or leaves out the ones it rules out
+    │     unclear which          → 409, the student picks
     │
-    └─→ HybridRetriever
-          ├── vector leg: bge-m3 (warm) → FAISS IndexIDMap (6469 vectors)
-          └── BM25 leg:   rank_bm25 + 110-word English stopwords filter
+    ├─→ query_normalizer → AliasRepository.resolve (v_course_lookup)
+    │     a known code or nickname → that course, if it passes the filters (matched_via='alias')
+    │
+    └─→ HybridRetriever: 10 candidates [20], or as many as asked for if that is more (ADR-0017)
+          ├── vector: bge-m3 → FAISS IndexIDMap
+          └── BM25:   rank_bm25, English stopwords out, Chinese cut into character pairs (ADR-0020)
               ↓
-            RRF fusion (k=60)
+            fusion: both scores normalised, 0.7·vector + 0.3·BM25 [RRF, k=60] (ADR-0022)
               ↓
             SQLite rehydrate (status='indexed' only)
               ↓
-            (optional) bge-reranker-v2-m3 cross-encoder (sigmoid [0,1])
+            bge-reranker-v2-m3 scores the candidates
               ↓
-            list[SearchHit]
+            gate: logistic regression on the reranker, vector and BM25 scores (a fixed term stands in for BM25
+              │   when over 30% of the query is Chinese characters), and on whether the query looks like a
+              │   course code that doesn't exist (ADR-0018) [best reranker score under 0.05: reject (ADR-0016)]
+              ├─→ P ≥ 0.4: sort by 0.4·fusion + 0.6·reranker, as Z-scores (ADR-0015)
+              │     → top k (matched_via='hybrid')
+              ├─→ 0.05 ≤ P < 0.4 and not a course code: a small model says whether it asks for courses; if so,
+              │     add an imagined course description and search again [off: reject] (ADR-0019)
+              └─→ otherwise: matched_via='rejected' + reason
+
+  /chat searches the same way; a follow-up can keep the last answer's courses (matched_via='context'). The courses,
+  and the plan, requisite rules and class schedule where there are any, go to Gemini 3.8 Flash. A few kinds of
+  question get a fixed text and no model call.
 
 
 Data path (ADR-0013: SQLite is the source of truth)
@@ -78,7 +94,7 @@ Data path (ADR-0013: SQLite is the source of truth)
                 ↓
         scripts/ingest_neu_catalog.py / enrich_course_via_rmp.py
                 ↓
-          llm/extract_v1.py + llm/prompts/chat_v1.py
+          llm/prompts/: extract_v1_1.py (extraction) / chat_v4.py (answers, prompt 4.13)
                 ↓
           Gemini 3.5 Flash-Lite (structured output) / 3.8 Flash (streamed answers)
                 ↓
@@ -114,12 +130,16 @@ source ~/.bashrc
 cd /mnt/h/neu-compass
 uv venv && uv sync --extra dev
 
-# 6) Configure secrets (do NOT commit .env)
+# 6) Run the tests (more than 7,000, about 5 minutes in CI). Before .env exists: the offline
+#    evaluation tests refuse to run next to one
+GEMINI_API_KEY=placeholder uv run pytest tests/
+
+# 7) Configure secrets (do NOT commit .env)
 cp .env.example .env
 # Edit .env: GEMINI_API_KEY / GOOGLE_OAUTH_CLIENT_ID/SECRET /
 #            REDDIT_CLIENT_ID / API_BASE_URL / ...
 
-# 7) Create runtime data directory (ADR-0014: WSL home is 77x faster)
+# 8) Create runtime data directory (ADR-0014: WSL home is 77x faster)
 mkdir -p ~/neu-compass-data
 ```
 
@@ -128,8 +148,8 @@ mkdir -p ~/neu-compass-data
 ```bash
 cd /mnt/h/neu-compass
 
-# Run tests (~10s)
-uv run pytest tests/                          # 601 passed
+# Create the database and its tables (first, on a new install; safe to run again)
+uv run python scripts/init_db.py
 
 # Scrape full NEU catalog (~25 min, 1 req/sec polite, resumable)
 uv run python scripts/scrape_neu_catalog.py
@@ -171,7 +191,7 @@ neu-compass/
 ├── schemas/        Pydantic models (course v1.1, alias, coop, user)
 ├── db/             SQLite repositories (course, alias, coop, user) + connection helper
 ├── scrapers/       syllabus + neu_catalog (live) + rmp (live) + reddit (PRAW, mock-tested)
-├── llm/            Gemini client (+ stream) + formatter + extract_v1 + chat_v1 + alias_detector + review_enrichment
+├── llm/            Gemini client (+ stream) + formatter + prompts/{extract_v1, extract_v1_1, chat_v2, chat_v3, chat_v4 (in use)} + alias_detector + review_enrichment
 ├── rag/            embedder (bge-m3) + FAISS + retriever + hybrid (BM25+RRF + stopwords) + hyde + reranker (bge-reranker-v2-m3)
 ├── eval/           test_set v0.2 (42 q) + run_eval (4 modes) + Ragas + compare_prompts
 ├── api/            FastAPI: main + dependencies + models + logging + routes/{health,search,course,coop,chat,auth}
@@ -215,7 +235,7 @@ Full list: [docs/adr/](docs/adr/)
 - **Non-commercial**: no commercialization, no payment, no investor money (PLAN §9)
 - **Personal API keys are personal**: never share via chat / Slack / email / screenshot
 - **pre-commit detect-secrets in strict mode**: any detected secret fails the commit
-- **PII k-anonymity enforced**: (company, role, coop_term) triples must occur ≥ 2 times in the combined corpus before publish — server-side at `POST /coop`
+- **PII k-anonymity enforced**: `POST /coop` only stores a private submission (201); a person reviews and redacts it, and it is published once at least two different contributors share the same (company, role, coop_term) after that review. Enforced server-side, see [docs/coop-moderation.md](docs/coop-moderation.md)
 - **OAuth domain whitelist**: `is_email_allowed` uses split-on-`@` exact match — substring attacks like `attacker@husky.neu.edu.evil.com` are rejected
 
 Details: [docs/pii_redaction.md](docs/pii_redaction.md) + [PLAN v2.1 §3](docs/PLAN_v2.1.md)

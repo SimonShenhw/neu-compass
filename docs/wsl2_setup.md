@@ -89,8 +89,8 @@ uv sync --extra dev      # 装所有依赖,首次约 6 分钟
 uv run python -c "import torch; print(torch.cuda.is_available())"
 # 应当 True
 
-uv run pytest tests/ -q
-# 应当 109 passed
+GEMINI_API_KEY=placeholder uv run pytest tests/ -q
+# 应当全过;要在还没有 .env 的时候跑
 ```
 
 ## 3. 运行时数据路径策略 (ADR-0014)

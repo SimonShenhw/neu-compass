@@ -39,7 +39,7 @@
 | GET    | `/programs/{program_id}/plans` | Requirement documents by version |
 | GET    | `/programs/{program_id}/plans/{plan_id}/policies` | Policy evidence for one plan |
 | POST   | `/programs/{program_id}/plans/{plan_id}/draft` | Check a session course draft (R4b) |
-| POST   | `/coop`               | Submit Co-op (k=2 anonymity gated)     |
+| POST   | `/coop`               | Submit Co-op to the private review queue |
 | GET    | `/coop`               | List Co-op visible to user             |
 | POST   | `/chat`               | Streamed grounded chat (NDJSON)        |
 | POST   | `/feedback`           | One vote on a saved answer (opt-in)    |
@@ -393,8 +393,10 @@ NOT mixed in here — call `GET /coop?course_id=...` separately.
 
 ## POST /coop
 
-Submit a Co-op experience. Server-side k=2 anonymity gate + content-driven
-visibility tier.
+Store a Co-op experience in a private review queue. Nothing is published here: a
+curator reviews and redacts it, and it becomes public once at least two different
+contributors share the same (company, role, coop_term) after that review. See
+[coop-moderation.md](coop-moderation.md).
 
 ### Request
 
@@ -427,7 +429,8 @@ curl -s -X POST https://compass.<zone>.com/api/coop \
 | `technical_questions`| string   | no       | ≤10000 chars                       |
 | `salary_range_usd`   | string   | no       | free-form ("$8k/mo")               |
 
-`Authorization: Bearer <session_token>` is required (ADR-0021; minted by `POST /auth/callback`).
+`Authorization: Bearer <session_token>` is required (ADR-0021; minted by `POST /auth/callback`), or,
+without that header, the API's session cookie (R2a).
 
 ### Server-side derivations (NOT client-controllable)
 
@@ -446,30 +449,43 @@ curl -s -X POST https://compass.<zone>.com/api/coop \
 {
   "coop_id": "coop-a1b2c3d4e5f6",
   "accepted": true,
-  "visibility_level": 2
+  "visibility_level": 2,
+  "status": "pending",
+  "duplicate": false,
+  "contribution_credited": false,
+  "contribution_count": 0
 }
 ```
 
+- `accepted` means stored, not public. `status` is `pending`, `approved`, `rejected` or `published`.
+- One submission per user for the same (company, role, coop_term) as sent; capitals and extra spaces
+  make no difference ("Two  SIGMA" is "Two Sigma", "TwoSigma" is not). Sending it again returns the
+  stored one with `duplicate: true` and leaves it as it is.
+- A contribution is credited when the submission is published, not when it is sent, and once per
+  user for each (company, role, coop_term) as reviewed.
+
 ### Error responses
 
-- **401** when the session token is missing, invalid, or expired.
-- **422** when:
-  - the (company, role, coop_term) triple is uniquely identifying (k<2
-    after insert) — response detail includes a generalization hint.
-  - validation fails (extra fields, invalid `industry`, `duration_months`
-    out of range, etc.)
+- **401** when nobody is signed in, the session token is invalid or expired, or the user no longer exists.
+- **403** when a request that relies on the session cookie lacks an allowed origin or `X-NEU-Compass: 1` (see
+  *Session cookie, CSRF and CORS*).
+- **422** when validation fails (extra fields, invalid `industry`, `duration_months` out of range, etc.).
+  A (company, role, coop_term) that nobody else has reported is no error.
+- **503** when the database has no review tables yet (`scripts/migrate_coop_submissions.py`).
 
 ---
 
 ## GET /coop
 
-List visible Co-op records per the give-to-get gate (PLAN §6.4).
+List public Co-op records: the curated seeds, and published submissions as long as at
+least two different users are behind them. The same rows for everyone; the detail fields
+unlock with the caller's contributions (give-to-get, PLAN §6.4).
 
 ```bash
-# Anonymous — only level-0 (preview) rows
+# Anonymous: the detail fields are null
 curl -s https://compass.<zone>.com/api/coop
 
-# Authenticated — tier proportional to user's contribution_count
+# Signed in: fields unlock with contribution_count
 curl -s https://compass.<zone>.com/api/coop \
   -H "Authorization: Bearer <session_token>"
 ```
@@ -494,9 +510,9 @@ Response is a list of `CoopOut`:
 ]
 ```
 
-The detail fields (`interview_summary`, `technical_questions`, `salary_range_usd`)
-are NULL on rows the caller can't see. `contributor_user_id` and
-`redaction_audit` are server-internal and never returned.
+`interview_summary` and `technical_questions` are null below one contribution,
+`salary_range_usd` below two. `contributor_user_id` and `redaction_audit` are
+server-internal and never returned.
 
 ---
 
@@ -847,8 +863,8 @@ and no newer file came; on a course page, not before the last of the course's ow
 
 For the new web front end, which calls `api.<zone>` from `compass.<zone>` (the same site, two origins):
 
-- **Identity:** a non-empty `Authorization` header first, exactly as before (a bad one, or one that is not
-  `Bearer …`, is a 401, and the cookie is not looked at); an empty header counts as none. Without it, the cookie
+- **Identity:** a non-empty `Authorization` header first, exactly as before (a bad one, or one of another
+  kind such as `Basic …`, is a 401, and the cookie is not looked at); an empty header counts as none. Without it, the cookie
   `__Host-nc_api_session` from the cookie mode of `/auth/callback`. A cookie that no longer works (bad, expired,
   account gone) counts as anonymous on public routes; `GET /auth/me` answers 401 and expires it. The 401 `detail`
   texts for a missing or failed session predate the cookie and are kept for existing clients: `Unknown user.`,

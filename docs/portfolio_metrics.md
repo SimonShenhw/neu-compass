@@ -100,7 +100,7 @@
 |---|---|
 | 不商业化 / 不收款 / 不接受投资 | ✅ 项目无任何支付路径,文档红线 |
 | OAuth 域名白名单 husky.neu.edu / northeastern.edu | ✅ `is_email_allowed` split-on-`@` 精确匹配 |
-| k=2 anonymity for Co-op (`POST /coop`) | ✅ server-side 强制,`tests/test_coop_anonymity.py` 11 条 |
+| k=2 anonymity for Co-op | ✅ server-side 强制;现在 `POST /coop` 只收进待审队列,公开时才要求两个不同的人(`docs/coop-moderation.md`) |
 | PII redaction 380 行操作指南 | ✅ `docs/pii_redaction.md` |
 | pre-commit detect-secrets | ✅ 严格模式 |
 
