@@ -241,12 +241,14 @@ def build_schedule(folders: Iterable[Path], current: str) -> ClassSchedule:
     spans = Counter(span for row in terms[current][1] for span in map(_dates, _times(row)) if span[0] < span[1])
     if not spans:
         raise ValueError(f"Term {current} has no class with dates")
-    (start, end), peak = spans.most_common(1)[0]
+    # A tie goes to the pair that starts first, then to the one that ends last, in whatever order the pages list them.
+    # 中文：一样多就取开始得早的，再取结束得晚的，跟页面里谁先出现无关。
+    (start, end), peak = max(spans.items(), key=lambda item: (item[1], -item[0][0].toordinal(), item[0][1]))
     # Undergraduate classes often end a week or so before graduate ones, both by the thousand: neither is a short class,
-    # and the term is over only after the later end. In 21 saved terms such a second end had at least 19% as many classes
-    # as the first; any other end within two weeks had 6% at most.
+    # and the term is over only after the later end. In 21 saved terms such a second end had at least 19% as many class
+    # times as the first; any other end within two weeks had 6% at most.
     # 中文：本科的班常比研究生的早结束一周左右，两边都有几千个：都算上满一学期，学期到晚的那天才结束。存着的 21 个学期
-    # 代码里，第二个正常结束日的班数至少是第一个的 19%，两周以内别的结束日最多 6%。
+    # 代码里，第二个正常结束日的上课时间条数至少是第一个的 19%，两周以内别的结束日最多 6%。
     term_dates = {(first, last) for (first, last), count in spans.items()
                   if first == start and abs(last - end) <= 2 * _WEEK and count * 10 >= peak}
 
