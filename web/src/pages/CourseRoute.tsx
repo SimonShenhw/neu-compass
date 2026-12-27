@@ -149,8 +149,14 @@ function Detail({
           value={courseShareUrl(code)}
           aria-label="这门课的链接"
           onFocus={(event) => event.currentTarget.select()}
-          // Again after the press: Safari has put the caret there by then.
-          onClick={(event) => event.currentTarget.select()}
+          // And once a click is over: Safari drops what focus has selected, after this event.
+          onClick={(event) => {
+            const field = event.currentTarget;
+            setTimeout(() => {
+              // select() takes the focus too, wherever it has gone since.
+              if (document.activeElement === field) field.select();
+            });
+          }}
         />
         <DetailText kind="note">{SHARE_NOTE}</DetailText>
       </DetailDisclosure>

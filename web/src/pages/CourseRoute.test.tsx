@@ -359,11 +359,17 @@ it('the share box gives the page’s address on the site, spelled from the cours
   const selected = () => [field.selectionStart, field.selectionEnd];
   act(() => field.focus());
   expect(selected()).toEqual([0, field.value.length]);
-  // Safari puts the caret where the press was, after focus has selected the link; the click that follows selects it
-  // again (bugs.webkit.org 22691).
-  field.setSelectionRange(3, 3);
+  // A press on what is selected drops the selection as it ends, after the click event: in Safari the first one too, on
+  // what focus has only just selected (bugs.webkit.org 22691).
   fireEvent.click(field);
-  expect(selected()).toEqual([0, field.value.length]);
+  field.setSelectionRange(0, 0);
+  await waitFor(() => expect(selected()).toEqual([0, field.value.length]));
+  // With the focus gone elsewhere since, it stays there: select() would take it back.
+  fireEvent.click(field);
+  act(() => field.blur());
+  field.setSelectionRange(0, 0);
+  await act(() => new Promise((done) => setTimeout(done)));
+  expect(selected()).toEqual([0, 0]);
 });
 
 it.each([

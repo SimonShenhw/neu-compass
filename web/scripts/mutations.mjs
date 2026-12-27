@@ -1403,10 +1403,10 @@ rows.push(
   ],
   [
     'M156',
-    'the share box selects its link again after the click',
+    'the share box selects its link once the click is over',
     'src/pages/CourseRoute.tsx',
-    'onClick={(event) => event.currentTarget.select()}',
-    'onClick={() => {}}',
+    'setTimeout(() => {',
+    '[0].forEach(() => {',
     'src/pages/CourseRoute.test.tsx',
     'the share box gives the page',
   ],
@@ -1472,6 +1472,15 @@ rows.push(
     "if (active() && isRunning(current)) {\n          current = incompleteTurn({ ...current, text: '' });",
     'src/features/search-answer/useConversation.test.tsx',
     'hook marks an exhausted nonterminal source incomplete',
+  ],
+  [
+    'M164',
+    'the share box leaves the focus where it has gone',
+    'src/pages/CourseRoute.tsx',
+    'if (document.activeElement === field) field.select();',
+    'field.select();',
+    'src/pages/CourseRoute.test.tsx',
+    'the share box gives the page',
   ],
 );
 export const cases = rows.map(
