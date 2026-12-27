@@ -61,6 +61,9 @@ const FAULTS = {
   'the icon cached for a year': `/favicon.svg: Cache-Control is "${IMMUTABLE}"`,
   'the icon without the security headers':
     '/favicon.svg: Content-Security-Policy is null',
+  'a PNG icon is index.html': '/favicon-32.png: 200, not the icon',
+  'the home screen’s icon as bytes':
+    '/apple-touch-icon.png: Content-Type is "application/octet-stream"',
   // The built files.
   'the entry script is a 404': `${SCRIPT}: 404`,
   'a JavaScript file as text': `${SCRIPT}: Content-Type is "text/plain"`,
@@ -200,6 +203,17 @@ function standIn(fault: Fault, api: string) {
                 fault === 'the icon cached for a year' ? IMMUTABLE : 'no-cache',
             },
           );
+    if (path === '/favicon-32.png' || path === '/apple-touch-icon.png')
+      return fault === 'a PNG icon is index.html'
+        ? index()
+        : send(200, '\x89PNG', {
+            'Content-Type':
+              fault === 'the home screen’s icon as bytes' &&
+              path === '/apple-touch-icon.png'
+                ? 'application/octet-stream'
+                : 'image/png',
+            'Cache-Control': 'no-cache',
+          });
     if (path === SCRIPT) {
       if (fault === 'the entry script is a 404')
         return send(404, '<html><body>404 Not Found</body></html>', {});
@@ -305,6 +319,8 @@ describe('deploy/check-site.ts, the check of what the web image serves (R7)', ()
       '/.vite/manifest.json',
       '/.vite/security-headers.json',
       '/favicon.svg',
+      '/favicon-32.png',
+      '/apple-touch-icon.png',
       SCRIPT,
       STYLESHEET,
       MISSING,

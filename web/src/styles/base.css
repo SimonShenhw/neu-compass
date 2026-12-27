@@ -25,6 +25,11 @@
     scroll-margin-bottom: var(--ask-bar-clearance, var(--space-0));
   }
 }
+/* Or Safari on an iPhone held sideways enlarges the wide paragraphs, up to 1.7 times, and leaves the narrow ones. */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
 body {
   margin: var(--space-0);
   background: var(--canvas);
@@ -38,6 +43,11 @@ input,
 textarea,
 select {
   font: inherit;
+}
+input,
+textarea,
+select {
+  font-size: var(--text-field);
 }
 button,
 a,

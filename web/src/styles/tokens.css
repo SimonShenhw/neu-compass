@@ -26,6 +26,7 @@
   --text-sm: 0.8125rem;
   --text-md: 0.875rem;
   --text-body: 0.875rem;
+  --text-field: var(--text-body);
   --text-lg: 0.9375rem;
   --text-xl: 1.25rem;
   --text-title: 1.375rem;
@@ -84,5 +85,12 @@
     --text-body: 0.9375rem;
     --control: 2.75rem;
     --control-sm: 2.75rem;
+  }
+}
+/* An iPhone zooms the page onto a field whose text is under 16 px and leaves it zoomed. By pointer, not by width: held
+   sideways, a large phone gets the desktop's layout. */
+@media (pointer: coarse) {
+  :root {
+    --text-field: 1rem;
   }
 }
