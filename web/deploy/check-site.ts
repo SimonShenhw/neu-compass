@@ -108,14 +108,21 @@ export async function checkSite(
     secured(path, page);
   }
 
-  const icon = await get('/favicon.svg');
-  check(
-    icon.status === 200 && icon.body.startsWith('<svg '),
-    `/favicon.svg: ${icon.status}, not the icon`,
-  );
-  header('/favicon.svg', icon, 'Content-Type', 'image/svg+xml');
-  header('/favicon.svg', icon, 'Cache-Control', 'no-cache');
-  secured('/favicon.svg', icon);
+  // The icons index.html names.
+  for (const [file, type, start] of [
+    ['/favicon.svg', 'image/svg+xml', /^<svg /],
+    ['/favicon-32.png', 'image/png', /^.PNG/],
+    ['/apple-touch-icon.png', 'image/png', /^.PNG/],
+  ] as const) {
+    const icon = await get(file);
+    check(
+      icon.status === 200 && start.test(icon.body),
+      `${file}: ${icon.status}, not the icon`,
+    );
+    header(file, icon, 'Content-Type', type);
+    header(file, icon, 'Cache-Control', 'no-cache');
+    secured(file, icon);
+  }
 
   // The built files, each with the type a browser takes it as under nosniff, cached for good.
   for (const [file, type] of [

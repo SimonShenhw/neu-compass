@@ -60,3 +60,34 @@ test('1440 wide: the conversation on the left, the course on its right', async (
   expect(left.right).toBeLessThanOrEqual(right.left + 1);
   expect(Math.abs(left.top - right.top)).toBeLessThan(40);
 });
+
+// Letting go of the mouse on a selection drops it, after the click event. Chromium does so from the second click on;
+// Safari on the first one too, on what focus has just selected (bugs.webkit.org 22691).
+test('each click on the share box leaves the whole link selected, and the focus where it goes next', async ({
+  page,
+}) => {
+  await opened(page);
+  await page.getByText('分享这门课').click();
+  const link = page.getByLabel('这门课的链接');
+  await expect(link).toHaveValue(/^http.*\/course\/CS-6140$/);
+  for (let click = 1; click <= 2; click += 1) {
+    // Apart from each other: two at once would be a double click, which selects a word.
+    await link.click({ delay: 50 });
+    await page.waitForTimeout(600);
+    expect(
+      await link.evaluate((field: HTMLInputElement) =>
+        field.value.slice(field.selectionStart ?? 0, field.selectionEnd ?? 0),
+      ),
+      `click ${click}`,
+    ).toBe(await link.inputValue());
+  }
+  expect(
+    await link.evaluate(async (field: HTMLInputElement) => {
+      field.click();
+      const next = field.closest('details')?.querySelector('summary');
+      next?.focus();
+      await new Promise((done) => setTimeout(done, 50));
+      return document.activeElement === next;
+    }),
+  ).toBe(true);
+});

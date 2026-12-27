@@ -85,18 +85,23 @@ it('hook classifies post-event thrown failures as stopped, preserving the partia
     failure: null,
   });
 });
-it.each(
-  [[], [meta], [meta, { type: 'token', text: 'partial' }] as ChatEvent[]].map(
-    (events) => ({ events }),
-  ),
-)(
+it.each<{ events: ChatEvent[]; text: string; message: string }>([
+  { events: [], text: '', message: '回答没有送到，请稍后重新提问。' },
+  { events: [meta], text: '', message: '回答没有送到，请稍后重新提问。' },
+  {
+    events: [meta, { type: 'token', text: 'partial' }],
+    text: 'partial',
+    message: INCOMPLETE,
+  },
+])(
   'hook marks an exhausted nonterminal source incomplete $events',
-  async ({ events }) => {
+  async ({ events, text, message }) => {
     const hook = run(source(events));
     await waitFor(() => expect(hook.result.current.busy).toBe(false));
     expect(hook.result.current.turns[0]).toMatchObject({
       status: 'stopped',
-      error: { message: INCOMPLETE },
+      text,
+      error: { message },
     });
   },
 );

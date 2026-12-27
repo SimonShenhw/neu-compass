@@ -15,6 +15,7 @@ import { incompleteTurn, newTurn, turnReducer } from './chatTurn';
 import { scorePercent, scoreText } from './chatMeta';
 import { chatFailureMessage, UNKNOWN_FAILURE } from './chatFailure';
 import type { ChatFailure } from '../api/chat';
+import { STREAM_MESSAGES } from '../api/chatStream';
 
 const schedule =
   'https://nubanner.neu.edu/StudentRegistrationSsb/ssb/term/termSelection?mode=search';
@@ -683,6 +684,24 @@ it('turn reducer ignores impossible transitions and preserves identity for no-op
   ])
     expect(turnReducer(ended, event)).toBe(ended);
 });
+// The client's own two sentences say that part of the answer is kept, which is untrue with none of it here. What the
+// API says of itself is shown as sent.
+it.each([
+  ['a lost connection', STREAM_MESSAGES.lost, false],
+  ['a stream cut short', STREAM_MESSAGES.incomplete, false],
+  ['the API’s own sentence', '今天的回答次数用完了。', true],
+])('%s before the first word of the answer', (_name, message, asSent) => {
+  const error = { type: 'error' as const, errorType: 'x', message };
+  const answering = turnReducer(newTurn(1, 'q', false), {
+    type: 'meta',
+    meta: { matched_via: 'alias', results: [] },
+  });
+  expect(turnReducer(answering, error).error?.message).toBe(
+    asSent ? message : '回答没有送到，请稍后重新提问。',
+  );
+  const begun = turnReducer(answering, { type: 'token', text: '部分' });
+  expect(turnReducer(begun, error).error?.message).toBe(message);
+});
 it('history slices six messages before removing blanks, truncates Unicode code points, and ignores active turns', () => {
   const turns = [
     newTurn(1, 'first', false),
@@ -786,7 +805,9 @@ it.each([
   },
 );
 it('an unfinished stream stops with the spec sentence word for word', () => {
-  expect(incompleteTurn(newTurn(1, 'q', false))).toMatchObject({
+  expect(
+    incompleteTurn({ ...newTurn(1, 'q', false), text: '部分' }),
+  ).toMatchObject({
     status: 'stopped',
     error: {
       errorType: 'incomplete_stream',

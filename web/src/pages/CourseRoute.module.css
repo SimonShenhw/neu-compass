@@ -61,3 +61,9 @@
     min-height: var(--touch);
   }
 }
+/* A field like any other to a phone, which would zoom onto smaller text (--text-field). */
+@media (pointer: coarse) {
+  .share {
+    font-size: var(--text-field);
+  }
+}

@@ -269,6 +269,10 @@ it.each([
   },
 );
 
+it('names the Enter key of a phone’s keyboard for what it does: send', () => {
+  expect(setup().input).toHaveAttribute('enterkeyhint', 'send');
+});
+
 it('Shift+Enter inserts a newline without sending', async () => {
   const { user, send, input } = setup();
   await user.type(input, '第一行');

@@ -136,6 +136,7 @@ export function AskBar({ onSend }: { onSend: (question: string) => void }) {
             ref={field}
             id={`${id}-query`}
             rows={1}
+            enterKeyHint="send"
             value={text}
             onChange={(event) => setText(event.target.value)}
             aria-describedby={

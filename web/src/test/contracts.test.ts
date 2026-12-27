@@ -218,6 +218,7 @@ it('first-party TypeScript has no any types and only the API client makes reques
 
 it('all authored files use LF and CSS colors and font sizes come from tokens', () => {
   for (const path of files(root)) {
+    if (path.endsWith('.png')) continue;
     const content = readFileSync(path, 'utf8');
     expect(content.includes('\r'), relative(root, path)).toBe(false);
     if (path.endsWith('.css') && !path.endsWith('tokens.css')) {
@@ -230,6 +231,29 @@ it('all authored files use LF and CSS colors and font sizes come from tokens', (
       expect(withoutComments).not.toMatch(/https?:/);
     }
   }
+});
+
+// Safari shows no SVG icon before 26, and takes a home screen's from apple-touch-icon alone. A name that is not in
+// public/ would be answered with index.html (deploy/nginx.conf).
+it('index.html names an SVG icon, a PNG one and a home screen one, each in public/ and of the size it is for', () => {
+  const html = readFileSync(resolve(root, 'index.html'), 'utf8');
+  const icons = [...html.matchAll(/<link\s+rel="([\w-]*icon)"[^>]*>/g)].map(
+    ([link, rel]) => {
+      const file = /href="\/([^"]+)"/.exec(link)?.[1] ?? '';
+      const bytes = readFileSync(resolve(root, 'public', file));
+      if (!file.endsWith('.png')) return [rel, file, 'svg'];
+      // A whole PNG: its signature, which a change of line endings breaks, and its last chunk. Then its header's size.
+      expect(bytes.toString('latin1', 0, 8), file).toBe('\x89PNG\r\n\x1a\n');
+      expect(bytes.toString('latin1', bytes.length - 8), file).toMatch(/^IEND/);
+      const size = [bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
+      return [rel, file, size];
+    },
+  );
+  expect(icons).toEqual([
+    ['icon', 'favicon-32.png', [32, 32]],
+    ['icon', 'favicon.svg', 'svg'],
+    ['apple-touch-icon', 'apple-touch-icon.png', [180, 180]],
+  ]);
 });
 
 // A link in a sentence is underlined, not set apart by its colour alone (WCAG 1.4.1, R6). jsdom loads no global style:
