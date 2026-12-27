@@ -158,7 +158,11 @@ export function readAnswerDOM(parent: Element): AnswerBlock[] {
   return [...parent.childNodes].map((e) => {
     if (!(e instanceof Element)) throw new Error('Expected an answer block');
     const type = e.getAttribute('data-answer-block');
-    if (type === 'code') return { type, text: e.textContent! };
+    if (type === 'code') {
+      if (e.querySelector('code > *'))
+        throw new Error('Unexpected element in a code block');
+      return { type, text: e.textContent! };
+    }
     if (type === 'list') return readList(e);
     if (type === 'heading' || type === 'paragraph')
       return { type, inlines: readInlines(e.childNodes) };

@@ -40,12 +40,12 @@ npm.cmd run test:mutations
 
 ### 变异脚本
 
-一共五套，434 个具名变异：把产品代码改坏一处，看点到名字的那条测试会不会失败。都在 `web/` 里跑：
+一共五套，441 个具名变异：把产品代码改坏一处，看点到名字的那条测试会不会失败。都在 `web/` 里跑：
 
 | 命令                                                    | 变异                       | 改的是                                         |
 | ------------------------------------------------------- | -------------------------- | ---------------------------------------------- |
 | `npm.cmd run test:mutations`（`scripts/mutations.mjs`） | M01–M152（不含 M80、M143） | 组件、外壳和各页（R1–R3b、R5，搜索页 R3e、R6） |
-| `node scripts/search-mutations.mjs`                     | S01–S73                    | 搜索的对话、证据、回答正文和评价（R3c）        |
+| `node scripts/search-mutations.mjs`                     | S01–S80                    | 搜索的对话、证据、回答正文和评价（R3c）        |
 | `node scripts/landing-mutations.mjs`                    | L07–L12、L16–L24、L27–L28  | 搜索页的落地内容（R3d）                        |
 | `node scripts/programs-mutations.mjs`                   | P01–P43（不含 P10）        | 培养方案（R4a）                                |
 | `node scripts/draft-mutations.mjs`                      | D01–D152                   | 选课草案（R4b）                                |

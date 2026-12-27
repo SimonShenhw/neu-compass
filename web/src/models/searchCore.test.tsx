@@ -188,6 +188,8 @@ it.each([
   '*x\ny*',
   '*x*y*',
   '*x*y*z*',
+  '(2+1)*3*(1+1)=18',
+  '*见 https://example.org/*/b 那页*',
   '**x*',
   '*x**',
   '**含 *课名* 加粗**',
@@ -197,6 +199,64 @@ it.each([
   expect(answerBlocks(text)).toEqual([
     { type: 'paragraph', inlines: [words(text)] },
   ]);
+});
+const index = 'https://catalog.northeastern.edu/course-descriptions/';
+it.each([
+  ['a star after an address', `*${index}*`, [words(`*${index}*`)]],
+  [
+    'stars in an address',
+    '[x](https://example.org/*/sections/*/details)',
+    [words('[x](https://example.org/*/sections/*/details)')],
+  ],
+  [
+    'stars written onto an address',
+    `[x](${index}*a*)`,
+    [words(`[x](${index}*a*)`)],
+  ],
+  [
+    'bold markers in a label',
+    `** [** *x*](${index})`,
+    [words('** '), { t: 'link', v: '** *x*', href: index }],
+  ],
+  [
+    'a link right after an address',
+    `${schedule}[** *x*](${index})`,
+    [
+      { t: 'link', v: schedule, href: schedule },
+      { t: 'link', v: '** *x*', href: index },
+    ],
+  ],
+  [
+    'italics after an address',
+    `见 ${schedule}，*Python* 那门`,
+    [
+      words('见 '),
+      { t: 'link', v: schedule, href: schedule },
+      words('，'),
+      italic('Python'),
+      words(' 那门'),
+    ],
+  ],
+  [
+    'an address in italics',
+    `*见 ${schedule} 那页*`,
+    [
+      {
+        t: 'em',
+        c: [
+          words('见 '),
+          { t: 'link', v: schedule, href: schedule },
+          words(' 那页'),
+        ],
+      },
+    ],
+  ],
+] as const)('stars and addresses: %s', (_, text, inlines) => {
+  const expected = [{ type: 'paragraph', inlines }];
+  expect(answerBlocks(text)).toEqual(expected);
+  const { container } = render(<AnswerText text={text} />);
+  expect(readAnswerDOM(container.firstElementChild!)).toEqual(expected);
+  expectOnlyKnownLinks(container);
 });
 it('streams emphasis only after the closing star', () => {
   const { container, rerender } = render(<AnswerText text="见 *Python" />);
@@ -222,6 +282,14 @@ it.each([
     <ul data-answer-block="list">
       <div>x</div>
     </ul>,
+  ],
+  [
+    'emphasis hidden in a code block',
+    <pre data-answer-block="code">
+      <code>
+        <em>x</em>
+      </code>
+    </pre>,
   ],
   [
     'emphasis hidden in code',

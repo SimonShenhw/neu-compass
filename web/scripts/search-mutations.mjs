@@ -475,8 +475,8 @@ cases.push(
   answerCase(
     'S52',
     'left boundary',
-    'boundary(before) && after',
-    'after',
+    "before !== ')' && boundary(before)",
+    "before !== ')'",
     'literal emphasis: a*x*',
   ),
   answerCase(
@@ -489,8 +489,8 @@ cases.push(
   answerCase(
     'S54',
     'Han boundaries',
-    '\\p{Script=Han}',
-    '',
+    '\\s\\p{Script=Han}',
+    '\\s',
     'answer emphasis: Han and punctuation',
   ),
   answerCase(
@@ -524,7 +524,7 @@ cases.push(
   answerCase(
     'S59',
     'keep bold contents literal',
-    '|\\*\\*(?:[^*\\n]|\\*(?!\\*))*\\*\\*',
+    '|\\*\\*(?:[^*\\n[]|\\[(?![^[\\]\\n]*\\]\\()|\\*(?!\\*))*\\*\\*',
     '',
     'literal emphasis: **含 *课名* 加粗**',
   ),
@@ -538,8 +538,8 @@ cases.push(
   answerCase(
     'S61',
     'protect stars in link labels',
-    'markdownLink.source + String.raw',
-    'autolink.source + String.raw',
+    'markdownLink.source',
+    'autolink.source',
     'answer emphasis: inside a label',
   ),
   answerCase(
@@ -631,6 +631,55 @@ cases.push(
     '\\p{P}',
     '',
     'answer emphasis: Han and punctuation',
+  ),
+  answerCase(
+    'S74',
+    'an address is passed over whole',
+    '|(?:https?://|www\\.)[^\\s<>[\\]"\\p{Script=Han}\\u3000-\\u303F\\uFF00-\\uFFEF]+',
+    '',
+    'stars and addresses: a star after an address',
+  ),
+  answerCase(
+    'S75',
+    'an address ends at a bracket',
+    '[^\\s<>[\\]"\\p{Script=Han}',
+    '[^\\s\\p{Script=Han}',
+    'stars and addresses: a link right after an address',
+  ),
+  answerCase(
+    'S76',
+    'an address ends where Chinese begins',
+    '"\\p{Script=Han}\\u3000-\\u303F\\uFF00-\\uFFEF]+',
+    '"]+',
+    'stars and addresses: italics after an address',
+  ),
+  answerCase(
+    'S77',
+    'bold markers do not run over a link',
+    '[^*\\n[]|\\[(?![^[\\]\\n]*\\]\\()|',
+    '[^*\\n]|',
+    'stars and addresses: bold markers in a label',
+  ),
+  answerCase(
+    'S78',
+    'an address leaves the opener alone',
+    '/^[[hw]/iu',
+    '/^\\[/u',
+    'stars and addresses: an address in italics',
+  ),
+  answerCase(
+    'S79',
+    'no opener after a bracket',
+    "before !== ')' && ",
+    '',
+    'literal emphasis: (2+1)*3*(1+1)=18',
+  ),
+  answerCase(
+    'S80',
+    'a star in an address cancels the opener',
+    " && !token.includes('*')) continue",
+    ') continue',
+    'literal emphasis: *见 https://example.org/*/b 那页*',
   ),
 );
 if (import.meta.main !== false) runSuite('search-mutations', cases);

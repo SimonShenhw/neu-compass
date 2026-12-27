@@ -94,11 +94,14 @@ function links(text: string): Inline[] {
     auto,
   );
 }
-// Keep links and unsupported nested bold intact while looking for single stars.
-// 中文：找单星号时整段跳过链接和不支持的嵌套加粗，避免拆断它们。
+// Looking for single stars, a link, any other address and an unsupported nested bold are passed over whole: a star in
+// an address belongs to it, and cutting there would link the part before it.
+// 中文：找单星号时，链接、别的网址和不支持的嵌套加粗整段跳过：网址里的星号是网址的，从那儿切开，前半截就变成能点的了。
 const markers = new RegExp(
-  markdownLink.source + String.raw`|\*\*(?:[^*\n]|\*(?!\*))*\*\*|\*+|\n`,
-  'gu',
+  markdownLink.source +
+    String.raw`|(?:https?://|www\.)[^\s<>[\]"\p{Script=Han}\u3000-\u303F\uFF00-\uFFEF]+` +
+    String.raw`|\*\*(?:[^*\n[]|\[(?![^[\]\n]*\]\()|\*(?!\*))*\*\*|\*+|\n`,
+  'giu',
 );
 const boundary = (ch: string | undefined) =>
   ch === undefined ||
@@ -109,7 +112,7 @@ function emphasis(text: string, source: string, offset: number): Inline[] {
   let at = 0;
   let open = -1;
   for (const { 0: token, index } of text.matchAll(markers)) {
-    if (token.startsWith('[') && !token.includes('*')) continue;
+    if (/^[[hw]/iu.test(token) && !token.includes('*')) continue;
     if (token !== '*') {
       open = -1;
       continue;
@@ -126,8 +129,11 @@ function emphasis(text: string, source: string, offset: number): Inline[] {
       });
       at = index + 1;
       open = -1;
-    } else
-      open = boundary(before) && after && !/[\s\\]/u.test(after) ? index : -1;
+    } else {
+      // (2+1)*3*(1+1) is a sum: no opener after a bracket. 中文：算式里的星号不是斜体，右括号后面不算开头。
+      const opens = before !== ')' && boundary(before);
+      open = opens && after && !/[\s\\]/u.test(after) ? index : -1;
+    }
   }
   append(nodes, links(text.slice(at)));
   return nodes;
