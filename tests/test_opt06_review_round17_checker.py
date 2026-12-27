@@ -503,7 +503,8 @@ def test_code_identity_reads_tracked_changes_and_keeps_the_commit(monkeypatch):
     files = set(identity["code_files_sha256"])
     # OPT-04 step 2 (F) added the nine files of the selected-plan path, which now shape /chat answers; R8 took out the
     # eight under app/, which it deleted. 中文：R8 删了 app/，那 8 个文件也从列表里去掉了。
-    assert len(files) == 30 and {"api/routes/chat.py", "rag/hybrid.py", "config/settings.py",
+    assert len(files) == 33 and {"api/routes/chat.py", "rag/hybrid.py", "config/settings.py",
+                                 "rag/class_schedule.py", "schemas/class_schedule.py", "llm/prompts/schedule_block.py",
                                  "llm/gemini_client.py", "schemas/answer_evidence.py", "schemas/course.py",
                                  "schemas/plan_selection.py", "db/program_plan_repository.py"} <= files
     assert not any(name.startswith("app/") for name in files)

@@ -258,6 +258,36 @@ def test_a_hyphenated_word_that_starts_with_a_preposition_is_not_one():
     assert check_answer("Twelve on-campus students said it is hard.", en)["counts_fail"]
 
 
+@pytest.mark.parametrize("text, fail", [
+    ("in Spring 2027 or reviews of the instructor", False),
+    ("2027 and positive reviews", False),
+    ("two or three reviews", True),
+    ("two positive reviews", True),
+    ("10 or more reviews say so", True),
+    ("a dozen or so reviews", True),
+    ("five or fewer students said so", True),
+])
+def test_conjunctions_do_not_connect_a_count_to_its_noun(text, fail):
+    assert check_answer(text, AnswerContext(lang="en"))["counts_fail"] is fail
+
+
+@pytest.mark.parametrize("tail", ["请看这里", "：选课", "！", "【课程】", "，还有"])
+def test_bare_link_stops_before_chinese(tail):
+    target = CATALOG + "?term=2027"
+    result = check_answer(target + tail, ZH)
+    assert result["links_fail"] and [link["target"] for link in result["links"]] == [target]
+
+
+@pytest.mark.parametrize("note", [
+    "本站没有这门课的介绍。", "本站没有这门课的课程介绍。", "This site has no description of CS 5200.",
+])
+def test_description_gap_does_not_hide_a_saved_copy_note(note):
+    context = AnswerContext(lang="zh", allowed_urls=ZH.allowed_urls, no_catalog_relevant=True, fetch_date_relevant=True)
+    text = f"[官方目录]({CATALOG}) 是存档副本，{note}"
+    checks = check_answer(text, context)
+    assert checks["caveats_missing"] == [] and checks["saved_copy_mentions"] == 1
+
+
 def test_the_no_catalog_sentence_is_not_the_fetch_date_note_and_wufa_is_not_wu():
     context = AnswerContext(lang="zh", allowed_urls=frozenset({CATALOG}), fetch_date_relevant=True,
                             no_catalog_relevant=True)
@@ -313,6 +343,32 @@ FLAT_ZH = AnswerContext(lang="zh", allowed_urls=frozenset({CATALOG}), prereq_rel
                         flat_prereqs=FLAT)
 FLAT_EN = AnswerContext(lang="en", allowed_urls=frozenset({CATALOG}), prereq_relevant=True, course_codes=("CS 6140",),
                         flat_prereqs=FLAT)
+
+
+@pytest.mark.parametrize("context, text, required", [
+    (FLAT_ZH, "CS 6140 是限选课，要求至少 6 学分。", False),
+    (FLAT_EN, "CS 6140 has a class. CS 5100's prerequisites were not looked up.", False),
+    (FLAT_EN, "CS 5800 and CS 7800 are both algorithms courses.", False),
+    (FLAT_EN, "You can take CS 5800 online in Spring 2027.", False),
+    (FLAT_ZH, "CS 5800 和 CS 7800 都能满足方案的选修要求。", False),
+    (FLAT_ZH, "CS 6140 的先修是 CS 5800、CS 7800。", True),
+    (FLAT_EN, "The prerequisites are CS 5800 and CS 7800.", True),
+    (FLAT_ZH, "CS 5800 是先修课之一。", True),
+    (FLAT_EN, "You need CS 5800 before you enroll.", True),
+    (FLAT_ZH, "要先修 CS 7800。", True),
+    (FLAT_ZH, "先上 CS 5800 才能选这门课。", True),
+    (FLAT_EN, "Either one works: CS 5800, CS 7800.", True),
+    (FLAT_ZH, "选这门课的前提是修了 CS 5800 和 CS 7800。", True),
+    (FLAT_ZH, "建议先把 CS 5800、CS 7800 学了再来。", True),
+    (FLAT_EN, "It builds on CS 5800 and CS 7800.", True),
+    (FLAT_ZH, "CS 5800 讲算法基础，春季有班。", False),
+    (FLAT_EN, "CS 6140 has prerequisites.", True),
+    (AnswerContext(lang="zh", prereq_relevant=True, flat_prereqs=(*FLAT, ("CS 5100", ("CS 5001",)))),
+     "CS 5100 的先修是 CS 5001。", False),
+    (AnswerContext(lang="zh", prereq_relevant=True), "CS 6140 这学期有班。", True),
+])
+def test_prereq_note_depends_on_which_course_the_answer_discusses(context, text, required):
+    assert ("prereq_logic" in check_answer(text, context)["caveats_missing"]) is required
 
 
 @pytest.mark.parametrize("lang, text", [

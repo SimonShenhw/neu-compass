@@ -61,7 +61,7 @@ def test_case_is_built_like_chat_and_the_context_reflects_the_evidence():
     prompt, context = build_case(QUESTION, PAYLOADS)
     assert "snapshot_id" not in prompt and "rmp_review_a" not in prompt  # The 4.x projection.
     assert context.allowed_urls == {CATALOG} and context.lang == "zh"
-    assert context.no_catalog_relevant and context.fetch_date_relevant and context.prereq_relevant
+    assert not context.no_catalog_relevant and context.fetch_date_relevant and context.prereq_relevant
     assert context.has_rmp_data and not context.program_notice
     # No quote states 4.0 (difficulty); 12 is stated for CS 5800 but not for CS 5200.
     assert context.unstated == (("CS 5200", "difficulty_score", 4.0),
@@ -76,6 +76,47 @@ def test_case_is_built_like_chat_and_the_context_reflects_the_evidence():
     assert "prereq_codes_and_or_unknown" in context.prompt_keys
 
 
+@pytest.mark.parametrize("flag, ids, relevant", [
+    (True, ["neu-cs-5200"], True), (True, ["neu-cs-5800"], False), (False, ["neu-cs-5200"], False),
+])
+def test_description_note_only_for_an_explicit_question_and_missing_catalog(flag, ids, relevant):
+    from scripts.eval_answers_live import validate_questions
+
+    [question] = validate_questions([{**QUESTION, "asks_description": flag, "course_ids": ids}])
+    assert build_case(question, PAYLOADS)[1].no_catalog_relevant is relevant
+
+
+@pytest.mark.parametrize("key, value", [
+    ("asks_description", 1), ("asks_description", "true"), ("asks_description", None),
+    ("asked_codes", "CS 5800"), ("asked_codes", [None]), ("asked_codes", [" "]), ("asked_codes", ["invalid"]),
+])
+def test_question_options_are_checked(key, value):
+    from scripts.eval_answers_live import validate_questions
+
+    with pytest.raises(ValueError):
+        validate_questions([{**QUESTION, key: value}])
+
+
+def test_only_codes_in_structured_course_fields_are_evidence():
+    from eval.answer_checks import check_answer
+    from llm.prompts.chat_v4 import FLAT_PREREQS_KEY
+    from scripts.eval_answers_live import context_from_records
+
+    block = build_case(QUESTION, PAYLOADS)[0].split("# Courses found (JSON DATA)\n")[1].split("\n\nAnswer:")[0]
+    flat, yearly = json.loads(block)
+    flat["answer_evidence"]["catalog"].update({FLAT_PREREQS_KEY: ["cs5001"], "description": "See CS 9001"})
+    flat["answer_evidence"]["field_evidence"][0]["quote"] = "Like CS 9002"
+    yearly["recorded_metadata"].pop(FLAT_PREREQS_KEY)
+    yearly["catalog_requisites"] = {"editions": [{
+        "prerequisite": {"rule": {"all_of": [{"course": "CS 5004"}, {"any_of": [{"course": "DS 5110"}]}]}},
+        "corequisite": {"rule": {"course": "CS 5010"}, "clause_text": "See CS 9003"},
+    }]}
+    context = context_from_records(json.dumps([flat, yearly]), [item["answer_evidence"] for item in PAYLOADS.values()],
+                                   lang="zh")
+    answer = "CS 5001、CS 5002、CS 5004、DS 5110、CS 5010、CS 9001、CS 9002、CS 9003"
+    assert check_answer(answer, context)["course_codes_outside_evidence"] == ["CS 9001", "CS 9002", "CS 9003"]
+
+
 def test_dry_run_writes_prompts_and_makes_no_model_calls(tmp_path):
     report = run([QUESTION], PAYLOADS, out=tmp_path, runs=2, max_calls=5, stream_fn=None)
     assert report["model_calls"] == 0 and report["records"] == []
@@ -84,6 +125,35 @@ def test_dry_run_writes_prompts_and_makes_no_model_calls(tmp_path):
     assert saved["lang"] == "zh" and saved["allowed_urls"] == [CATALOG]  # The context is kept as well.
     assert (tmp_path / "prompts" / "Q1.txt").read_text(encoding="utf-8").startswith("You are a concise")
     assert json.loads((tmp_path / "results.json").read_text(encoding="utf-8"))["summary"]["answers"] == 0
+    assert report["requested_model"] is None and report["requested_thinking"] is None
+    assert "null" in (tmp_path / "summary.md").read_text(encoding="utf-8")
+
+
+def test_requested_model_and_the_streams_final_fields_survive_rescore(tmp_path, monkeypatch):
+    from config import settings
+    from llm.gemini_client import AnswerStream
+    from scripts.eval_answers_live import rescore
+
+    monkeypatch.setattr(settings, "gemini_answer_model", "requested-name")
+    monkeypatch.setattr(settings, "gemini_answer_thinking", "high")
+    fields = {}
+
+    def chunks():
+        yield "有班。"
+        fields.update(model_version="returned-name", thinking_tokens=37, other="ignore-me")
+
+    streams = iter([AnswerStream(chunks(), fields), iter(["有班。"])])
+    run([QUESTION], PAYLOADS, out=tmp_path, runs=2, max_calls=2, stream_fn=lambda _: next(streams))
+    monkeypatch.setattr(settings, "gemini_answer_model", "later-name")
+    rescore(tmp_path / "results.json", out=tmp_path / "again")
+    for out in (tmp_path, tmp_path / "again"):
+        report = json.loads((out / "results.json").read_text(encoding="utf-8"))
+        assert (report["requested_model"], report["requested_thinking"]) == ("requested-name", "high")
+        assert [(r["model_version"], r["thinking_tokens"]) for r in report["records"]] == [
+            ("returned-name", 37), (None, None)]
+        assert "ignore-me" not in str(report)
+        summary = (out / "summary.md").read_text(encoding="utf-8")
+        assert all(word in summary for word in ("requested-name", "high", "returned-name", "mismatch"))
 
 
 def test_runs_check_every_answer_and_stop_at_the_call_cap(tmp_path):
@@ -270,6 +340,8 @@ def test_a_bad_rescore_file_is_a_setup_error(tmp_path):
         {**record, "answer": ["not", "text"]}, {**record, "context": {**context, "extra": 1}},
         {**record, "context": {**context, "allowed_urls": 5}}, {**record, "context": {**context, "unstated_values": ["x"]}},
         {**record, "context": {**context, "prompt_keys": [5]}}, {**record, "context": {**context, "lang": "fr"}},
+        {**record, "context": {**context, "extra_codes": "CS 5001"}},
+        {**record, "context": {**context, "schedule_url": []}},
         {**record, "context": {**context, "has_rmp_data": "yes"}}, {**record, "run": "1"}, {**record, "run": True},
         {key: value for key, value in record.items() if key != "answer"},  # Leftover checks, nothing to recheck.
     ]
@@ -336,6 +408,65 @@ def test_main_dry_run_uses_only_tagged_get_requests(tmp_path, monkeypatch):
     assert seen and all(entry == ("GET", "tag-1", "neu-compass-answer-eval/1") for entry in seen)
     assert len(seen) == len({cid for question in DEFAULT_QUESTIONS for cid in question["course_ids"]})
     assert json.loads((tmp_path / "results.json").read_text(encoding="utf-8"))["model_calls"] == 0
+
+
+# New CLI option. The checker regressions above also run on the previous CLI.
+# 中文：以下用例需要新课表参数，上面的检查器回归用例可在旧版运行。
+@pytest.mark.parametrize("bad", [None, "broken", "{}"])
+def test_bad_class_schedule_stops_before_fetch(tmp_path, monkeypatch, bad):
+    path = tmp_path / "schedule.json"
+    if bad is not None:
+        path.write_text(bad, encoding="utf-8")
+    monkeypatch.setattr(httpx, "Client", lambda **kwargs: pytest.fail("unexpected request"))
+    assert main(["--api-base", CATALOG, "--out", str(tmp_path / "out"),
+                 "--class-schedule", str(path), "--dry-run"]) == 2
+
+
+def test_schedule_run_shares_one_day_and_keeps_the_schedule_for_rescore(tmp_path, monkeypatch):
+    import hashlib
+    from datetime import date
+    from unittest.mock import Mock
+
+    from llm.prompts import chat_v4
+    from rag import class_schedule
+    from tests.test_class_schedule_api import SCHEDULE, write
+
+    today = Mock(return_value=date(2027, 1, 2))
+    monkeypatch.setattr(class_schedule, "boston_today", today)
+    monkeypatch.setattr(chat_v4, "boston_today", today)
+    path = tmp_path / "schedule.json"
+    write(path)
+    questions = tmp_path / "questions.json"
+    question = {**QUESTION, "query": "EECE 5644 和 CS 9999 呢？", "asked_codes": ["EECE 5644", "CS 9999"]}
+    questions.write_text(json.dumps([question, {**QUESTION, "qid": "Q2"}]), encoding="utf-8")
+    fake_api(monkeypatch)
+    fake_model(monkeypatch, ["EECE 5644、CS 9999，见 " + SCHEDULE["source_url"], PLAIN])
+    out = tmp_path / "out"
+    args = ["--api-base", CATALOG, "--questions", str(questions), "--runs", "1"]
+    assert main([*args, "--out", str(out), "--class-schedule", str(path)]) == 0
+    today.assert_called_once_with()
+    for qid in ("Q1", "Q2"):
+        prompt = (out / "prompts" / f"{qid}.txt").read_text(encoding="utf-8")
+        facts = json.loads(prompt.split("# Class schedule (JSON DATA)\n")[1].split("\n")[0])
+        assert facts["today"] == "2027-01-02"
+        assert list(facts.get("asked_for", {})) == (["EECE 5644"] if qid == "Q1" else [])
+        course = json.loads(prompt.split("# Courses found (JSON DATA)\n")[1].split("\n\nAnswer:")[0])[0]
+        assert "11:45" in course["class_schedule"]["boston"]
+        assert not {"term", "delivery_mode"}.intersection(course["answer_evidence"]["missing_fields"])
+    again = tmp_path / "again"
+    assert main(["--rescore", str(out / "results.json"), "--out", str(again)]) == 0
+    for folder in (out, again):
+        report = json.loads((folder / "results.json").read_text(encoding="utf-8"))
+        record = report["records"][0]
+        assert record["checks"]["course_codes_outside_evidence"] == ["CS 9999"]
+        assert "fetch_date" not in record["checks"]["caveats_missing"]
+        assert "class_schedule" in record["context"]["prompt_keys"]
+        assert record["context"]["schedule_url"] == SCHEDULE["source_url"]
+        info = report["class_schedule"]
+        assert (info["sha256"], info["term"], info["checked_on"]) == (
+            hashlib.sha256(path.read_bytes()).hexdigest(), "Spring 2027", SCHEDULE["checked_on"])
+        summary = (folder / "summary.md").read_text(encoding="utf-8")
+        assert all(info[key] in summary for key in ("sha256", "term", "checked_on"))
 
 
 def test_default_questions_are_well_formed():

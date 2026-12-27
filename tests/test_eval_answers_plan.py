@@ -249,8 +249,10 @@ def test_plan_questions_pin_the_versions_after_seed_imports():
         assert plan["review_status"] == "source_checked", question["qid"]
 
 
-def test_the_flag_builds_the_plan_prompts_like_chat(tmp_path, monkeypatch):
+@pytest.mark.parametrize("with_schedule", [False, True], ids=["original", "new-class-schedule-option"])
+def test_the_flag_builds_the_plan_prompts_like_chat(tmp_path, monkeypatch, with_schedule):
     from scripts.eval_answers_live import main  # noqa: PLC0415
+    from tests.test_class_schedule_api import write
 
     chosen = selection(PLAN)
     questions = write_questions(tmp_path / "questions.json", [
@@ -258,8 +260,13 @@ def test_the_flag_builds_the_plan_prompts_like_chat(tmp_path, monkeypatch):
     api = FakeApi([PLAN, {**copy.deepcopy(PLAN), "plan_id": "cs-ms-boston-2026-2027-align", "pathway": "align"}])
     use_api(monkeypatch, api)
     out = tmp_path / "out"
+    options = []
+    if with_schedule:
+        path = tmp_path / "schedule.json"
+        write(path)
+        options = ["--class-schedule", str(path)]
     assert main(["--api-base", "http://api.test", "--out", str(out), "--questions", str(questions),
-                 "--plan-questions", "--dry-run"]) == 0
+                 "--plan-questions", "--dry-run", *options]) == 0
     assert sorted(path.name for path in (out / "prompts").glob("*.txt")) == ["P1.txt"]
     assert sorted({path for _, path in api.requests if path.startswith("/programs/")}) == ["/programs/cs-ms"]
     prompt = (out / "prompts" / "P1.txt").read_text(encoding="utf-8")
@@ -274,6 +281,11 @@ def test_the_flag_builds_the_plan_prompts_like_chat(tmp_path, monkeypatch):
     context = json.loads((out / "prompts" / "P1.context.json").read_text(encoding="utf-8"))
     assert context["course_codes"] == ["CS 5800", "CS 5010"]  # The retrieved courses only.
     assert set(context["plan_codes"]) == rule_codes(PLAN["requirements"])
+    if with_schedule:
+        assert "CS 5800" in block["class_times"] and "CS 5010" in block["last_ran"]
+        assert {"class_schedule", "class_times", "last_ran", "schedule_url"} <= set(context["prompt_keys"])
+    else:
+        assert "class_times" not in block and "class_schedule" not in records[0]
 
 
 def test_the_plan_courses_are_not_listed_outside_the_evidence_while_other_codes_still_are(tmp_path, monkeypatch):
@@ -391,6 +403,49 @@ def test_notices_are_read_alone_when_the_no_plan_section_follows():
     context_from_chat({"results": [], "notices": notices}, prompt, "zh")
     with pytest.raises(ValueError, match="prompt/meta notice mismatch"):
         context_from_chat({"results": [], "notices": []}, prompt, "zh")
+
+
+@pytest.mark.parametrize("part", ["links", "keys", "courses"])
+def test_route_checks_use_only_the_visible_schedule_and_plan_data(part):
+    from eval.answer_checks import check_answer
+    from eval.route_eval import context_from_chat
+    from llm.prompts.chat_v4 import build_prompt
+    from schemas.class_schedule import ClassSchedule
+    from tests.test_class_schedule_api import PLAN as open_plan, SCHEDULE
+
+    question = "CS 9999, EECE 5644 and CS 9876?"
+    prompt = build_prompt(question, [], plan=open_plan, schedule=ClassSchedule.model_validate(SCHEDULE),
+                          asked_codes=["EECE 5644", "CS 9876"])
+    plan = json.loads(plan_block(prompt))
+    # Make each source observable even when the real plan would repeat a code in two places.
+    # 中文：让每处各有一个独有课号，避免重复出现掩盖漏读。
+    groups = plan["rules"]["all_of"][1]["any_of"][1]["select"]["classes"]
+    groups["online_only"] = "CS 7991, CS 7992"
+    plan["class_times"] = {"CS 7993": {"name": "See CS 9001"}}
+    plan["last_ran"] = {"CS 7994": "Spring 2026"}
+    prompt = prompt.replace(plan_block(prompt), json.dumps(plan))
+    context = context_from_chat({"results": []}, prompt, "en")
+    if part == "links":
+        from dataclasses import replace
+
+        context = replace(context, allowed_urls=frozenset({CATALOG}), fetch_date_relevant=True)
+        url = SCHEDULE["source_url"]
+        for link in (url, f"[NEU class schedule]({url})"):
+            result = check_answer(link, context)
+            assert result["links"][0]["allowed_target"] and not result["links_fail"]
+            assert "fetch_date" not in result["caveats_missing"]
+            assert "fetch_date" in check_answer(f"{link} {CATALOG}", context)["caveats_missing"]
+        for wrong in (url + "/", url + "?other", url.upper()):
+            assert check_answer(wrong, context)["links_fail"]
+        plain = context_from_chat({"results": []}, build_prompt(question, []), "en")
+        assert check_answer(url, plain)["links_fail"]
+    elif part == "keys":
+        for key in ("selection_source", "also_by_prefix_or_range", "boston_and_online", "checked_on", "asked_for"):
+            assert check_answer(key, context)["ids_fail"], key
+    else:
+        assert set(context.plan_codes) == {"CS 5010", "CS 7999", "AAI 6600", "CS 5002"}
+        answer = f"{question} CS 9001, DS 5230A, CS 5870, CS 7991, CS 7992, CS 7993, CS 7994"
+        assert check_answer(answer, context)["course_codes_outside_evidence"] == ["CS 9001", "CS 9876", "CS 9999"]
 
 
 def test_a_plan_question_needs_the_flag_and_a_plan_run_needs_a_plan(tmp_path, monkeypatch):

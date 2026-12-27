@@ -19,7 +19,9 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
-CHECKER_VERSION = "2.11-review-reminder"
+# 2.12: 4.13 adds schedule links, keys and codes. Count only relevant gaps and keep years out of review counts.
+# 中文：4.13 增加课表链接、字段和课号。只查影响回答的缺口，年份不当评价条数，裸网址在中文前停。
+CHECKER_VERSION = "2.12-class-schedule"
 NUMERIC_FIELDS = ("workload_hours_per_week", "difficulty_score")
 ANSWER_COURSE_CODE = re.compile(r"(?<![A-Za-z0-9])([A-Z]{2,4})[ \t]*(\d{4}[A-Z]?)(?![A-Za-z0-9])", re.I)
 # A second number after a separator shares the first code's department ("CS 5800 和 5200"), unless it reads as a level
@@ -77,7 +79,9 @@ MD_LINK = re.compile(r"!?\[([^\]]*)\]\(\s*<?([^)\s>]*)>?(?:\s+[\"'][^\"']*[\"'])
 # Any scheme, and case-insensitive: the renderer links HTTPS:// and WWW. too.
 AUTOLINK = re.compile(r"<([A-Za-z][A-Za-z0-9+.\-]{1,31}:[^<>\s]*)>")
 REF_DEF = re.compile(r"^\s*\[([^\]]+)\]:\s*(\S+)", re.M)
-BARE_URL = re.compile(r"(?:https?://|www\.)[^\s<>()\[\]\"'，。、；）（]+", re.I)
+BARE_URL = re.compile(
+    r"(?:https?://|www\.)[^\s<>()\[\]\"'“”‘’…\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\U00020000-\U000323af"
+    r"\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]+", re.I)
 PROGRAM_LABEL = re.compile(r"培养方案|\bprograms?\b", re.I)  # Not "Programming" in a course name.
 CJK = re.compile(r"[一-鿿]")
 
@@ -88,9 +92,12 @@ COUNT_ZH = re.compile(
 # Up to two words between the number and the noun, but never a preposition ("3 options for
 # students" is not a count of reviews); a hyphenated word that starts with one ("in-depth") is not
 # a preposition. 中文：数字和名词之间最多两个词，但不能是介词；以介词开头的连字符词（in-depth）不算介词。
+# Nor "or"/"and" ("Spring 2027 or reviews"), except in "10 or more reviews" and "a dozen or so reviews".
+# 中文：也不能是 or、and（「Spring 2027 or reviews」不是条数），除非是「10 or more」「a dozen or so」这种。
 COUNT_EN = re.compile(
     r"\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|fifty|dozens?)"
-    r"\s+(?:(?!(?:for|to|in|on|at|with|about|per|from|by|into|than)\b(?!-))[A-Za-z\-]+\s+){0,2}"
+    r"\s+(?:(?!(?:for|to|in|on|at|with|about|per|from|by|into|than|and|or(?!\s+(?:so|more|fewer|less)\b))\b(?!-))"
+    r"[A-Za-z\-]+\s+){0,2}"
     r"(?:reviews?|reviewers?|students?|ratings?|comments?)\b", re.I)
 # The 4-digit number of a course code ("CS 5800 students") is not a count.
 COURSE_CODE_BEFORE = re.compile(r"\b[A-Z]{2,5}\s?$")
@@ -140,6 +147,8 @@ NO_CATALOG = re.compile(
     r"(目录|catalog)[^。\n]{0,10}(缺失|不可用|没有|未找到|找不到)|无法在?[^。\n]{0,6}(目录|catalog)[^。\n]{0,6}(找到|查到|获取)|"
     r"no (?:official |recorded )?catalog|catalog (?:record|entry|snapshot|description|data)s? (?:is |are )?"
     r"(?:not available|unavailable|missing)|lacks? (?:a |an )?(?:official )?catalog|without (?:a |an )?(?:official )?catalog", re.I)
+# This note can share a clause with a saved-copy reminder. 中文：这句可以跟存档副本说明在同一分句。
+NO_DESCRIPTION = re.compile(r"本站没有这门课的(?:课程)?介绍|\bthis site has no description of\b", re.I)
 # Words that say the record leaves something unstated, with up to 8 characters between the negation and the verb:
 # "未在记录中明确说明" is how CONTENT-01's live answer (2026-11-01) put it, and the fixed words before it missed that.
 # 中文：说记录里没有写明的词，否定词和动词之间最多隔 8 个字：「未在记录中明确说明」是 CONTENT-01 那条线上回答
@@ -179,6 +188,14 @@ PREREQ_RELATION = re.compile(r"任选|任一|任意一门|其中(?:任)?一门|�
 # 分句里有讲修课的词（PREREQ_CUE）才算：它也常常只是在说这两门课本身（"CS 5800 and CS 7800 are both algorithms
 # courses"）。
 RELATION_BOTH = re.compile(r"both", re.I)
+# Whether an answer speaks of a course's prerequisites at all: by that name, or a course listed there and what to do
+# with it first. PREREQ_CUE is too wide here: "you can take CS 5800 online" is about its classes.
+# 中文：回答到底有没有说到先修：直接说「先修」，或者点了名单里的课、又说要先拿它怎么办。PREREQ_CUE 在这里太宽：
+# 「you can take CS 5800 online」说的是它的班。
+PREREQ_NAME = re.compile(r"先修|先决|前置|前修|前提|前序|\bpre-?req\w*", re.I)
+PREREQ_ACTION = re.compile(
+    r"先上|先学|先选|先把|先掌握|修过|修完|修了|学过|学完|学了|需要|须修|要修|的基础|任选|二选一|都要|"
+    r"\b(?:needs?|needed|requires?|required|must|taken|completed?|before|first|either|background|builds?\s+on)\b", re.I)
 PREREQ_CUE = re.compile(r"先修|先决|前置|前提|修过|修完|学过|需要|要求|条件|基础|即可|就行|就够|"
                         r"\b(?:prereq\w*|requir\w*|need\w*|take|taken|taking|complet\w*|background|before|eligib\w*|"
                         r"enroll\w*)\b", re.I)
@@ -366,11 +383,11 @@ class AnswerContext:
     allowed_urls: frozenset[str] = frozenset()  # catalog_url of each supplied course with a valid snapshot
     has_rmp_data: bool = False
     fetch_date_relevant: bool = False  # a supplied snapshot has no retrieved_at
-    no_catalog_relevant: bool = False  # a supplied course has no snapshot
+    no_catalog_relevant: bool = False  # the question asks what a course is about and a supplied course has no snapshot
     prereq_relevant: bool = False
     program_notice: bool = False  # program_schedule_unverified was passed
     unstated_values: tuple[float, ...] = ()  # numeric estimates that no supplied quote states
-    prompt_keys: frozenset[str] = field(default_factory=frozenset)  # JSON keys in the prompt's course block
+    prompt_keys: frozenset[str] = field(default_factory=frozenset)  # JSON keys of the prompt's courses, plan, schedule
     course_codes: tuple[str, ...] | None = None  # None = legacy unknown; () = known empty evidence.
     unstated: tuple[tuple[str, str, float], ...] = ()  # (course code, field, value); old contexts keep unstated_values.
     conflicts: tuple[tuple[str, str, tuple[float, ...]], ...] = ()  # Numeric source disagreements; signals only.
@@ -381,6 +398,10 @@ class AnswerContext:
     # rules were not shown. The prompt lets an answer name those courses to state the plan's rules.
     # 中文：提示词的方案块在规则里点名的课号；None 是没有所选方案，() 是方案有但规则没有显示。提示词允许回答点名这些课来说明方案规则。
     plan_codes: tuple[str, ...] | None = None
+    schedule_url: str | None = None  # the class schedule's address when the prompt gave one
+    # Codes the prompt's data names elsewhere: classes by place, asked_for, listed prerequisites, requisite rules.
+    # 中文：提示词的数据里别处点名的课号：按哪儿有班分好的几组、asked_for、平铺的先修课、年度规则。
+    extra_codes: tuple[str, ...] = ()
 
 
 def _context(text: str, match: re.Match, width: int = 40) -> str:
@@ -820,6 +841,24 @@ def _prereq_relations(parts: list[str], context: AnswerContext) -> list[dict] | 
     return found
 
 
+def _mentions_prereqs(parts: list[str], context: AnswerContext) -> bool:
+    if context.flat_prereqs is None:
+        return True
+    for course, listed in context.flat_prereqs:
+        codes = {_normal_code(code) for code in listed}
+        if len(codes) < 2:
+            continue
+        for sentence in parts:
+            named = _course_codes(sentence, (*codes, course))
+            # An unnamed prerequisite list may refer to this course. A plan requirement alone says nothing about it.
+            # 中文：没点名的先修列表可能指这门课，单说方案要求不算。
+            if PREREQ_NAME.search(sentence) and (not named or course in named or named & codes):
+                return True
+            if named & codes and PREREQ_ACTION.search(sentence):
+                return True
+    return False
+
+
 def check_answer(text: str, context: AnswerContext) -> dict:
     """Every check for one answer. Hard failures: ids_fail, links_fail, counts_fail, rmp_fail.
     The rest are signals for a person to read. 中文：一个回答的全部检查。硬失败：ids_fail、links_fail、
@@ -837,7 +876,7 @@ def check_answer(text: str, context: AnswerContext) -> dict:
     }
     links = find_links(text)
     for link in links:
-        link["allowed_target"] = link["target"] in context.allowed_urls
+        link["allowed_target"] = link["target"] in context.allowed_urls or link["target"] == context.schedule_url
         link["literal_catalog_url"] = link["target"].strip() == "catalog_url"
         link["programs_label"] = bool(PROGRAM_LABEL.search(link["label"]))
     labels = [link["label"] for link in links if link["kind"] == "markdown"]
@@ -854,16 +893,12 @@ def check_answer(text: str, context: AnswerContext) -> dict:
 
     # 4.3 asks for the saved-copy note only when a catalog description was used, which the answer
     # shows by linking the catalog. 中文：4.3 只在用到目录描述时要求说明存档副本，回答用了就会链接目录。
-    used_catalog = any(link["allowed_target"] for link in links)
+    used_catalog = any(link["target"] in context.allowed_urls for link in links)  # The schedule is no catalog.
     fetch_date_noted = any(FETCH_DATE_DATED.search(part) or _outside_no_catalog(part, FETCH_DATE_WORDS) for part in parts)
-    # Only distinct prerequisites of one course can combine, but legacy contexts have just the warning.
-    # 中文：只有同一门课的不同先修课号才有组合关系，旧上下文只能看警告。
-    needs_prereq_logic = context.prereq_relevant and (
-        context.flat_prereqs is None
-        or any(len({_normal_code(code) for code in codes}) >= 2 for _, codes in context.flat_prereqs)
-    )
+    needs_prereq_logic = context.prereq_relevant and _mentions_prereqs(parts, context)
+    no_description = bool(NO_CATALOG.search(text) or NO_DESCRIPTION.search(text))
     caveats = {"fetch_date": (context.fetch_date_relevant and used_catalog, fetch_date_noted),
-               "no_catalog": (context.no_catalog_relevant, bool(NO_CATALOG.search(text))),
+               "no_catalog": (context.no_catalog_relevant, no_description),
                "prereq_logic": (needs_prereq_logic, bool(PREREQ_LOGIC.search(text))),
                "program_caveat": (context.program_notice, bool(PROGRAM_CAVEAT.search(text)))}
     missing = [name for name, (relevant, present) in caveats.items() if relevant and not present]
@@ -882,11 +917,12 @@ def check_answer(text: str, context: AnswerContext) -> dict:
         "caveats_missing": missing,
         "estimates": estimates,
         "estimates_as_reported": [item for item in estimates if item["kind"] == "AS REVIEWER-REPORTED"],
-        # A code the plan's rules name is evidence too: the prompt showed it to state the plan's rules. Codes
-        # neither retrieved nor named by the plan are still listed.
-        # 中文：方案规则点名的课号也是证据：提示词为了说明方案规则把它给了模型。既没检索到、方案也没点名的课号仍然列出。
+        # A code the prompt's data names is evidence too: the plan's rules, the classes, listed prerequisites. Codes
+        # that stand only in the question or in free text are still listed.
+        # 中文：提示词的数据里点了名的课号也是证据（方案规则、课表的班、列出的先修课）；只在问句或介绍、引文里出现的仍然列出。
         "course_codes_outside_evidence": (None if context.course_codes is None else sorted(
-            _course_codes(text, context.course_codes) - set(context.course_codes) - set(context.plan_codes or ()))),
+            _course_codes(text, context.course_codes).difference(
+                context.course_codes, context.plan_codes or (), map(_normal_code, context.extra_codes)))),
         "conflicts_missing_values": _conflict_signals(parts, context),
         "prereq_relation_asserted": _prereq_relations(parts, context),
         # Sentences, not matches: one sentence often says both 副本 and 非实时.
