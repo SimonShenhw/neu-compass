@@ -62,12 +62,13 @@ def test_rescue_prompt_includes_query() -> None:
     assert "REJECT" in RESCUE_PROMPT_TEMPLATE
 
 
-def test_rescue_prompt_does_not_count_time_and_place_against_a_question() -> None:
-    """Without this the model refused this very question as campus business (ADR-0019, 2026-12-26). Checked on what is
-    sent, not on the template."""
+def test_rescue_prompt_does_not_count_time_and_place_against_a_question(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without this the model refused this very question as campus business (ADR-0019, 2026-12-26). Checked on what
+    goes to the model, the way the site calls it, not on the template."""
     sent: list[str] = []
+    monkeypatch.setattr("rag.hyde.generate_text", lambda prompt, **_: sent.append(prompt) or "A course on it.")
     question = "network security, no fridays pls"
-    assert rescue_expand(question, generate_fn=lambda p: sent.append(p) or "A course on network security.")
+    assert rescue_expand(question) == "A course on it."
     before, verdicts = sent[0].split("- If NO")
     assert "Judge only what they want to learn." in before
     for condition in ("next term", "evenings", "no Fridays", "once a week", "online", "in person", "a campus",
