@@ -266,6 +266,11 @@ def test_a_hyphenated_word_that_starts_with_a_preposition_is_not_one():
     ("10 or more reviews say so", True),
     ("a dozen or so reviews", True),
     ("five or fewer students said so", True),
+    ("The professor has ten or fifteen reviews.", True),
+    ("between ten and fifteen reviews", True),
+    ("about forty reviews", True),
+    ("a hundred reviews", True),
+    ("3 credits and reviews", False),
 ])
 def test_conjunctions_do_not_connect_a_count_to_its_noun(text, fail):
     assert check_answer(text, AnswerContext(lang="en"))["counts_fail"] is fail
@@ -275,6 +280,17 @@ def test_conjunctions_do_not_connect_a_count_to_its_noun(text, fail):
 def test_bare_link_stops_before_chinese(tail):
     target = CATALOG + "?term=2027"
     result = check_answer(target + tail, ZH)
+    assert result["links_fail"] and [link["target"] for link in result["links"]] == [target]
+
+
+def test_the_catalog_link_counts_when_chinese_follows_it():
+    result = check_answer(CATALOG + "请看这里", ZH)
+    assert not result["links_fail"] and [link["target"] for link in result["links"]] == [CATALOG]
+
+
+@pytest.mark.parametrize("target", ["https://例子.测试/path", "www.例子.com/path"])
+def test_a_link_to_a_chinese_host_is_still_seen(target):
+    result = check_answer(f"见 {target}，还有", ZH)
     assert result["links_fail"] and [link["target"] for link in result["links"]] == [target]
 
 
@@ -359,6 +375,7 @@ FLAT_EN = AnswerContext(lang="en", allowed_urls=frozenset({CATALOG}), prereq_rel
     (FLAT_ZH, "先上 CS 5800 才能选这门课。", True),
     (FLAT_EN, "Either one works: CS 5800, CS 7800.", True),
     (FLAT_ZH, "选这门课的前提是修了 CS 5800 和 CS 7800。", True),
+    (FLAT_ZH, "CS 6140 的前提课：CS 5800、CS 7800。", True),
     (FLAT_ZH, "建议先把 CS 5800、CS 7800 学了再来。", True),
     (FLAT_EN, "It builds on CS 5800 and CS 7800.", True),
     (FLAT_ZH, "CS 5800 讲算法基础，春季有班。", False),

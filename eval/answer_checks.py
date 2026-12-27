@@ -79,9 +79,11 @@ MD_LINK = re.compile(r"!?\[([^\]]*)\]\(\s*<?([^)\s>]*)>?(?:\s+[\"'][^\"']*[\"'])
 # Any scheme, and case-insensitive: the renderer links HTTPS:// and WWW. too.
 AUTOLINK = re.compile(r"<([A-Za-z][A-Za-z0-9+.\-]{1,31}:[^<>\s]*)>")
 REF_DEF = re.compile(r"^\s*\[([^\]]+)\]:\s*(\S+)", re.M)
+# A bare address ends where Chinese text begins, as on the page; a host that is Chinese itself is read to its end.
+# 中文：裸网址读到中文就停，跟网页一样；域名本身就是中文的，照旧读到底。
 BARE_URL = re.compile(
-    r"(?:https?://|www\.)[^\s<>()\[\]\"'“”‘’…\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\U00020000-\U000323af"
-    r"\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]+", re.I)
+    r"(?:https?://|www\.)(?:[^\s<>()\[\]\"'“”‘’…\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\U00020000-\U000323af"
+    r"\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]+|[^\s<>()\[\]\"'，。、；）（]+)", re.I)
 PROGRAM_LABEL = re.compile(r"培养方案|\bprograms?\b", re.I)  # Not "Programming" in a course name.
 CJK = re.compile(r"[一-鿿]")
 
@@ -95,7 +97,8 @@ COUNT_ZH = re.compile(
 # Nor "or"/"and" ("Spring 2027 or reviews"), except in "10 or more reviews" and "a dozen or so reviews".
 # 中文：也不能是 or、and（「Spring 2027 or reviews」不是条数），除非是「10 or more」「a dozen or so」这种。
 COUNT_EN = re.compile(
-    r"\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|fifty|dozens?)"
+    r"\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|"
+    r"twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|dozens?)"
     r"\s+(?:(?!(?:for|to|in|on|at|with|about|per|from|by|into|than|and|or(?!\s+(?:so|more|fewer|less)\b))\b(?!-))"
     r"[A-Za-z\-]+\s+){0,2}"
     r"(?:reviews?|reviewers?|students?|ratings?|comments?)\b", re.I)

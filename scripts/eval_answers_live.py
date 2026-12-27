@@ -535,11 +535,16 @@ def build_case(question: dict, payloads: dict[str, dict], *, plans: dict[str, tu
     from rag.answer_evidence import build_plan_context, course_answer_evidence  # noqa: PLC0415
     from rag.class_schedule import boston_today  # noqa: PLC0415
     from rag.retriever import SearchHit  # noqa: PLC0415
+    from schemas.program_scope import resolve_scope  # noqa: PLC0415
+    from schemas.unlisted_program import NOTICE  # noqa: PLC0415
 
     selection = question.get("plan")
     if selection is not None and not plans:
         raise ValueError(f"question {question['qid']}: a plan question needs its plan resolved first")
     plan, program_name, prefix = plans[selection["plan_id"]] if selection is not None else (None, None, None)
+    # A plain course search gets no program block. 中文：只是搜课的问句，没有本问项目块。
+    if prefix is not None and resolve_scope(question["query"], selected_program=prefix).action in ("search", "filter"):
+        prefix = None
     parts = {course_id: course_parts(payloads[course_id]) for course_id in question["course_ids"]}
     hits = [SearchHit(course=course, score=1.0) for course, _, _ in parts.values()]
     # /chat marks the unverified seed only on the legacy path, never when it answers from a checked plan.
@@ -553,7 +558,8 @@ def build_case(question: dict, payloads: dict[str, dict], *, plans: dict[str, tu
     today = today or boston_today()
     placements = build_plan_context(plan, [hit.course for hit in hits]) if plan is not None else None
     prompt = build_prompt(question["query"], hits, history=None, evidence=evidence,
-                          retrieval_mode=question["route"], notices=question["notices"], plan=plan,
+                          retrieval_mode=question["route"], plan=plan,
+                          notices=[code for code in question["notices"] if code != NOTICE],  # The page says that one.
                           plan_context=placements, program_name=program_name, program_prefix=prefix,
                           plan_origin=question.get("plan_origin", "student"), schedule=schedule, today=today,
                           asked_codes=question.get("asked_codes", ()))

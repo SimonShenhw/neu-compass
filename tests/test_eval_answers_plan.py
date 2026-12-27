@@ -405,6 +405,22 @@ def test_notices_are_read_alone_when_the_no_plan_section_follows():
         context_from_chat({"results": [], "notices": []}, prompt, "zh")
 
 
+def test_the_notice_the_page_shows_itself_stays_out_of_the_prompt_like_chat():
+    from eval.route_eval import context_from_chat
+    from schemas.unlisted_program import NOTICE
+    from scripts.eval_answers_live import build_case
+
+    question = {**plan_question(selection(PLAN)), "notices": [NOTICE, "program_schedule_unverified"]}
+    del question["plan"]
+    payload = course_payload("neu-cs-5800")
+    prompt, _ = build_case(question, {"neu-cs-5800": payload})
+    assert NOTICE not in prompt and "program_schedule_unverified" in prompt
+    results = [{"course_id": "neu-cs-5800", "answer_evidence": payload["answer_evidence"]}]
+    context_from_chat({"results": results, "notices": question["notices"]}, prompt, "zh")
+    with pytest.raises(ValueError, match="prompt/meta notice mismatch"):
+        context_from_chat({"results": results, "notices": [NOTICE]}, prompt, "zh")
+
+
 @pytest.mark.parametrize("part", ["links", "keys", "courses"])
 def test_route_checks_use_only_the_visible_schedule_and_plan_data(part):
     from eval.answer_checks import check_answer
@@ -536,6 +552,21 @@ def test_a_plan_prompt_names_the_answer_program_and_how_the_plan_was_chosen_like
         program = json.loads(prompt.split(PROGRAM_HEADER, 1)[1].split("\n", 2)[1])
         assert program == {"prefix": "CS", "program_name": PROGRAM_NAMES["cs-ms"]}, qid
         assert json.loads(plan_block(prompt))["selection_source"] == _PLAN_SOURCES[origin], qid
+
+
+@pytest.mark.parametrize("query, shown", [
+    ("按我选的方案，CS 5800 算在哪一组要求里？", True),
+    ("按我选的 Align 方案，CS 5002 和 CS 5800 各自算在哪一部分要求里？", True),  # The page's plan settles the pathway.
+    ("CS 5800 难不难？", False),
+    ("What is CS 5800 about?", False),
+])
+def test_a_plain_course_search_gets_no_program_block_like_chat(query, shown):
+    from scripts.eval_answers_live import build_case  # noqa: PLC0415
+
+    plans = {PLAN["plan_id"]: (_plan(PLAN), PROGRAM_NAMES["cs-ms"], "CS")}
+    question = {**plan_question(selection(PLAN)), "query": query}
+    prompt, _ = build_case(question, {"neu-cs-5800": course_payload("neu-cs-5800")}, plans=plans)
+    assert (PROGRAM_HEADER in prompt) is shown and plan_block(prompt) != "null"
 
 
 def test_a_plan_answered_from_its_rules_carries_no_seed_warning_like_chat():
