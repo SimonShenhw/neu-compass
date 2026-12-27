@@ -26,11 +26,11 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   // Each test in both window sizes, but for the flows and the build's own checks, once on the desktop, and the phone's
-  // menu, on the phone.
+  // menu and what a touch screen changes, on the phone.
   projects: [
     {
       name: 'desktop',
-      testIgnore: ['**/menu.e2e.ts'],
+      testIgnore: ['**/menu.e2e.ts', '**/touch.e2e.ts'],
       use: { browserName: 'chromium', viewport: { width: 1440, height: 900 } },
     },
     {

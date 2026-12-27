@@ -1,4 +1,5 @@
 import type { ChatEvent, ChatFailure, ScopeConfirmation } from '../api/chat';
+import { STREAM_MESSAGES } from '../api/chatStream';
 import type { ChatRequest } from '../api/chatStream';
 import { parseChatMeta } from './chatMeta';
 import type { ParsedMeta } from './chatMeta';
@@ -45,6 +46,13 @@ export function newTurn(
 }
 export const isRunning = (turn: Turn) =>
   turn.status === 'waiting' || turn.status === 'answering';
+export const INCOMPLETE = '回答流未完整结束；仅保留部分内容，请稍后手动重试。';
+// The client's own sentences say that part of the answer is kept. With no word of it here, nothing is.
+const SAY_KEPT: readonly string[] = Object.values(STREAM_MESSAGES);
+const stoppedWith = (turn: Turn, message: string) =>
+  turn.text === '' && SAY_KEPT.includes(message)
+    ? '回答没有送到，请稍后重新提问。'
+    : message;
 export function turnReducer(turn: Turn, event: ChatEvent): Turn {
   if (turn.status === 'waiting' && event.type === 'meta')
     return { ...turn, status: 'answering', meta: parseChatMeta(event.meta) };
@@ -54,17 +62,22 @@ export function turnReducer(turn: Turn, event: ChatEvent): Turn {
     return {
       ...turn,
       status: 'stopped',
-      error: { errorType: event.errorType, message: event.message },
+      error: {
+        errorType: event.errorType,
+        message: stoppedWith(turn, event.message),
+      },
     };
   if (event.type === 'done')
     return { ...turn, status: 'done', receipt: event.feedback };
   return turn;
 }
-export const INCOMPLETE = '回答流未完整结束；仅保留部分内容，请稍后手动重试。';
 export function incompleteTurn(turn: Turn): Turn {
   return {
     ...turn,
     status: 'stopped',
-    error: { errorType: 'incomplete_stream', message: INCOMPLETE },
+    error: {
+      errorType: 'incomplete_stream',
+      message: stoppedWith(turn, INCOMPLETE),
+    },
   };
 }

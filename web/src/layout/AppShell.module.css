@@ -9,6 +9,8 @@
   position: sticky;
   top: 0;
   height: 100dvh;
+  /* In a low window, a large phone held sideways, the sidebar is taller than this. */
+  overflow-y: auto;
   border-right: var(--border) solid var(--line);
 }
 .mainColumn {

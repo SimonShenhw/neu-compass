@@ -149,6 +149,8 @@ function Detail({
           value={courseShareUrl(code)}
           aria-label="这门课的链接"
           onFocus={(event) => event.currentTarget.select()}
+          // Again after the press: Safari has put the caret there by then.
+          onClick={(event) => event.currentTarget.select()}
         />
         <DetailText kind="note">{SHARE_NOTE}</DetailText>
       </DetailDisclosure>

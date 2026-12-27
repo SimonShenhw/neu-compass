@@ -1,4 +1,10 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -350,11 +356,14 @@ it('the share box gives the page’s address on the site, spelled from the cours
   expect(screen.getByText(SHARE_NOTE)).toBeVisible();
   // Focus selects the whole link, ready to copy (review B32).
   const field = box as HTMLInputElement;
+  const selected = () => [field.selectionStart, field.selectionEnd];
   act(() => field.focus());
-  expect([field.selectionStart, field.selectionEnd]).toEqual([
-    0,
-    field.value.length,
-  ]);
+  expect(selected()).toEqual([0, field.value.length]);
+  // Safari puts the caret where the press was, after focus has selected the link; the click that follows selects it
+  // again (bugs.webkit.org 22691).
+  field.setSelectionRange(3, 3);
+  fireEvent.click(field);
+  expect(selected()).toEqual([0, field.value.length]);
 });
 
 it.each([
