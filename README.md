@@ -137,7 +137,7 @@ HTTP API (FastAPI)  · Public:  https://api.neu-compass.me
     │     拿不准是哪个   → 409,让学生点一下
     │
     ├─→ query_normalizer → AliasRepository.resolve (v_course_lookup)
-    │     认得的课号或简称 → 过一遍筛选条件,直接返回 (matched_via='alias')
+    │     认得的课号或简称 → 过得了筛选条件,就直接返回 (matched_via='alias')
     │
     └─→ HybridRetriever: 取 10 个候选 [20],要的条数更多就取那么多 (ADR-0017)
           ├── 向量: bge-m3 → FAISS IndexIDMap
@@ -149,7 +149,7 @@ HTTP API (FastAPI)  · Public:  https://api.neu-compass.me
               ↓
             bge-reranker-v2-m3 给候选打分
               ↓
-            拒答门: 逻辑回归看重排分、向量分、BM25 分 (中文问句不看,换成一个固定的补偿)、
+            拒答门: 逻辑回归看重排分、向量分、BM25 分 (汉字过三成的问句不看,换成一个固定的补偿)、
               │     像不像不存在的课号 (ADR-0018) [只看重排的最高分,低于 0.05 就拒 (ADR-0016)]
               ├─→ P ≥ 0.4: 按 0.4·融合分 + 0.6·重排分 排序 (先做 Z-score,ADR-0015)
               │     → 前 k 门 (matched_via='hybrid')
@@ -252,7 +252,7 @@ uv run python scripts/probe_latency.py         # p50 ~40ms hybrid-only
 
 ### 起 API
 
-**一键启动(Windows + WSL2,v3.1 加)**。头一次用 `-Local -Pytorch`:不带参数的那条要先跑 `scripts/export_models_onnx.py --fp16` 导出模型,还要装好、配好 cloudflared:
+**一键启动(Windows + WSL2,v3.1 加)**。头一次用 `-Local -Pytorch`:不带参数的那条要先导出 ONNX 模型(见 [docs/tensorrt_runbook.md](docs/tensorrt_runbook.md)),还要装好、配好 cloudflared:
 
 ```cmd
 scripts\start_stack.bat              # uvicorn + cloudflared

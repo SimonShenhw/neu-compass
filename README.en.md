@@ -71,9 +71,9 @@ Query path (drawn with the live settings, see docker-compose.yml; where the code
               ↓
             bge-reranker-v2-m3 scores the candidates
               ↓
-            gate: logistic regression on the reranker, vector and BM25 scores (for a Chinese query a fixed term
-              │   stands in for BM25), and on whether the query looks like a course code that doesn't exist
-              │   (ADR-0018) [best reranker score under 0.05: reject (ADR-0016)]
+            gate: logistic regression on the reranker, vector and BM25 scores (a fixed term stands in for BM25
+              │   when over 30% of the query is Chinese characters), and on whether the query looks like a
+              │   course code that doesn't exist (ADR-0018) [best reranker score under 0.05: reject (ADR-0016)]
               ├─→ P ≥ 0.4: sort by 0.4·fusion + 0.6·reranker, as Z-scores (ADR-0015)
               │     → top k (matched_via='hybrid')
               ├─→ 0.05 ≤ P < 0.4 and not a course code: a small model says whether it asks for courses; if so,

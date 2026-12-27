@@ -7655,17 +7655,18 @@ R7 第一步上线后的线上验收（评审目录 `release_20261101/STEP1_BROW
 
 ### 修改文件
 
-- `README.md`、`README.en.md`、`docs/api_contract.md`、`docs/portfolio_metrics.md`、`web/README.md`，本文件第 70 节。
-- `scripts/init_db.py`、`scripts/rehearse_recovery.py`；测试 `tests/test_init_db.py`（新）、`tests/test_recovery_rehearsal.py`。
+- `README.md`、`README.en.md`、`docs/api_contract.md`、`docs/portfolio_metrics.md`、`docs/tensorrt_runbook.md`、`web/README.md`，本文件第 70 节。
+- `scripts/init_db.py`、`scripts/rehearse_recovery.py`；`api/main.py`、`scripts/start_stack.ps1` 只改报错提示里的一条命令；测试 `tests/test_init_db.py`（新）、`tests/test_recovery_rehearsal.py`。
 
 ### 审查里改的
 
 - 另一家的模型只读看了一遍，挑出 9 条，逐条复现，8 条属实，都改了：
-  - 架构图里几句说满了：要的课多于 10 门时候选也跟着多；拒答门对中文问句不看 BM25 分，换成固定的补偿；句子里提到院系不等于只在那个院系里搜；聊天有几种问法不走搜索或者不调模型。
+  - 架构图里几句说满了：要的课多于 10 门时候选也跟着多；汉字过三成的问句，拒答门不看 BM25 分，换成固定的补偿；句子里提到院系不等于只在那个院系里搜；聊天有几种问法不走搜索或者不调模型。
   - 投稿凑两个人，按的是审核以后的公司、岗位、学期，不是各人原来填的；每人每组只记一次功。
   - 快速开始里 Co-op 种子那步要的文件不进仓库，照着跑会停下：标成可选。「只补缺的表」也不准，删掉。指到线上评测脚本的那句默认会打到本机，去掉。
   - 剩下一条说请小模型再看的下限 0.05 还没上线，是照第 74 节写的时候说的；12-26 晚上已经上线。
 - 顺手把接口说明里两句写准（登录 cookie 写接口要同时有允许的来源和 `X-NEU-Compass: 1`；`Authorization` 里是别种凭证时回 401），本地一键启动头一次该带哪两个参数也写上。
+- 改完请它只看新改的地方，又挑出 5 条，都属实，都改了。4 条是说法不够准，1 条是真错：`scripts/export_models_onnx.py` 没有 `--fp16` 这个参数，仓库里四处原来就这么写（接口和启动脚本的报错提示，`docs/tensorrt_runbook.md` 两处），首页新加的那句照抄了。默认就是 fp16，去掉就对；同一份说明里 FP32 那条命令漏了 `--dtype fp32`，补上。
 
 ### 验证记录
 
@@ -7681,4 +7682,4 @@ R7 第一步上线后的线上验收（评审目录 `release_20261101/STEP1_BROW
 
 ### 发布状态
 
-不用部署：改的是文档和两个不在网站里跑的脚本。
+不用部署：改的是文档、报错提示里的一条命令和两个不在网站里跑的脚本。

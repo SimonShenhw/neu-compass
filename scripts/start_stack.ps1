@@ -82,7 +82,7 @@ if (-not $bad -and -not $Pytorch) {
     $onnxCheck = wsl -d $WslDistro -e bash -lc "ls $DataDir/onnx/embedder/model.onnx $DataDir/onnx/reranker/model.onnx 2>&1"
     if ($LASTEXITCODE -ne 0) {
         Write-Host '  X ONNX models missing in ~/neu-compass-data/onnx/' -ForegroundColor Red
-        Write-Host '    fix: uv run python scripts/export_models_onnx.py --fp16' -ForegroundColor DarkGray
+        Write-Host '    fix: uv run python scripts/export_models_onnx.py' -ForegroundColor DarkGray
         Write-Host '    or pass -Pytorch to skip ONNX (~70s warmup vs ~6s)' -ForegroundColor DarkGray
         $bad = $true
     } else {

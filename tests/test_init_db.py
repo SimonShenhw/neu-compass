@@ -30,6 +30,6 @@ def test_the_printed_schema_version_is_the_highest_one(tmp_path, capsys) -> None
 @pytest.mark.parametrize("name", ["README.md", "README.en.md"])
 def test_the_quick_start_creates_the_tables_first(name) -> None:
     """Without the tables the first ingest stops. 中文：没有表，入库第一步就停。"""
-    scripts = re.findall(r"^uv run python (scripts/\S+\.py)", (ROOT / name).read_text(encoding="utf-8"), re.M)
+    scripts = re.findall(r"^uv run python (\S+\.py)", (ROOT / name).read_text(encoding="utf-8"), re.M)
     assert scripts.index("scripts/init_db.py") < scripts.index("scripts/ingest_neu_catalog.py")
     assert [script for script in scripts if not (ROOT / script).is_file()] == []

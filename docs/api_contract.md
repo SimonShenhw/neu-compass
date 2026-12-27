@@ -458,16 +458,17 @@ without that header, the API's session cookie (R2a).
 ```
 
 - `accepted` means stored, not public. `status` is `pending`, `approved`, `rejected` or `published`.
-- One submission per user for the same (company, role, coop_term) as sent, whatever the case and
-  spacing: sending it again returns the stored one with `duplicate: true` and leaves it as it is.
+- One submission per user for the same (company, role, coop_term) as sent; capitals and extra spaces
+  make no difference ("Two  SIGMA" is "Two Sigma", "TwoSigma" is not). Sending it again returns the
+  stored one with `duplicate: true` and leaves it as it is.
 - A contribution is credited when the submission is published, not when it is sent, and once per
   user for each (company, role, coop_term) as reviewed.
 
 ### Error responses
 
 - **401** when nobody is signed in, the session token is invalid or expired, or the user no longer exists.
-- **403** when the session cookie comes without an allowed origin and `X-NEU-Compass: 1` (see *Session cookie,
-  CSRF and CORS*).
+- **403** when a request that relies on the session cookie lacks an allowed origin or `X-NEU-Compass: 1` (see
+  *Session cookie, CSRF and CORS*).
 - **422** when validation fails (extra fields, invalid `industry`, `duration_months` out of range, etc.).
   A (company, role, coop_term) that nobody else has reported is no error.
 - **503** when the database has no review tables yet (`scripts/migrate_coop_submissions.py`).
