@@ -13,6 +13,7 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import date
+from hashlib import sha256
 from pathlib import Path
 from urllib.parse import parse_qs
 
@@ -24,6 +25,7 @@ from structlog.testing import capture_logs
 from rag import class_schedule as reading
 from rag.class_schedule import ClassScheduleReader
 from schemas.class_schedule import ClassSchedule, ClassSection
+from schemas.course import canonical_course_code
 from scrapers import _base
 from scrapers import class_schedule as scraper
 from scrapers.class_schedule import DONE, PAGE_SIZE, build_schedule, fetch_term, term_ref
@@ -376,6 +378,65 @@ def test_a_terms_dates_are_those_of_the_code_named_not_of_a_busier_half(tmp_path
     assert (schedule.term.starts_on, schedule.term.ends_on) == (date(2027, 5, 5), date(2027, 8, 20))
     [section] = schedule.courses["CS 5800"].sections
     assert (section.starts_on, section.ends_on, section.count) == (date(2027, 5, 5), date(2027, 6, 25), 3)
+
+
+EARLY = row("CS5010", meets(last="04/25/2027"))
+LATE = row("CS5800", meets())
+
+
+@pytest.mark.parametrize(("groups", "last"), [
+    pytest.param([(3, EARLY, None), (2, LATE, None)], "2027-05-02", id="more early"),
+    pytest.param([(2, EARLY, None), (3, LATE, None)], "2027-05-02", id="more late"),
+    pytest.param([(2, EARLY, None), (2, LATE, None)], "2027-05-02", id="tie"),
+    pytest.param([(2, LATE, None), (2, EARLY, None)], "2027-05-02", id="tie reversed"),
+    pytest.param([(2, EARLY, None), (2, LATE, None), (1, row("CS5100", meets(last="05/16/2027")), None)],
+                 "2027-05-16", id="tie and a third end"),
+    pytest.param([(20, EARLY, None), (2, LATE, None), (3, row("CS5100", meets(last="05/09/2027")), None)],
+                 "2027-05-09", id="three ends"),
+    pytest.param([(20, EARLY, None), (2, LATE, None)], "2027-05-02", id="one tenth"),
+    pytest.param([(20, EARLY, None), (1, LATE, ("2027-01-13", "2027-05-02"))], "2027-04-25", id="one short"),
+    pytest.param([(11, LATE, None), (1, EARLY, ("2027-01-13", "2027-04-25"))], "2027-05-02", id="no rounding"),
+    pytest.param([(3, LATE, None), (2, row("CS5010", meets(last="04/18/2027")), None)], "2027-05-02", id="14 early"),
+    pytest.param([(3, LATE, None), (2, row("CS5010", meets(last="04/17/2027")), ("2027-01-13", "2027-04-17"))],
+                 "2027-05-02", id="15 early"),
+    pytest.param([(3, LATE, None), (2, row("CS5010", meets(last="05/16/2027")), None)], "2027-05-16", id="14 late"),
+    pytest.param([(3, LATE, None), (2, row("CS5010", meets(last="05/17/2027")), ("2027-01-13", "2027-05-17"))],
+                 "2027-05-02", id="15 late"),
+    pytest.param([(2, LATE, None), (2, row("CS5010", meets(first="03/15/2027")), ("2027-03-15", "2027-05-02"))],
+                 "2027-05-02", id="different start"),
+    pytest.param([(2, row("CS5010", meets(first="03/15/2027")), ("2027-03-15", "2027-05-02")), (2, LATE, None)],
+                 "2027-05-02", id="different start reversed"),
+    pytest.param([(5, LATE, None), (3, row("CS5010", meets(last="03/07/2027")), ("2027-01-13", "2027-03-07"))],
+                 "2027-05-02", id="56 early"),
+    pytest.param([(9, EARLY, None), (1, row("CS5800", meets("M", "0900", "1000", last="04/25/2027"),
+                                           meets("W", "0900", "1000")), None)], "2027-05-02", id="two weekly times"),
+    pytest.param([(20, EARLY, None), (2, LATE, None),
+                  (1, row("CS5100", meets(last="04/30/2027"), one_day("F", "05/07/2027")),
+                   ("2027-01-13", "2027-04-30"))],
+                 "2027-05-02", id="rare end between two normal ends"),
+    pytest.param([(3, EARLY, None), (2, row("CS5800", meets(), term="202735"), ("2027-01-13", "2027-05-02"))],
+                 "2027-04-25", id="another term code"),
+])
+def test_which_classes_run_all_term(groups, last, tmp_path):
+    schedule = built(tmp_path, [item for count, item, _ in groups for _ in range(count)])
+    assert (schedule.term.starts_on, schedule.term.ends_on) == (date(2027, 1, 13), date.fromisoformat(last))
+    for count, item, own in groups:
+        [section] = schedule.courses[canonical_course_code(item["subjectCourse"])].sections
+        assert section.count == count
+        expected = (None, None) if own is None else tuple(map(date.fromisoformat, own))
+        assert (section.starts_on, section.ends_on) == expected
+
+
+def test_the_term_is_over_only_after_the_later_end(tmp_path):
+    schedule = built(tmp_path, [EARLY, EARLY, LATE])
+    days = (date(2027, 4, 26), date(2027, 5, 2), date(2027, 5, 3))
+    assert [reading.schedule_info(schedule, today=day).ended for day in days] == [False, False, True]
+
+
+def test_a_term_with_one_end_keeps_the_same_json(tmp_path):
+    schedule = built(tmp_path, [row(), row(), row("CS5010", meets(first="03/15/2027"))])
+    assert sha256(schedule.model_dump_json().encode()).hexdigest() == (
+        "a4a8cd43c348efb6f57079b167437a4b9733ea43a96194e6a2b283abb1004cd3")
 
 
 @pytest.mark.parametrize(("fields", "campus", "without_time"), [
