@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import logging
 
-import structlog
-
 from api.logging import configure_logging
 
 
@@ -27,12 +25,10 @@ def test_configure_logging_is_idempotent() -> None:
 
 
 def test_structlog_emits_through_configured_renderer(caplog) -> None:
-    """Sanity: a log call after configure_logging produces a log record.
-
-    caplog hooks into the stdlib logging module (via a special handler),
-    which captures structlog's output regardless of where the StreamHandler
-    pinned its stderr reference at configure-time."""
     log = configure_logging()
+    # First configuration clears root handlers, including pytest's. Adding the same handler twice is a no-op.
+    # 中文：首次配置会清掉 pytest 的捕获器，同一个捕获器重复添加也只保留一份。
+    logging.getLogger().addHandler(caplog.handler)
     with caplog.at_level("INFO"):
         log.info("test.event", foo="bar")
     assert any("test.event" in rec.message for rec in caplog.records)

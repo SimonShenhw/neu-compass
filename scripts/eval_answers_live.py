@@ -1,6 +1,7 @@
 """Ask the real model the way /chat does and check the answers (eval/answer_checks.py).
 
-Evidence comes only from the live API's GET /course/{id}, plus GET /programs/{program_id} when a run asks
+Evidence comes from the optional --class-schedule file and the live API's GET /course/{id}, plus
+GET /programs/{program_id} when a run asks
 the selected-plan questions and must confirm the plan each one names (read-only, and tagged with X-Eval-Run so
 it is never mistaken for a student). Prompts come from the local llm/prompts/chat_v4.py, built like
 api/routes/chat.py builds them. Answers come from llm.gemini_client.generate_text_stream with the
@@ -31,7 +32,7 @@ that cannot be created or written), 3 incomplete (a model call failed, the call 
 early, or no answer was checked). Every prompt and context is built and saved before the first
 model call. --rescore keeps the original run's errors and requires a new --out directory; originals stay unchanged.
 
-中文：按 /chat 的方式问真实模型，并检查回答（eval/answer_checks.py）。证据只来自线上 API 的
+中文：按 /chat 的方式问真实模型，并检查回答（eval/answer_checks.py）。证据来自可选的课表文件和线上 API 的
 GET /course/{id}（只读，并带 X-Eval-Run 标记，不会被当成学生查询）；提示词用本地的
 llm/prompts/chat_v4.py，构造方式与 api/routes/chat.py 相同；回答来自
 llm.gemini_client.generate_text_stream，参数与 /chat 一样。结果写到 --out：results.json、每个
@@ -55,7 +56,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable, Iterable
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -364,20 +365,35 @@ def conflict_values(records: list[dict]) -> tuple:
 
 
 PLAN_BLOCK_HEADER = "# Program plan (JSON DATA)\n"
+SCHEDULE_BLOCK_HEADER = "# Class schedule (JSON DATA)\n"
 
 
-def _rule_codes(node, found: set[str]) -> set[str]:
+def _prompt_section(prompt: str, header: str) -> dict | None:
+    block = prompt.partition(header)[2].split("\n\n# ", 1)[0].strip()
+    return json.loads(block) if block else None
+
+
+def _rule_codes(node, found: set[str], class_codes: set[str] | None = None) -> set[str]:
     """Course codes a projected rule tree names: a course node's `course`, a select node's `course_codes`,
     `excluded_course_codes` and its areas' `course_codes` (llm/prompts/chat_v4.format_plan_block). Subjects
-    and code ranges are not codes, so they are not collected.
+    are not codes. The two ends of a code range go to `class_codes`: "CS 5100 to CS 7980" is in the data too.
     中文：投影后的规则树点名的课号：course 节点的 course、select 节点的 course_codes、excluded_course_codes
-    和各 areas 的 course_codes（见 llm/prompts/chat_v4.format_plan_block）。专业前缀和课号区间不是课号，不收。"""
+    和各 areas 的 course_codes（见 llm/prompts/chat_v4.format_plan_block）。专业前缀不是课号。编号范围的头尾放进
+    class_codes：「CS 5100 至 CS 7980」也是资料里写着的。"""
     if isinstance(node, dict):
         code = node.get("course")
         if isinstance(code, str) and code.strip():
             found.add(code)
         select = node.get("select")
         if isinstance(select, dict):
+            if class_codes is not None:
+                for span in select.get("course_ranges") or []:
+                    class_codes.update((span["start"], span["end"]))
+                groups = select.get("classes", {})
+                for group in (groups, groups.get("also_by_prefix_or_range", {})):
+                    for listed in group.values():
+                        if isinstance(listed, str):
+                            class_codes.update(listed.split(", "))
             for name in ("course_codes", "excluded_course_codes"):
                 found.update(item for item in (select.get(name) or []) if isinstance(item, str) and item.strip())
             for area in select.get("areas") or []:
@@ -386,11 +402,15 @@ def _rule_codes(node, found: set[str]) -> set[str]:
                                  if isinstance(item, str) and item.strip())
         for name, value in node.items():
             if name != "select":
-                _rule_codes(value, found)
+                _rule_codes(value, found, class_codes)
     elif isinstance(node, list):
         for item in node:
-            _rule_codes(item, found)
+            _rule_codes(item, found, class_codes)
     return found
+
+
+def _plan_codes(plan: dict | None, class_codes: set[str] | None = None) -> tuple[str, ...] | None:
+    return None if plan is None else tuple(sorted(_rule_codes(plan.get("rules"), set(), class_codes)))
 
 
 def plan_codes_from_prompt(prompt: str) -> tuple[str, ...] | None:
@@ -398,18 +418,11 @@ def plan_codes_from_prompt(prompt: str) -> tuple[str, ...] | None:
     () when the plan shows no rules (rules_not_shown). Read from the block the prompt actually carries, so the
     context says what the prompt supplied. 中文：提示词自己的方案块在规则里点名的课号：没有方案（null）时是
     None，方案没有显示规则（rules_not_shown）时是 ()。从提示词真正带的那个块读，上下文说的就是提示词给过的。"""
-    if PLAN_BLOCK_HEADER not in prompt:
-        return None
-    block = prompt.split(PLAN_BLOCK_HEADER, 1)[1].split("\n\n# Conversation history", 1)[0].strip()
-    if not block or block == "null":
-        return None
-    data = json.loads(block)
-    if not isinstance(data, dict) or "rules" not in data:
-        return ()
-    return tuple(sorted(_rule_codes(data["rules"], set())))
+    return _plan_codes(_prompt_section(prompt, PLAN_BLOCK_HEADER))
 
 
-def context_from_records(block: str, evidence: list[dict], *, lang: str, notices=(), plan_codes: tuple | None = None):
+def context_from_records(block: str, evidence: list[dict], *, lang: str, notices=(), plan_codes: tuple | None = None,
+                         prompt: str = "", asks_description: bool = False):
     """Shared fixed-evidence/actual-route context projection; no API/model work.
     中文：固定证据与实际路由共用上下文投影，不请求 API 或模型。"""
     from eval.answer_checks import AnswerContext  # noqa: PLC0415
@@ -421,21 +434,36 @@ def context_from_records(block: str, evidence: list[dict], *, lang: str, notices
     flat = [(record["primary_code"], tuple(dict.fromkeys(
         [*record["recorded_metadata"].get(FLAT_PREREQS_KEY, []),
          *(record["answer_evidence"]["catalog"] or {}).get(FLAT_PREREQS_KEY, [])]))) for record in records]
+    # Only structured fields attest a code. Names, descriptions, quotes and the question are free text.
+    # 中文：只认结构化字段里的课号，课名、介绍、引文和问句里的不算。
+    plan = _prompt_section(prompt, PLAN_BLOCK_HEADER)
+    schedule = _prompt_section(prompt, SCHEDULE_BLOCK_HEADER) or {}
+    extra = {code for _, codes in flat for code in codes}
+    extra.update(schedule.get("asked_for", {}))
+    if plan is not None:
+        plan_codes = _plan_codes(plan, extra)
+        extra.update(plan.get("class_times", {}))
+        extra.update(plan.get("last_ran", {}))
+    for record in records:
+        for edition in (record.get("catalog_requisites") or {}).get("editions", []):
+            for kind in ("prerequisite", "corequisite"):
+                _rule_codes(edition.get(kind, {}).get("rule"), extra)
     catalogs = [item.get("catalog") for item in evidence]
     urls = {catalog["catalog_url"] for catalog in catalogs if catalog is not None}
     urls.update(edition["catalog_url"] for item in evidence for edition in (item.get("requisites") or {}).get("editions", []))
     unstated = unstated_values(block)
     return AnswerContext(
-        lang=lang, allowed_urls=frozenset(urls),
+        lang=lang, allowed_urls=frozenset(urls), schedule_url=schedule.get("schedule_url"),
         has_rmp_data=any(source.startswith("rmp_review_") for item in evidence for source in item["source_review_ids"])
         or any(quote["source_id"].startswith("rmp_review_") for item in evidence for quote in item["field_evidence"]),
         fetch_date_relevant=any(catalog is not None and catalog["retrieved_at"] is None for catalog in catalogs),
-        no_catalog_relevant=any(catalog is None for catalog in catalogs),
+        no_catalog_relevant=asks_description and any(catalog is None for catalog in catalogs),
         prereq_relevant=any("prerequisite_logic_unavailable" in item["warnings"] for item in evidence),
         program_notice="program_schedule_unverified" in notices,
         unstated_values=tuple(sorted({value for _, _, value in unstated})),
         course_codes=tuple(record["primary_code"] for record in records), unstated=unstated,
-        conflicts=conflict_values(records), prompt_keys=frozenset(_keys(records, set())),
+        conflicts=conflict_values(records), prompt_keys=frozenset(_keys([records, plan, schedule], set())),
+        extra_codes=tuple(sorted(extra)),
         flat_prereqs=tuple((code, codes) for code, codes in flat if codes), plan_codes=plan_codes,
     )
 
@@ -449,6 +477,7 @@ def checker_identity() -> dict:
 
 def code_identity() -> dict:
     files = ("api/routes/chat.py", "api/routes/common.py", "api/routes/search.py", "llm/prompts/chat_v4.py",
+             "rag/class_schedule.py", "schemas/class_schedule.py", "llm/prompts/schedule_block.py",
              "llm/prompts/chat_v3.py", "rag/answer_evidence.py", "eval/answer_checks.py",
              "scripts/eval_answers_live.py", "db/init.sql",
              "rag/hybrid.py", "rag/reranker.py", "rag/retriever.py", "api/dependencies.py",
@@ -493,7 +522,8 @@ def course_requisites(payload: dict, course, selected_year: str | None):
     return requisite_evidence(course, listing.documents, listing.unusable_records, selected_year=selected_year)
 
 
-def build_case(question: dict, payloads: dict[str, dict], *, plans: dict[str, tuple] | None = None):
+def build_case(question: dict, payloads: dict[str, dict], *, plans: dict[str, tuple] | None = None,
+               schedule=None, today: date | None = None):
     """(prompt, AnswerContext) for one question, mirroring api/routes/chat.py. Without a plan the plan block is
     null, as it always was; with one the prompt carries the plan the way /chat does: the plan block with the
     program's name and the courses' placements, and the requisites of the plan's catalog year; since 4.9 also
@@ -506,34 +536,40 @@ def build_case(question: dict, payloads: dict[str, dict], *, plans: dict[str, tu
     已核对过的（ProgramPlan 对象，项目全名，项目前缀）。"""
     from llm.prompts.chat_v4 import build_prompt, format_courses_block  # noqa: PLC0415
     from rag.answer_evidence import build_plan_context, course_answer_evidence  # noqa: PLC0415
+    from rag.class_schedule import boston_today  # noqa: PLC0415
     from rag.retriever import SearchHit  # noqa: PLC0415
+    from schemas.program_scope import resolve_scope  # noqa: PLC0415
+    from schemas.unlisted_program import NOTICE  # noqa: PLC0415
 
     selection = question.get("plan")
     if selection is not None and not plans:
         raise ValueError(f"question {question['qid']}: a plan question needs its plan resolved first")
     plan, program_name, prefix = plans[selection["plan_id"]] if selection is not None else (None, None, None)
+    # A plain course search gets no program block. 中文：只是搜课的问句，没有本问项目块。
+    if prefix is not None and resolve_scope(question["query"], selected_program=prefix).action in ("search", "filter"):
+        prefix = None
     parts = {course_id: course_parts(payloads[course_id]) for course_id in question["course_ids"]}
     hits = [SearchHit(course=course, score=1.0) for course, _, _ in parts.values()]
     # /chat marks the unverified seed only on the legacy path, never when it answers from a checked plan.
     # 中文：/chat 只在没有已核对方案、退回旧种子表时标「未核验的种子建议」。
     evidence = {course.course_id: course_answer_evidence(
         course, catalog, program_seed=question["route"] == "program" and plan is None,
+        schedule_known=schedule is not None,
         requisites=(requisites if plan is None
                     else course_requisites(payloads[course.course_id], course, plan.catalog_year)))
         for course, catalog, requisites in parts.values()}
-    if plan is None:
-        prompt = build_prompt(question["query"], hits, history=None, evidence=evidence,
-                              retrieval_mode=question["route"], notices=question["notices"])
-    else:
-        prompt = build_prompt(question["query"], hits, history=None, evidence=evidence,
-                              retrieval_mode=question["route"], notices=question["notices"], plan=plan,
-                              plan_context=build_plan_context(plan, [hit.course for hit in hits]),
-                              program_name=program_name, program_prefix=prefix,
-                              plan_origin=question.get("plan_origin", "student"))
-    block = format_courses_block(hits, evidence)
+    today = today or boston_today()
+    placements = build_plan_context(plan, [hit.course for hit in hits]) if plan is not None else None
+    prompt = build_prompt(question["query"], hits, history=None, evidence=evidence,
+                          retrieval_mode=question["route"], plan=plan,
+                          notices=[code for code in question["notices"] if code != NOTICE],  # The page says that one.
+                          plan_context=placements, program_name=program_name, program_prefix=prefix,
+                          plan_origin=question.get("plan_origin", "student"), schedule=schedule, today=today,
+                          asked_codes=question.get("asked_codes", ()))
+    block = format_courses_block(hits, evidence, schedule=schedule, today=today)
     context = context_from_records(block, [item.model_dump(mode="json") for item in evidence.values()],
                                    lang=question["lang"], notices=question["notices"],
-                                   plan_codes=plan_codes_from_prompt(prompt))
+                                   prompt=prompt, asks_description=question.get("asks_description", False))
     return prompt, context
 
 
@@ -559,6 +595,8 @@ def context_from_json(data: dict):
         values["flat_prereqs"] = tuple((code, tuple(codes)) for code, codes in values["flat_prereqs"])
     if values.get("plan_codes") is not None:
         values["plan_codes"] = tuple(values["plan_codes"])  # Absent or null: no plan, as a context before it.
+    if "extra_codes" in values:
+        values["extra_codes"] = tuple(values["extra_codes"])
     return AnswerContext(**values)
 
 
@@ -592,16 +630,22 @@ def write_report(out: Path, report: dict) -> None:
     report["status"] = run_status(report)
     (out / "results.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     planned = report.get("planned_calls", report["model_calls"])
+    requested = report.get("requested_model")
+    thinking = report.get("requested_thinking")
     lines = [f"# Answer check · prompt {report['prompt_version']} · {report['status']}", "",
              f"chat_v4.py {report['chat_v4_sha256'][:12]} · {planned} planned · {report['model_calls']} model calls · "
-             f"{report['errors']} errors · {report['summary']['answers']} answers checked", "",
+             f"{report['errors']} errors · {report['summary']['answers']} answers checked · "
+             f"requested model {requested or 'null'} · thinking {thinking or 'null'}", "",
              "| answer | hard failures | caveats missing | as reviewer-reported | unattributed | saved-copy sentences | "
-             "prerequisite relation stated |",
-             "|---|---|---|---|---|---|---|"]
+             "model version | thinking tokens | prerequisite relation stated |",
+             "|---|---|---|---|---|---|---|---|---|"]
     for record in report["records"]:
         if "checks" not in record:
-            lines.append(f"| {record['qid']} run {record['run']} | error | | | | | |")
+            lines.append(f"| {record['qid']} run {record['run']} | error | | | | | | | |")
             continue
+        version = record.get("model_version")
+        mismatch = " **mismatch**" if version and requested and version != requested else ""
+        tokens = record.get("thinking_tokens")
         checks = record["checks"]
         failed = ", ".join(name for name in HARD_FAILURES if checks[name]) or "none"
         # None: the saved context does not record the flat lists (an answer checked before 2.7). 中文：保存的上下文没记录平铺列表。
@@ -609,7 +653,11 @@ def write_report(out: Path, report: dict) -> None:
         lines.append(f"| {record['qid']} run {record['run']} | {failed} | {', '.join(checks['caveats_missing']) or '—'} | "
                      f"{len(checks['estimates_as_reported'])} | "
                      f"{sum(item['kind'] == 'unattributed' for item in checks['estimates'])} | {checks['saved_copy_mentions']} | "
+                     f"{version or '—'}{mismatch} | {tokens if tokens is not None else '—'} | "
                      f"{'not checked' if relations is None else len(relations)} |")
+    if schedule := report.get("class_schedule"):
+        lines += ["", f"Class schedule · {schedule['term']} · checked on {schedule['checked_on']} · "
+                      f"SHA-256 {schedule['sha256']}"]
     lines += ["", "```json", json.dumps(report["summary"], ensure_ascii=False, indent=2), "```", ""]
     (out / "summary.md").write_text("\n".join(lines), encoding="utf-8")
 
@@ -638,8 +686,11 @@ def _context_ok(context: object) -> bool:
                     for name in ("allowed_urls", "prompt_keys"))
             and _is(context["unstated_values"], list)
             and all(numeric(value) for value in context["unstated_values"])
-            and (context.get("course_codes") is None or isinstance(context["course_codes"], list)
-                 and all(isinstance(code, str) and bool(code.strip()) for code in context["course_codes"]))
+            and (context.get("schedule_url") is None or isinstance(context["schedule_url"], str)
+                 and bool(context["schedule_url"].strip()))
+            and all(isinstance(context[name], list) and all(isinstance(code, str) and code.strip()
+                    for code in context[name]) for name in ("course_codes", "plan_codes", "extra_codes")
+                    if name in context and (name == "extra_codes" or context[name] is not None))
             and all(name not in context or isinstance(context[name], list) and all(
                 isinstance(item, list) and len(item) == 3 and isinstance(item[0], str)
                 and item[1] in (("workload_hours_per_week", "difficulty_score") if name == "unstated"
@@ -649,8 +700,6 @@ def _context_ok(context: object) -> bool:
             and (context.get("flat_prereqs") is None or isinstance(context["flat_prereqs"], list) and all(
                 isinstance(item, list) and len(item) == 2 and isinstance(item[0], str) and isinstance(item[1], list)
                 and all(isinstance(code, str) for code in item[1]) for item in context["flat_prereqs"]))
-            and (context.get("plan_codes") is None or isinstance(context["plan_codes"], list)
-                 and all(isinstance(code, str) and bool(code.strip()) for code in context["plan_codes"]))
             and all(_is(context[flag], bool) for flag in CONTEXT_FLAGS if flag in context))
 
 
@@ -705,11 +754,12 @@ QID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 def validate_questions(questions: object, *, plan_questions: bool = False) -> list[dict]:
     """A --questions file must be a non-empty list of questions shaped like DEFAULT_QUESTIONS; a bad
-    one is a setup error, found before any request. A question may carry one extra key, `plan`, and the
+    one is a setup error, found before any request. A question may carry a plan, and the
     two groups never mix: `plan_questions` (--plan-questions) means every question carries a PlanSelection,
     without it no question may carry one. 中文：--questions 文件必须是非空列表，每个问题的形状和
-    DEFAULT_QUESTIONS 一样；不合格是准备阶段的错误，在发任何请求之前就发现。问题可以多带一个 plan 键，
+    DEFAULT_QUESTIONS 一样；不合格是准备阶段的错误，在发任何请求之前就发现。问题可以带方案，
     两组绝不混在一起：给了 --plan-questions 就每个问题都要带一个 PlanSelection，没给就任何问题都不许带。"""
+    from schemas.course import canonical_course_code  # noqa: PLC0415
     from schemas.plan_selection import PlanSelection  # noqa: PLC0415
 
     if not isinstance(questions, list) or not questions:
@@ -732,6 +782,12 @@ def validate_questions(questions: object, *, plan_questions: bool = False) -> li
             raise ValueError(f"question {index}: course_ids must be a non-empty list of course IDs")
         if not isinstance(question["notices"], list):
             raise ValueError(f"question {index}: notices must be a list")
+        if not isinstance(question.get("asks_description", False), bool):
+            raise ValueError(f"question {index}: asks_description must be boolean")
+        asked = question.get("asked_codes", [])
+        if not isinstance(asked, list) or not all(isinstance(code, str) and code == canonical_course_code(code)
+                                                  for code in asked):
+            raise ValueError(f"question {index}: asked_codes must be a list of canonical course codes")
         selection = question.get("plan")
         if selection is None:
             if plan_questions:
@@ -753,14 +809,18 @@ def validate_questions(questions: object, *, plan_questions: bool = False) -> li
     return questions
 
 
-def prepare(questions: list[dict], payloads: dict[str, dict], *,
-            plans: dict[str, tuple] | None = None) -> list[tuple[dict, str, object]]:
+def prepare(questions: list[dict], payloads: dict[str, dict], *, plans: dict[str, tuple] | None = None,
+            schedule=None, today: date | None = None) -> list[tuple[dict, str, object]]:
     """(question, prompt, context) for every question, built before the first model call, so a bad
     question or payload stops the run before it costs anything. `plans` is the confirmed plan_id ->
     (ProgramPlan, full_name, prefix) map a plan run resolved from the live API.
     中文：在第一次调用模型之前先为每个问题构造（问题，提示词，上下文），坏的问题或数据在花钱之前就让运行停下。
     plans 是带方案的运行从线上 API 核对好的 plan_id ->（ProgramPlan，项目全名，项目前缀）映射。"""
-    return [(question, *build_case(question, payloads, plans=plans)) for question in questions]
+    from rag.class_schedule import boston_today  # noqa: PLC0415
+
+    today = today or boston_today()
+    return [(question, *build_case(question, payloads, plans=plans, schedule=schedule, today=today))
+            for question in questions]
 
 
 def save_prompts(out: Path, cases: list[tuple[dict, str, object]]) -> None:
@@ -784,11 +844,20 @@ def run(questions: list[dict], payloads: dict[str, dict], *, out: Path, runs: in
         stream_fn: Callable[[str], Iterable[str]] | None, secret: str | None = None,
         plans: dict[str, tuple] | None = None) -> dict:
     """Ask each question `runs` times (stream_fn None = dry run: prompts only) and check every answer."""
+    cases = prepare(questions, payloads, plans=plans)
+    save_prompts(out, cases)
+    return _run_cases(cases, out=out, runs=runs, max_calls=max_calls, stream_fn=stream_fn, secret=secret)
+
+
+def _run_cases(cases, *, out: Path, runs: int, max_calls: int, stream_fn, secret, schedule_info=None) -> dict:
     from eval.answer_checks import check_answer  # noqa: PLC0415
     from llm.prompts.chat_v4 import PROMPT_VERSION  # noqa: PLC0415
 
-    cases = prepare(questions, payloads, plans=plans)
-    save_prompts(out, cases)
+    model = thinking = None
+    if stream_fn is not None:
+        from config import settings  # noqa: PLC0415
+
+        model, thinking = settings.gemini_answer_model, settings.gemini_answer_thinking
     records, calls = [], 0
     for question, prompt, context in cases:
         for attempt in range(1, runs + 1 if stream_fn else 1):
@@ -801,12 +870,15 @@ def run(questions: list[dict], payloads: dict[str, dict], *, out: Path, runs: in
             if question.get("plan"):  # The plan the question asked with, exactly as it was named.
                 record["plan"] = dict(question["plan"])  # 中文：问题带着哪个方案问的，照原样记下。
             try:
-                answer = "".join(stream_fn(prompt))
+                stream = stream_fn(prompt)
+                answer = "".join(stream)
             except Exception as exc:  # noqa: BLE001 - recorded, never raised with the key in it
                 record["error"] = redact(f"{type(exc).__name__}: {exc}", secret)[:500]
                 records.append(record)
                 continue
-            record["answer"] = answer
+            fields = getattr(stream, "log_fields", {})
+            record.update(answer=answer, model_version=fields.get("model_version"),
+                          thinking_tokens=fields.get("thinking_tokens"))
             record["checks"] = check_answer(answer, context)
             name = f"{question['qid']}_run{attempt}.md"
             (out / "answers" / name).write_text(f"<!-- {question['query']} -->\n\n{answer}\n", encoding="utf-8")
@@ -819,7 +891,9 @@ def run(questions: list[dict], payloads: dict[str, dict], *, out: Path, runs: in
         "chat_v4_sha256": hashlib.sha256(chat_v4.read_bytes()).hexdigest(),
         "started_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "dry_run": stream_fn is None,
-        "planned_calls": len(questions) * runs if stream_fn else 0,
+        "requested_model": model, "requested_thinking": thinking,
+        "class_schedule": schedule_info,
+        "planned_calls": len(cases) * runs if stream_fn else 0,
         "model_calls": calls if stream_fn else 0,
         "errors": sum(1 for record in records if "error" in record),
         "records": records,
@@ -839,6 +913,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="X-Eval-Run tag for the GET requests")
     parser.add_argument("--questions", type=Path,
                         help="JSON list of questions (default: DEFAULT_QUESTIONS, or PLAN_QUESTIONS with --plan-questions)")
+    parser.add_argument("--class-schedule", type=Path, metavar="FILE", help="include the site's class schedule JSON")
     parser.add_argument("--plan-questions", action="store_true",
                         help="ask the selected-plan question group instead of the default one; each question "
                              "carries a plan the live API must confirm (GET /programs/{program_id})")
@@ -882,12 +957,21 @@ def main(argv: list[str] | None = None) -> int:
         questions = (validate_questions(json.loads(args.questions.read_text(encoding="utf-8")),
                                         plan_questions=args.plan_questions) if args.questions
                      else (PLAN_QUESTIONS if args.plan_questions else DEFAULT_QUESTIONS))
+        schedule = schedule_info = None
+        if args.class_schedule:
+            from schemas.class_schedule import ClassSchedule  # noqa: PLC0415
+
+            data = args.class_schedule.read_bytes()
+            schedule = ClassSchedule.model_validate_json(data)
+            schedule_info = {"sha256": hashlib.sha256(data).hexdigest(), "term": schedule.term.name,
+                             "checked_on": schedule.checked_on.isoformat()}
         with httpx.Client(base_url=args.api_base.rstrip("/"), headers=headers, timeout=30.0) as client:
             payloads = fetch_courses(client, (cid for question in questions for cid in question["course_ids"]))
             # Only a plan run reads the programs; a default run asks for courses and nothing else.
             plans = fetch_plans(client, questions) if args.plan_questions else None
         # Every prompt and context is built and saved (folders created) before the first model call.
-        save_prompts(args.out, prepare(questions, payloads, plans=plans))
+        cases = prepare(questions, payloads, plans=plans, schedule=schedule)
+        save_prompts(args.out, cases)
     except (*setup_errors, RuntimeError, httpx.HTTPError) as exc:
         print(f"setup error: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
@@ -897,8 +981,8 @@ def main(argv: list[str] | None = None) -> int:
         from llm.gemini_client import generate_text_stream  # noqa: PLC0415
 
         stream_fn, secret = generate_text_stream, settings.gemini_api_key
-    report = run(questions, payloads, out=args.out, runs=args.runs, max_calls=args.max_calls,
-                 stream_fn=stream_fn, secret=secret, plans=plans)
+    report = _run_cases(cases, out=args.out, runs=args.runs, max_calls=args.max_calls,
+                        stream_fn=stream_fn, secret=secret, schedule_info=schedule_info)
     print(json.dumps({"prompt_version": report["prompt_version"], "status": report["status"],
                       "planned_calls": report["planned_calls"], "model_calls": report["model_calls"],
                       "errors": report["errors"], "summary": report["summary"]}, ensure_ascii=False))
