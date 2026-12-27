@@ -11,7 +11,9 @@ loudly rather than as a lazy-import error inside one test.
 
 from __future__ import annotations
 
+import os
 import sqlite3
+import sys
 from pathlib import Path
 from typing import Iterator
 
@@ -20,6 +22,26 @@ import pytest
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 INIT_SQL_PATH = PROJECT_ROOT / "db" / "init.sql"
+
+# A loop that never ends, or a fixture a thousand times too big, now stops this test process, as a rule with a
+# MemoryError, before it takes the whole machine's memory. The limit counts all that a process may write to privately,
+# also what threads reserve and never touch, which grows with the machine: 2,765 MiB at most with 8 logical CPUs and
+# 4,878 MiB with 32, while the full suite uses about 1 GiB. So this leaves some 3 GiB. Shared memory is not counted,
+# and only Linux, WSL2 included, enforces such a limit.
+# 中文：停不下来的循环、大了一千倍的假数据，会让这个测试进程先停下（一般是 MemoryError），不至于吃光整台机器的内存。上限管的是
+# 进程自己可写的内存，线程预留、没碰过的也算，机器越大预留越多：8 个逻辑 CPU 时最多 2,765 MiB，32 个时 4,878 MiB，而全套实际
+# 用 1 GiB 左右，所以留了约 3 GiB 的余量。共享内存不算在内；只有 Linux（WSL2 也算）管这种上限。
+MEMORY_CAP = (5 * 1024 + 100 * (os.cpu_count() or 1)) * 1024**2
+
+
+def pytest_configure() -> None:
+    if sys.platform != "linux":
+        return
+    import resource  # Not on Windows. 中文：Windows 上没有。
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_DATA)
+    lowest = min(limit for limit in (soft, hard, MEMORY_CAP) if limit != resource.RLIM_INFINITY)
+    resource.setrlimit(resource.RLIMIT_DATA, (lowest, hard))
 
 
 @pytest.fixture
