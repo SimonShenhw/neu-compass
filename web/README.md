@@ -13,7 +13,7 @@ npm.cmd ci --prefix tools/openapi-types
 npm.cmd run dev
 ```
 
-第二行装接口类型的生成器（R2b，见下文）；不装也能开发和测试，只是 `gen:api` 跑不了，两项 schema 测试会显示为跳过。开发地址为 `http://127.0.0.1:5173/`。看生产构建：
+macOS、Linux 上把 `npm.cmd` 换成 `npm`，这份说明里都一样。第二行装接口类型的生成器（R2b，见下文）；不装也能开发和测试，只是 `gen:api` 跑不了，两项 schema 测试会显示为跳过。开发地址为 `http://127.0.0.1:5173/`。看生产构建：
 
 ```powershell
 npm.cmd run build:dev-api
@@ -34,9 +34,10 @@ npm.cmd run test:mutations
 - `check` 依次做 strict 类型检查、零 lint 警告、Vitest 行为测试和构建。
 - `gen:api:check` 查 `src/api/schema.ts` 和 `openapi.json` 生成的一致（要先装生成器）。
 - `build` 额外读取 Vite manifest，累加首屏入口及其静态 import 的 JavaScript gzip 字节，超过 **250,000 bytes** 就失败。字体和 CSS 不混进 JS 指标，也没有靠延迟加载隐藏首屏依赖。
+- 在 macOS 上用访达打开过 `src/fixtures/` 里面的文件夹，那里会留下看不见的 `.DS_Store`，核对合成数据的测试就会挂一批。删掉就好：`find src/fixtures -name .DS_Store -delete`。
 - `test:mutations` 跑 150 个具名变异；另有四套单独跑，见下面「变异脚本」。
 - 端到端测试是另一套（`tools/e2e`，Playwright），对着构建跑，要先起开发 API 和预览，见「端到端测试 R6」。
-- `.github/workflows/ci.yml` 的前端 job：Node 24 → `npm ci` → 装生成器 → `gen:api:check` → 格式 → `check` → `mutation-check.mjs`（见「变异脚本」）；Python job 另查 `web/openapi.json` 是最新的（R2b）；e2e job 跑 Playwright（R6）。远端是否绿色，必须在后续授权 push 后由 GitHub 验证，不能从本地检查推断。
+- `.github/workflows/ci.yml` 的前端 job（Ubuntu、macOS 各跑一遍）：Node 24 → `npm ci` → 装生成器 → `gen:api:check` → 格式 → `check` → `mutation-check.mjs`（见「变异脚本」）；Python job 另查 `web/openapi.json` 是最新的（R2b）；e2e job 跑 Playwright（R6）。远端是否绿色，必须在后续授权 push 后由 GitHub 验证，不能从本地检查推断。
 
 ### 变异脚本
 

@@ -182,6 +182,35 @@ def test_rehearsal_avoids_tempfile_default_writable_probes(monkeypatch):
     assert module.run_rehearsal()['machine_status'] == 'rehearsal_checks_passed'
 
 
+@pytest.mark.skipif(sys.platform == 'win32', reason='paths of the other systems')
+@pytest.mark.parametrize(('system', 'given', 'checked'), [
+    ('darwin', '/var/folders/ab/T', '/private/var/folders/ab/T'), ('darwin', b'/tmp', '/private/tmp'),
+    ('darwin', '/variable/T', '/variable/T'), ('darwin', '//tmp', '//tmp'), ('darwin', 'var/T', 'var/T'),
+    ('linux', '/var/T', '/var/T'), ('linux', '/tmp', '/tmp'),
+])
+def test_only_the_links_macos_comes_with_are_followed(monkeypatch, system, given, checked):
+    """A Mac's temporary folder is behind one: /var is /private/var. 中文:Mac 的临时文件夹就在系统自带的链接后面。"""
+    rehearsal()
+    import scripts.rehearse_release as module
+    monkeypatch.setattr(module, '_existing', lambda path, *, directory: str(path))
+    monkeypatch.setattr(module.tempfile, 'tempdir', given)
+    monkeypatch.setattr(module.sys, 'platform', system)
+    assert module._temporary_parent() == checked
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='making a link needs a privilege there')
+def test_a_temporary_folder_behind_any_other_link_is_refused(tmp_path, monkeypatch):
+    rehearsal()
+    import scripts.rehearse_release as module
+    real = tmp_path / 'real'
+    real.mkdir()
+    (tmp_path / 'link').symlink_to(real, target_is_directory=True)
+    for given, status in ((real, 'rehearsal_checks_passed'), (tmp_path / 'link', 'failed')):
+        monkeypatch.setattr(module.tempfile, 'tempdir', str(given))
+        assert module.run_rehearsal()['machine_status'] == status
+        assert list(real.iterdir()) == []
+
+
 @pytest.mark.parametrize('kind', ['existing', 'dangling_symlink'])
 def test_internal_backup_never_overwrites_or_follows_existing_target(tmp_path, kind):
     from scripts.rehearse_release import _backup_new

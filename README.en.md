@@ -109,77 +109,102 @@ Data path (ADR-0013: SQLite is the source of truth)
 
 ## Quick start
 
+The commands are the same in Ubuntu under WSL2, on Linux and on macOS (Apple silicon, 14 or later), and each block can be pasted whole. On Windows everything after the first step runs in WSL2. The web front end needs Node 24.
+
 ### One-time environment setup
 
+**1. System tools**
+
+- **Windows**: run `wsl --install -d Ubuntu-24.04` in an admin PowerShell. When Ubuntu first opens, set a username and a password (local only: do not reuse one from another account). With an NVIDIA GPU, `nvidia-smi` in Ubuntu should list it.
+- **macOS**: run `xcode-select --install` for Apple's command line tools. Git comes with them, and a few small packages are compiled with them during the install.
+
+**2. uv** (in your own user folder, no sudo). Open a new terminal afterwards:
+
 ```bash
-# 1) Admin PowerShell on Windows
-wsl --install -d Ubuntu-24.04
-
-# 2) First Ubuntu boot: set unix username + password
-#    (local-only, do NOT reuse passwords from other accounts)
-
-# 3) Verify GPU passthrough
-wsl -d Ubuntu-24.04 -e nvidia-smi   # should show your GPU + CUDA version
-
-# 4) Install uv (user-local, no sudo)
-wsl -d Ubuntu-24.04
 curl -LsSf https://astral.sh/uv/install.sh | sh
-source ~/.bashrc
-
-# 5) Sync project deps (~6 min first time, mostly PyTorch 1.5GB)
-cd /mnt/h/neu-compass
-uv venv && uv sync --extra dev
-
-# 6) Run the tests (more than 7,000, about 5 minutes in CI). Before .env exists: the offline
-#    evaluation tests refuse to run next to one
-GEMINI_API_KEY=placeholder uv run pytest tests/
-
-# 7) Configure secrets (do NOT commit .env)
-cp .env.example .env
-# Edit .env: GEMINI_API_KEY / GOOGLE_OAUTH_CLIENT_ID/SECRET /
-#            REDDIT_CLIENT_ID / API_BASE_URL / ...
-
-# 8) Create runtime data directory (ADR-0014: WSL home is 77x faster)
-mkdir -p ~/neu-compass-data
 ```
+
+**3. Code and dependencies.** About 6 minutes the first time on Linux, mostly PyTorch and its CUDA libraries; a Mac downloads much less. Name Python 3.12: without it, a machine with no suitable Python gets the newest one from uv, and the locked PyTorch has no package for that.
+
+```bash
+git clone https://github.com/SimonShenhw/neu-compass.git
+cd neu-compass
+uv venv --python 3.12
+uv sync --extra dev
+```
+
+**4. Tests** (more than 7,000, about 5 minutes in CI). Run them before `.env` exists: the offline evaluation tests refuse to run next to one.
+
+```bash
+GEMINI_API_KEY=placeholder uv run pytest tests/
+```
+
+**5. A first look at the site**, with no GPU, models or keys. Start a local API on made-up data:
+
+```bash
+GEMINI_API_KEY=placeholder uv run python -m tests.support.dev_api
+```
+
+Then start the site in a second terminal, from the parent folder of `neu-compass`, and open `http://127.0.0.1:5173/`. More in [web/README.md](web/README.md).
+
+```bash
+cd neu-compass/web
+npm ci
+npm run dev
+```
+
+When you have seen enough, stop the API with Ctrl+C: the real one uses port 8000 too. The site can stay up. Go on in the first terminal, at the root of the repository.
+
+**6. Configuration.** Do not commit `.env`.
+
+```bash
+cp .env.example .env
+```
+
+In `.env`, fill in `GEMINI_API_KEY`; for logging in, also `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` and `SESSION_SECRET`; for the site on this machine to reach this API, take the `#` off the last line, `WEB_ORIGINS`. If the code is on a Windows drive (under `/mnt/`), move `SQLITE_PATH` and `FAISS_INDEX_PATH` to your WSL home, where SQLite writes are 77 times faster ([ADR-0014](docs/adr/0014-h-drive-code-wsl-data.md)). Write full paths, as section 3 of [docs/wsl2_setup.md](docs/wsl2_setup.md) shows; `~` is not expanded. Otherwise the default `./data` is fine.
 
 ### End-to-end: full catalog ingest (Week 6+ canonical path)
 
+The models run on an NVIDIA GPU if there is one, on Apple's GPU on a Mac, and otherwise on the CPU, much more slowly. The first use downloads two models, about 7 GB in all.
+
+Create the database and its tables (first, on a new install; safe to run again), scrape the full NEU catalog (about 25 minutes at one request per second; run it again to pick up where it stopped), and ingest it into SQLite with the cross-list aliases linked:
+
 ```bash
-cd /mnt/h/neu-compass
-
-# Create the database and its tables (first, on a new install; safe to run again)
 uv run python scripts/init_db.py
-
-# Scrape full NEU catalog (~25 min, 1 req/sec polite, resumable)
 uv run python scripts/scrape_neu_catalog.py
-
-# Ingest into SQLite + auto-link cross-list aliases
 uv run python scripts/ingest_neu_catalog.py
+```
 
-# Rebuild FAISS (~25s on 5090) + flip status to 'indexed'
+Rebuild FAISS (the whole catalog, loading the model included: about 85 seconds on an RTX 5090, 25 of them inference; 28 on an M5 Ultra's GPU, and over 4 minutes on its CPU alone; an ordinary desktop CPU takes an estimated 20 minutes), flip the status to 'indexed', and load the slang dictionary (39 entries across 7 courses):
+
+```bash
 uv run python scripts/rebuild_faiss.py --all
 uv run python scripts/mark_pending_indexed.py
-
-# Load slang dictionary (39 entries across 7 courses)
 uv run python scripts/load_slang_dict.py
+```
 
-# Verify real-query retrieval works
+Check that real queries work, then measure latency (p50 about 40 ms):
+
+```bash
 uv run python eval/run_eval.py --mode hybrid_with_alias
 uv run python eval/run_eval.py --mode hybrid_with_alias --rerank
-uv run python scripts/probe_latency.py                       # p50 ~40ms
+uv run python scripts/probe_latency.py
 ```
 
 ### Run the API
 
+At startup it warms up bge-m3 for about 70 seconds, then accepts traffic:
+
 ```bash
-# Terminal 1: FastAPI (lifespan pre-warms bge-m3 ~70s, then accepts traffic)
 uv run uvicorn api.main:app --host 0.0.0.0 --port 8000
+```
 
-# The front end: the React app in web/, see web/README.md (the Streamlit UI went in R8)
+The front end is the React app in `web/`, see [web/README.md](web/README.md) (the Streamlit UI went in R8).
 
-# Terminal 2 (public URL, optional): Cloudflare Tunnel
-cloudflared tunnel run neu-compass   # see docs/cloudflare_tunnel.md
+For a public URL (optional), start a Cloudflare Tunnel in a second terminal, see [docs/cloudflare_tunnel.md](docs/cloudflare_tunnel.md):
+
+```bash
+cloudflared tunnel run neu-compass
 ```
 
 ---

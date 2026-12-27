@@ -329,7 +329,12 @@ def _temporary_parent():
     if candidate is None:
         candidate = (os.environ.get('TEMP') or os.environ.get('TMP')) if sys.platform == 'win32' else (os.environ.get('TMPDIR') or '/tmp')
     _require(candidate is not None, 'local_temporary_parent_unavailable')
-    return _existing(Path(os.fsdecode(candidate)), directory=True)
+    parent = Path(os.fsdecode(candidate))
+    if sys.platform == 'darwin' and parent.parts[:2] in (('/', 'var'), ('/', 'tmp')):
+        # The system's own links, both into /private. Any other link is still refused.
+        # 中文:这两个是系统自带的链接,都指到 /private 底下;别的链接照旧拒绝。
+        parent = Path('/private', *parent.parts[1:])
+    return _existing(parent, directory=True)
 
 
 def run_rehearsal() -> dict:

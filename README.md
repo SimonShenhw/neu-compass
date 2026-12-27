@@ -185,69 +185,94 @@ HTTP API (FastAPI)  · Public:  https://api.neu-compass.me
 
 ## 快速开始
 
+命令在 WSL2 的 Ubuntu、Linux 和 macOS(Apple 芯片,14 以上)里都一样,每块可以整块贴进终端。Windows 上除了头一步,都在 WSL2 里跑。网页要 Node 24。
+
 ### 一次性环境配置
 
+**1. 系统工具**
+
+- **Windows**:在管理员 PowerShell 里跑 `wsl --install -d Ubuntu-24.04`。第一次打开 Ubuntu 时设用户名和密码。有 NVIDIA 显卡的,在 Ubuntu 里跑 `nvidia-smi` 应该看得到它。
+- **macOS**:跑 `xcode-select --install`,装苹果的命令行工具:git 在里面,有几个小包也要用它现场编译。
+
+**2. uv**(装在自己的用户目录,不用 sudo),装完重开一个终端:
+
 ```bash
-# 1) Windows 管理员 PowerShell
-wsl --install -d Ubuntu-24.04
-
-# 2) Ubuntu 第一次启动: 设 unix 用户名 + 密码
-
-# 3) 验证 GPU 直通
-wsl -d Ubuntu-24.04 -e nvidia-smi  # 应看到 GPU + CUDA version
-
-# 4) 装 uv (用户级,无 sudo)
-wsl -d Ubuntu-24.04
 curl -LsSf https://astral.sh/uv/install.sh | sh
-source ~/.bashrc
-
-# 5) 装项目依赖 (~6 分钟首次,主要是 PyTorch 1.5GB)
-cd /mnt/h/neu-compass
-uv venv && uv sync --extra dev
-
-# 6) 跑测试 (七千多条,CI 上约 5 分钟)。要在建 .env 以前跑:离线评测那几组旁边有 .env 就拒绝跑
-GEMINI_API_KEY=placeholder uv run pytest tests/
-
-# 7) 配置 secrets
-cp .env.example .env
-# 编辑 .env 填: GEMINI_API_KEY / GOOGLE_OAUTH_CLIENT_ID/SECRET /
-#               REDDIT_CLIENT_ID / API_BASE_URL / ...
-
-# 8) 创建运行时数据目录 (ADR-0014: WSL home,比 H 盘快 77x)
-mkdir -p ~/neu-compass-data
 ```
+
+**3. 代码和依赖**。Linux 上第一次约 6 分钟,主要是 PyTorch 和 CUDA 的库;Mac 上要下的少得多。Python 写明 3.12:不写的话,电脑上没有合适的 Python 时 uv 会去拿最新的,锁定的 PyTorch 没有给它的包。
+
+```bash
+git clone https://github.com/SimonShenhw/neu-compass.git
+cd neu-compass
+uv venv --python 3.12
+uv sync --extra dev
+```
+
+**4. 测试**(七千多条,CI 上约 5 分钟)。要在建 `.env` 以前跑:离线评测那几组旁边有 `.env` 就拒绝跑。
+
+```bash
+GEMINI_API_KEY=placeholder uv run pytest tests/
+```
+
+**5. 先看一眼网页**,不要显卡、模型和密钥:用编的数据起一个本机接口,
+
+```bash
+GEMINI_API_KEY=placeholder uv run python -m tests.support.dev_api
+```
+
+另开一个终端,在 `neu-compass` 的上一级文件夹里起网页,再打开 `http://127.0.0.1:5173/`。详见 [web/README.md](web/README.md)。
+
+```bash
+cd neu-compass/web
+npm ci
+npm run dev
+```
+
+看完把接口按 Ctrl+C 停掉:真的接口也用 8000 端口。网页可以留着。下面几步接着在第一个终端里做,位置是仓库根目录。
+
+**6. 配置**
+
+```bash
+cp .env.example .env
+```
+
+打开 `.env` 填 `GEMINI_API_KEY`;要登录,再填 `GOOGLE_OAUTH_CLIENT_ID`、`GOOGLE_OAUTH_CLIENT_SECRET` 和 `SESSION_SECRET`;本机的网页要连这个接口,把最后一行 `WEB_ORIGINS` 前面的 `#` 去掉。代码放在 Windows 盘上(`/mnt/` 底下)的,把 `SQLITE_PATH`、`FAISS_INDEX_PATH` 改到 WSL 的家目录里,SQLite 写入实测快 77 倍([ADR-0014](docs/adr/0014-h-drive-code-wsl-data.md));要写完整路径,`~` 不认,照 [docs/wsl2_setup.md](docs/wsl2_setup.md) 第 3 节的样子写。别的情况用默认的 `./data` 就好。
 
 ### 端到端跑通整个 catalog (Week 7 后的标准路径)
 
+跑模型的设备自己挑:有 NVIDIA 显卡用它,Mac 用苹果显卡,都没有就用 CPU,慢得多。第一次用到时会自动下载两个模型,共约 7 GB。
+
+建库建表(新装必须先跑;可以重复跑),抓全 NEU catalog(约 25 分钟,每秒一个请求,断了再跑会接着抓),入库 SQLite 并自动连上 cross-list aliases:
+
 ```bash
-cd /mnt/h/neu-compass
-
-# 建库建表 (新装必须先跑;可以重复跑)
 uv run python scripts/init_db.py
-
-# 抓全 NEU catalog (~25 min, 1 req/sec polite, resumable)
 uv run python scripts/scrape_neu_catalog.py
-
-# 入库 SQLite + 自动 cross-list aliases
 uv run python scripts/ingest_neu_catalog.py
+```
 
-# 重建 FAISS (~25s 纯推理 / ~85s 含 bge-m3 冷启) + 翻 status 'indexed'
+重建 FAISS(整个 catalog 连加载模型:RTX 5090 上约 85 秒,其中推理约 25 秒;M5 Ultra 的苹果显卡上 28 秒,只用它的 CPU 要 4 分多钟;普通台式机的 CPU 估计 20 分钟上下),把 status 翻成 'indexed',加载 slang 字典(39 条,对应 7 门课):
+
+```bash
 uv run python scripts/rebuild_faiss.py --all
 uv run python scripts/mark_pending_indexed.py
-
-# 加载 slang 字典 (39 条对应 7 课)
 uv run python scripts/load_slang_dict.py
+```
 
-# Co-op 种子 (可选:整理好的 curated.json 不进仓库,格式见 data/coop_seed/template.example.json)
-# uv run python scripts/ingest_coop_seed.py --file data/coop_seed/curated.json --commit
+Co-op 种子可选:整理好的 curated.json 不进仓库,格式见 `data/coop_seed/template.example.json`,用 `uv run python scripts/ingest_coop_seed.py --file data/coop_seed/curated.json --commit` 入库。
 
-# 验真实 query 跑通
+验真实 query 跑通。在本机照代码默认值跑(RRF + α=0.4 + T=0.05),不是线上那套设置:
+
+```bash
 uv run python eval/run_eval.py --mode hybrid_with_alias --rerank --with-rejection
-# → 在本机照代码默认值跑 (RRF + α=0.4 + T=0.05),不是线上那套设置
+```
 
-uv run python eval/sweep_blend_alpha.py        # ADR-0015 9-α grid
-uv run python eval/sweep_reject_threshold.py   # ADR-0016 9-T ROC
-uv run python scripts/probe_latency.py         # p50 ~40ms hybrid-only
+另外三个:ADR-0015 的 9 个 α、ADR-0016 的 9 个 T、延迟(p50 约 40ms,只算 hybrid):
+
+```bash
+uv run python eval/sweep_blend_alpha.py
+uv run python eval/sweep_reject_threshold.py
+uv run python scripts/probe_latency.py
 ```
 
 ### 起 API
@@ -265,16 +290,17 @@ scripts\stop_stack.bat               # 全停(含关 spawned -NoExit 窗口)
 
 启动器会做 pre-flight check(.env / WSL distro / SQLite + FAISS / ONNX 模型 / cloudflared / 端口冲突),起两个新 PowerShell 窗口分别跑各 service,window title 用 `neu-compass : <service>` 一眼区分,uvicorn `/ready` 200 才起 cloudflared(避免 startup race 满屏红)。⚠️ 线上已经在 NAS 上跑这两个域名,在 PC 上请加 `-Local`。详见 [scripts/start_stack.ps1](scripts/start_stack.ps1) 注释。
 
-**手动两窗口**(debug 用):
+**手动**(debug 用;Linux、macOS 用这个)。启动时预热约 70 秒,加载 bge-m3 和 bge-reranker:
 
 ```bash
-# Terminal 1: FastAPI (lifespan 预热 ~70s,加载 bge-m3 + bge-reranker)
 uv run uvicorn api.main:app --host 0.0.0.0 --port 8000
+```
 
-# 前端:React 新前端在 web/,本地开发见 web/README.md(Streamlit 版 R8 删了)
+前端是 `web/` 里的 React 新前端,本地开发见 [web/README.md](web/README.md)(Streamlit 版 R8 删了)。
 
-# Terminal 2 (公网): Cloudflare Tunnel — 详见 docs/cloudflare_tunnel.md §11
-#   实测部署:Windows 边 cloudflared,api.* + compass.* 双子域映射
+要从公网访问,另开一个终端起 Cloudflare Tunnel,详见 [docs/cloudflare_tunnel.md](docs/cloudflare_tunnel.md) §11(实测部署:Windows 边 cloudflared,api.* + compass.* 双子域映射):
+
+```bash
 cloudflared tunnel run neu-compass
 ```
 

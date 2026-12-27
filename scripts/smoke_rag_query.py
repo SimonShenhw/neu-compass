@@ -44,8 +44,8 @@ def main() -> int:
     print("=> loading FAISS + embedder + DB")
     t0 = time.perf_counter()
     index = FaissIndex.load(settings.faiss_index_path)
-    emb = BGEM3Embedder(device="cuda")
-    emb.encode(["warmup"])  # force model into GPU
+    emb = BGEM3Embedder()
+    emb.encode(["warmup"])  # load the model now
     conn = connect(settings.sqlite_path)
     retriever = Retriever(
         embedder=emb,

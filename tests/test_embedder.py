@@ -4,6 +4,12 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+
 import numpy as np
 import pytest
 
@@ -106,3 +112,54 @@ def test_try_compile_inner_backbone_silent_when_structure_unexpected(
     _try_compile_inner_backbone(_FakeFlagModel(), mode="default")
     captured = capsys.readouterr()
     assert "skipping compile" in captured.out
+
+
+# === Which device (2026-12-27) ===
+
+
+@pytest.mark.parametrize(("cuda", "mps", "picked"), [(True, True, "cuda"), (True, False, "cuda"), (False, True, "mps"), (False, False, "cpu")])
+def test_a_device_is_picked_only_when_none_is_named(monkeypatch, cuda, mps, picked) -> None:
+    import torch
+
+    built = []
+    flag_embedding = ModuleType("FlagEmbedding")
+    flag_embedding.BGEM3FlagModel = lambda _name, **options: built.append(options["devices"]) or object()
+    monkeypatch.setitem(sys.modules, "FlagEmbedding", flag_embedding)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: cuda)
+    monkeypatch.setattr(torch.backends.mps, "is_available", lambda: mps)
+    BGEM3Embedder()._load()   # as scripts/rebuild_faiss.py builds it
+    for named in (None, "", "cpu"):
+        BGEM3Embedder(device=named)._load()
+    assert built == [[picked], [picked], [picked], ["cpu"]]
+
+
+BOTH_LIBRARIES = """
+import sys, rag, faiss, numpy as np, torch
+def with_torch():
+    layer = torch.nn.TransformerEncoderLayer(512, 8, batch_first=True).eval()
+    with torch.no_grad():
+        layer(torch.randn(64, 256, 512))
+def with_faiss():
+    vectors = np.random.default_rng(0).standard_normal((20000, 1024), dtype="float32")
+    index = faiss.IndexFlatIP(1024)
+    index.add(vectors)
+    index.search(vectors[:200], 5)
+steps = [with_torch, with_faiss]
+for step in (steps if sys.argv[1] == "torch" else steps[::-1]) * 2:
+    step()
+print(torch.get_num_threads(), faiss.omp_get_max_threads())
+"""
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS has an OpenMP library in each package")
+@pytest.mark.parametrize("first", ["torch", "faiss"])
+def test_torch_and_faiss_work_in_one_process_on_macos(first) -> None:
+    """Without the two settings in rag/__init__.py this dies, whichever starts first; hence a process of its own, and
+    one that does not inherit them from this one.
+
+    中文:没有 rag/__init__.py 里那两行,谁先启动都会崩,所以放在单独的进程里跑,也不让它从这边继承到那两行。
+    """
+    env = {name: value for name, value in os.environ.items() if name not in ("OMP_NUM_THREADS", "KMP_DUPLICATE_LIB_OK")}
+    done = subprocess.run([sys.executable, "-c", BOTH_LIBRARIES, first], cwd=Path(__file__).parent.parent, env=env,
+                          capture_output=True, text=True, timeout=120)
+    assert (done.returncode, done.stdout.split()) == (0, ["1", "1"]), done.stderr[-500:]
