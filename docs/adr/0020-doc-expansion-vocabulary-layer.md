@@ -61,6 +61,7 @@ mash" 命中钢琴课扩展词获得词法证据,adversarial 泄漏 11/12 → 9/
    [0.08, 0.4) 的"边缘拒绝"开放(`settings.rescue_min_probability`)。
    高置信拒绝(乱码 p≈0.02)不配花 LLM 二审 — 判决稳定性问题被绕开,
    p95 还从 2.9s 回落到 1.2s(省下了乱码上的 Gemini 调用)。
+   (2026-12-26:下限降到 0.05。试了 40 句乱码,22 句仍在线下,问到二审的都退掉;见 ADR-0019 的补记。)
 
 残留(记录为接受):q099 "Oxford PPE admissions requirements" 与 q100
 "UCLA CS 188" 经灰区 rescue 放行,返回本校相关课程 — 对"问外校/外机构"
