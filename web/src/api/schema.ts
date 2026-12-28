@@ -2825,6 +2825,13 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description This user already has 10 submissions waiting for review. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Moderation schema has not been migrated. */
       503: {
         headers: {

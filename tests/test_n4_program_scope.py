@@ -18,7 +18,7 @@ from eval.n4_program_scope import (
 )
 from schemas import program_names
 from schemas.program_names import KNOWN_PROGRAM_PREFIXES, PLAN_PROGRAMS, PROGRAM_NAMES
-from schemas.program_scope import ScopeDecision, resolve_scope
+from schemas.program_scope import ScopeDecision, _normalized_query, named_pathway, resolve_scope
 from scripts.eval_n4_program_scope import main
 
 
@@ -393,3 +393,17 @@ def test_cli_matches_by_id_and_never_overwrites_reports(tmp_path):
         main(args)
     assert source.read_text(encoding="utf-8") == original
     assert output.read_text(encoding="utf-8") == written
+
+
+def test_a_question_that_grows_when_normalized_is_cut_before_the_patterns():
+    """U+FDFA becomes 18 characters under NFKC. The pathway patterns take time with the square of the length, so
+    500 of them stopped the whole process for a second. 中文：这个字归一化以后一个变 18 个；认方向的正则耗时按长度的
+    平方涨，500 个字能让整个进程停一秒。"""
+    question = "CS Align 第一学期修什么？"
+    assert named_pathway(question, "CS") == ("CS", "align")
+    grown = question + "\ufdfa" * (500 - len(question))
+    assert named_pathway(grown, "CS") == ("CS", "align")
+    assert len(_normalized_query(grown)) <= 1_000
+    # A real question at the 500-character limit keeps every character, "…" included. 中文：真的长问题一个字都不少。
+    real = ("这门课难不难…" * 80)[:500]
+    assert _normalized_query(real) == real.replace("…", "...")

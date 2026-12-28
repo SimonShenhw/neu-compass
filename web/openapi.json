@@ -5309,6 +5309,9 @@
           "422": {
             "description": "Invalid payload."
           },
+          "429": {
+            "description": "This user already has 10 submissions waiting for review."
+          },
           "503": {
             "description": "Moderation schema has not been migrated."
           }

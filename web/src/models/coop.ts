@@ -180,6 +180,9 @@ const NOT_THE_API = new Set<string | null>([
 export function failureMessage(status: number, errorType: string | null) {
   if (status === 401) return '登录已经失效，请重新登录后再提交。';
   if (status === 422) return invalidMessage;
+  // The API takes ten waiting submissions from one account.
+  if (status === 429)
+    return '你已经有 10 条投稿在等审核，审完一些再来投。你填的内容还在。';
   if (status === 503 || NOT_THE_API.has(errorType))
     return '投稿暂时提交不了，请稍后再试。你填的内容还在。';
   return '提交没有成功，请稍后再试。';

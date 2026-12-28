@@ -571,6 +571,16 @@ for (const [name, outcome, message] of [
     unavailableLine,
   ],
   [
+    'waiting limit',
+    {
+      ok: false,
+      status: 429,
+      errorType: 'rate_limited',
+      invalidFields: noFields,
+    },
+    '你已经有 10 条投稿在等审核，审完一些再来投。你填的内容还在。',
+  ],
+  [
     'other',
     {
       ok: false,

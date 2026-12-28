@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from api.dependencies import DbConn, get_coop_repo, get_coop_submission_repo, get_current_user_id, get_user_repo
 from api.models import CoopOut, CoopUploadRequest, CoopUploadResponse
 from db.coop_repository import CoopRepository
-from db.coop_submission_repository import CoopSubmissionRepository
+from db.coop_submission_repository import MAX_PENDING_PER_USER, CoopSubmissionRepository, PendingLimitReached
 from db.user_repository import UserRepository
 from schemas.coop import CoopExperience, derive_visibility
 
@@ -47,6 +47,7 @@ def _derive_visibility(req: CoopUploadRequest) -> int:
         201: {"description": "Private submission stored, or existing submission returned."},
         401: {"description": "Missing, invalid, expired token, or unknown user."},
         422: {"description": "Invalid payload."},
+        429: {"description": "This user already has 10 submissions waiting for review."},
         503: {"description": "Moderation schema has not been migrated."},
     },
 )
@@ -80,7 +81,14 @@ def upload_coop(
         contributor_user_id=x_user_id, is_seed_data=False,
         visibility_level=_derive_visibility(req),
     )
-    row, duplicate = submissions.submit(new_coop)
+    try:
+        row, duplicate = submissions.submit(new_coop)
+    except PendingLimitReached:
+        conn.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"{MAX_PENDING_PER_USER} of your submissions are waiting for review. Send more once some are reviewed.",
+        ) from None
     stored = CoopExperience.model_validate_json(row["payload"])
     credited = conn.execute(
         "SELECT 1 FROM coop_contribution_credits WHERE user_id=? AND group_key=? AND coop_id=?",

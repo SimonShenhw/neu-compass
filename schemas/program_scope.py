@@ -765,8 +765,15 @@ def _choose(decision: ScopeDecision, choice: str, seen: set[str]) -> ScopeDecisi
 _NOTICE_PUNCTUATION = str.maketrans({"，": "。", "（": "【", "…": "。。。"})
 
 
+# NFKC turns some characters into up to 18, and the pathway patterns take time with the square of the length: 500 of
+# them grew to 9,000 and stopped the whole process for a second. A real question grows by a few ("…" to "...").
+# 中文：NFKC 会把有的字一个变成 18 个，认方向的正则耗时又按长度的平方涨：500 个这样的字变成 9,000 个，能让整个
+# 进程停一秒。真的问题只会长几个字（「…」变「...」）。
+_NORMALIZED_MAX = 1_000
+
+
 def _normalized_query(query: str) -> str:
-    return re.sub(r"[^\S\r\n]+", " ", unicodedata.normalize("NFKC", query)).strip()
+    return re.sub(r"[^\S\r\n]+", " ", unicodedata.normalize("NFKC", query)[:_NORMALIZED_MAX]).strip()
 
 
 def _plan_fact(text: str, roles: list[tuple[_Group, _Role]]) -> Literal["sure", "maybe"] | None:
