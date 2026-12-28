@@ -292,7 +292,12 @@ def take_snapshot() -> Path | None:
     dst_con = None
     completed = False
     try:
-        src_con = sqlite3.connect(DB_PATH)
+        # mode=rw never creates the file. A plain connect would: a database that
+        # went missing would be copied as an empty one and logged as "ok", and
+        # KEEP days of those would push out every real snapshot.
+        # 中文:mode=rw 不会新建文件。普通的 connect 会:库不见了,就把一个空库
+        # 当成备份存下、报 "ok",这样过上 KEEP 天,好的备份就全被挤掉了。
+        src_con = sqlite3.connect(f"{DB_PATH.absolute().as_uri()}?mode=rw", uri=True)
         dst_con = sqlite3.connect(tmp)
         # Online Backup API (sqlite3.Connection.backup): copies page-by-page
         # under SQLite's own locking, so it's safe even while
@@ -305,6 +310,9 @@ def take_snapshot() -> Path | None:
         # 写入的数据库做普通文件拷贝,则可能拿到一份撕裂 / 不一致的快照。
         with dst_con:
             src_con.backup(dst_con)
+        tables = "SELECT 1 FROM sqlite_master WHERE type = 'table' LIMIT 1"
+        if dst_con.execute(tables).fetchone() is None:
+            raise RuntimeError(f"{DB_PATH} has no tables; snapshot not kept")
         completed = True
     finally:
         # Both connections close before the file is renamed, and a failed
