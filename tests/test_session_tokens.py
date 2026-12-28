@@ -81,3 +81,17 @@ def test_get_coop_with_valid_token_resolves_user(
     with TestClient(app) as client:
         r = client.get("/coop", headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 200
+
+
+def test_the_session_stops_working_after_the_configured_number_of_seconds(monkeypatch):
+    from itsdangerous import TimestampSigner
+
+    now = 1_800_000_000
+    monkeypatch.setattr(TimestampSigner, "get_timestamp", lambda self: now)
+    monkeypatch.setattr(settings, "session_max_age_seconds", 3600)
+    token = issue_session_token("u-1", "u1@husky.neu.edu")
+    now += 3600
+    payload = verify_session_token(token)
+    assert payload is not None and payload["user_id"] == "u-1"
+    now += 1
+    assert verify_session_token(token) is None

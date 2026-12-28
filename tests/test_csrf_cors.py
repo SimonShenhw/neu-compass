@@ -219,3 +219,9 @@ def test_a_refused_write_takes_no_admission_place_and_429s_carry_cors(empty_db, 
         assert client.post("/search", json=body, headers=allowed).status_code == 200  # the one place. 中文：唯一的名额。
         denied = client.post("/search", json=body, headers=allowed)
         assert denied.status_code == 429 and denied.headers["access-control-allow-origin"] == ORIGIN
+
+
+def test_a_different_port_on_the_same_host_is_a_different_origin(cookie_client, empty_db):
+    headers = {"Origin": ORIGIN + ":8443", "X-NEU-Compass": "1"}
+    response = cookie_client.post("/coop", json=UPLOAD, headers=headers)
+    assert response.status_code == 403 and submissions(empty_db) == 0

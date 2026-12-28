@@ -28,7 +28,8 @@ WELL_FORMED = ["opt06-0123456789abcdef", "opt06-parity", "v04_pool10", "v04", "l
                "v041_postdeploy_sprint2", "ui-audit-20261005", "prompt42-check-20261005", "answer-eval-20261216",
                "offline-profile-companion", "synthetic-release-rehearsal", "sim02-parity", "local-mock", "nas-openvino",
                "api", "x", "9", "Mixed+Case_9", "A" * 64, "invalid"]
-MALFORMED = ["two words", "-leading-hyphen", "_leading-underscore", "+leading-plus", "has:colon", "../up",
+MALFORMED = [" ", chr(0xA0), "two words", "-leading-hyphen", "_leading-underscore",
+             "+leading-plus", "has:colon", "../up",
              "dotted.label", "slash/label", "semi;colon", "quote'mark", "<tag>", "pct%41", "eval:nested", "a" * 65,
              "q" * 1000, "trailing-newline\n", "tab\tinside", " leading-space", "nul" + chr(0) + "after",
              "run-" + chr(0xFC), "caf" + chr(0xE9), "digit" + chr(0xFF10)]

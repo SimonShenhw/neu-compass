@@ -688,3 +688,132 @@ def test_mirror_rename_failure_cleans_temp_and_backfills_next_day(tmp_path, monk
     assert _mirror_files(mirror) == [made.name, "courses-20261217-041000.db"]
     assert _mirror_files(mirror) == _files(rig.backups)
     _assert_complete(mirror / made.name)
+
+
+def test_startup_with_no_database_preserves_history_and_fails(tmp_path, monkeypatch, capsys):
+    rig, mirror = _mirror_rig(tmp_path, monkeypatch)
+    rig.backups.mkdir()
+    old = "courses-20261215-041000.db"
+    for directory in (rig.backups, mirror):
+        (directory / old).write_bytes(b"history")
+    rig.db.unlink()
+    assert bd.main() == 1
+    assert "not found" in capsys.readouterr().out
+    assert not rig.db.exists()
+    assert _files(rig.backups) == _mirror_files(mirror) == [old]
+    for directory in (rig.backups, mirror):
+        assert (directory / old).read_bytes() == b"history"
+
+
+@pytest.mark.parametrize("reason", ["PermissionError", "not a directory"])
+def test_unusable_mirror_keeps_history_and_the_primary(tmp_path, monkeypatch, capsys, reason):
+    _, mirror = _mirror_rig(tmp_path, monkeypatch)
+    old = _mirror_history(mirror)
+    real_stat = Path.stat
+
+    def denied(path, *args, **kwargs):
+        if path == mirror:
+            if reason == "not a directory":
+                return real_stat(mirror / _MARKER)
+            raise PermissionError("access denied")
+        return real_stat(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "stat", denied)
+        made = bd.take_snapshot()
+    _assert_complete(made)
+    assert _mirror_files(mirror) == old
+    assert all((mirror / name).read_bytes() == b"history" for name in old)
+    out = capsys.readouterr().out
+    assert "mirror skipped" in out and reason in out
+
+
+def test_a_stuck_partial_does_not_prevent_a_verified_copy(tmp_path, monkeypatch, capsys):
+    _, mirror = _mirror_rig(tmp_path, monkeypatch)
+    stale = mirror / ".courses-20261215-041000.db.abc_1234.partial"
+    stale.touch()
+    old = mirror / "courses-20261215-041000.db"
+    old.write_bytes(b"history")
+    unlink = Path.unlink
+
+    def deny_cleanup(path, *args, **kwargs):
+        if path == stale:
+            raise PermissionError("busy")
+        return unlink(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", deny_cleanup)
+        made = bd.take_snapshot()
+    out = capsys.readouterr().out
+    assert stale.name in out and "PermissionError" in out
+    assert old.read_bytes() == b"history" and stale.exists()
+    _assert_complete(made)
+    _assert_complete(mirror / made.name)
+    assert bd.take_snapshot() is None
+    assert not stale.exists() and old.read_bytes() == b"history"
+
+
+def test_snapshot_keeps_committed_wal_changes_and_excludes_pending_ones(tmp_path, monkeypatch):
+    rig, mirror = _mirror_rig(tmp_path, monkeypatch)
+    with contextlib.closing(_REAL_CONNECT(rig.db)) as writer:
+        assert writer.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+        writer.execute("PRAGMA wal_autocheckpoint=0")
+        writer.execute("UPDATE courses SET title='committed' WHERE id=1")
+        writer.commit()
+        writer.execute("UPDATE courses SET title='pending' WHERE id=1")
+        made = bd.take_snapshot()
+    for path in (made, mirror / made.name):
+        _assert_complete(path)
+        with contextlib.closing(_REAL_CONNECT(path.as_uri() + "?mode=ro", uri=True)) as db:
+            assert db.execute("SELECT title FROM courses WHERE id=1").fetchone() == ("committed",)
+
+
+def test_primary_rename_failure_retries_without_pruning_a_good_copy(tmp_path, monkeypatch):
+    rig, mirror = _mirror_rig(tmp_path, monkeypatch)
+    rig.backups.mkdir()
+    old = _mirror_history(rig.backups)
+    _mirror_history(mirror)
+    replace = os.replace
+
+    def fail_first(src, dest):
+        if dest == rig.backups / "courses-20261216-090000.db":
+            raise OSError("disk busy")
+        return replace(src, dest)
+
+    monkeypatch.setattr(os, "replace", fail_first)
+    bd._daily_snapshot()
+    today = "courses-20261216-090500.db"
+    assert _files(rig.backups) == _mirror_files(mirror) == [*old[1:], today]
+    _assert_complete(rig.backups / today)
+    _assert_complete(mirror / today)
+
+
+def test_a_lone_sidecar_does_not_count_as_todays_backup(tmp_path, monkeypatch):
+    rig, _ = _mirror_rig(tmp_path, monkeypatch)
+    rig.backups.mkdir()
+    (rig.backups / "courses-20261216-041000.db-wal").touch()
+    made = bd.take_snapshot()
+    assert made is not None
+    _assert_complete(made)
+
+
+@pytest.mark.parametrize("state", ["missing", "empty", "no tables"])
+def test_a_database_gone_since_startup_is_an_error_not_a_backup(
+        tmp_path, monkeypatch, capsys, state):
+    rig, mirror = _mirror_rig(tmp_path, monkeypatch)
+    rig.backups.mkdir()
+    old = _mirror_history(rig.backups)
+    assert _mirror_history(mirror) == old
+    rig.db.unlink()
+    if state != "missing":
+        with contextlib.closing(_REAL_CONNECT(rig.db)) as db:
+            db.execute("CREATE VIEW leftover AS SELECT 1" if state == "no tables" else "VACUUM")
+    bd._daily_snapshot()
+    out = capsys.readouterr().out
+    assert "ERROR: snapshot failed" in out and "giving up" in out and "snapshot ok" not in out
+    for directory in (rig.backups, mirror):
+        assert [n for n in _files(directory) if n != _MARKER] == old
+        assert all((directory / name).read_bytes() == b"history" for name in old)
+    # Nothing may appear where the site looks for its database.
+    # 中文:网站读库的地方不能冒出一个空文件。
+    assert rig.db.exists() is (state != "missing")

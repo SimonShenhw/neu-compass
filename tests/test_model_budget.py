@@ -287,3 +287,98 @@ def test_chat_without_a_budget_is_unchanged(api_client):
     finally:
         api_client.app.dependency_overrides.pop(get_model_budget, None)
     assert [e["type"] for e in stream] == ["meta", "token", "done"]
+
+
+def test_restart_then_failed_writes_still_enforce_the_limit(tmp_path, monkeypatch):
+    assert budget(tmp_path, 2).acquire()
+    restarted = budget(tmp_path, 2)
+
+    def offline(src, dst):
+        raise PermissionError("read only")
+
+    monkeypatch.setattr(mb.os, "replace", offline)
+    assert restarted.acquire()
+    assert not restarted.acquire()
+
+
+@pytest.mark.parametrize("query,headers", [
+    ("CS 5800", {"X-Eval-Run": "synthetic-batch"}),
+    ("zzz nonexistent topic", {}),
+])
+def test_evaluation_and_rejected_chats_spend_the_last_place(api_client, tmp_path, query, headers):
+    counter = budget(tmp_path, 1)
+    overrides = api_client.app.dependency_overrides
+    overrides[get_model_budget] = lambda: counter
+    overrides[get_chat_stream_fn] = lambda: (lambda prompt: iter(["answer"]))
+    first = events(api_client.post("/chat", json={"query": query}, headers=headers))
+    assert first[-2] == {"type": "token", "text": "answer"}
+    assert counter.used() == 1
+    second = events(api_client.post("/chat", json={"query": query}, headers=headers))
+    assert second[1]["error_type"] == "daily_limit"
+
+
+def test_a_declined_rescue_leaves_one_of_two_calls_for_chat(api_client, tmp_path, monkeypatch):
+    from config import settings
+
+    monkeypatch.setattr(settings, "sqlite_path", str(tmp_path / "synthetic.sqlite3"))
+    monkeypatch.setattr(settings, "model_daily_call_limit", 2)
+    monkeypatch.setattr(settings, "hyde_rescue", True)
+    monkeypatch.setattr(settings, "rejection_mode", "threshold")
+    paid = []
+
+    def decline(prompt, **kwargs):
+        paid.append("rescue")
+        return "REJECT"
+
+    def answer(prompt):
+        paid.append("chat")
+        return iter(["answer"])
+
+    monkeypatch.setattr("rag.hyde.generate_text", decline)
+    api_client.app.dependency_overrides[get_chat_stream_fn] = lambda: answer
+    result = api_client.post("/search", json={"query": "zzz nonexistent topic"})
+    assert result.json()["matched_via"] == "rejected"
+    assert get_model_budget().used() == 1
+    payload = {"query": "CS 5800"}
+    assert events(api_client.post("/chat", json=payload))[1]["text"] == "answer"
+    assert events(api_client.post("/chat", json=payload))[1]["error_type"] == "daily_limit"
+    assert paid == ["rescue", "chat"]
+
+
+@pytest.mark.asyncio
+async def test_disconnecting_at_meta_leaves_the_last_place_available(empty_db, tmp_path):
+    from fastapi import FastAPI
+    from starlette.requests import ClientDisconnect
+
+    from api.dependencies import get_db_conn, get_hybrid_retriever, get_reranker
+    from api.routes import chat
+    from tests.conftest import seed_minimal_corpus
+
+    # Send directly from the route so no middleware buffers the first frame.
+    # 中文：让路由直接发送，避免中间件缓冲首帧。
+    seed_minimal_corpus(empty_db)
+    app = FastAPI()
+    app.include_router(chat.router)
+    app.state.ready = True
+    counter = budget(tmp_path, 1)
+    app.dependency_overrides.update({
+        get_db_conn: lambda: empty_db,
+        get_hybrid_retriever: lambda: None,
+        get_reranker: lambda: None,
+        get_model_budget: lambda: counter,
+        get_chat_stream_fn: lambda: lambda prompt: pytest.fail("unexpected generation"),
+    })
+
+    async def receive():
+        return {"type": "http.request", "body": b'{"query":"CS 5800"}'}
+
+    async def send(message):
+        if message["type"] == "http.response.body":
+            assert json.loads(message["body"])["type"] == "meta"
+            raise BrokenPipeError
+
+    scope = {"type": "http", "method": "POST", "path": "/chat", "query_string": b"",
+             "headers": [(b"content-type", b"application/json")], "asgi": {"spec_version": "2.4"}}
+    with pytest.raises(ClientDisconnect):
+        await app(scope, receive, send)
+    assert counter.acquire()

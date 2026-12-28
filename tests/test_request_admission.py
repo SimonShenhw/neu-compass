@@ -398,3 +398,15 @@ def test_factory_enabled_builds_policy_without_loading_models(monkeypatch):
     assert (policy.capacity, policy.refill_per_second, policy.max_inflight) == (4, .5, 1)
     assert any(item.cls is AdmissionMiddleware for item in app.user_middleware)
     assert app.user_middleware[0].cls.__name__ == 'RequestLogMiddleware'
+
+
+def test_retries_cannot_speed_up_refill_across_a_whole_second():
+    clock = Clock(.75)
+    guard = make_guard(capacity=1, refill=.5, clock=clock)
+    guard.acquire().release()
+    for now, delay in [(1., 2), (1.75, 1), (2., 1), (2.5, 1)]:
+        clock.now = now
+        denied = guard.acquire()
+        assert (denied.status_code, denied.retry_after_seconds) == (429, delay)
+    clock.now = 2.75
+    guard.acquire().release()

@@ -249,12 +249,41 @@ def test_exchange_code_verifier_exception_wraps_to_oauth_error() -> None:
     assert str(info.value) == "ID token verification failed: ValueError"
 
 
-def test_exchange_code_network_error_raises_oauth_error() -> None:
-    """httpx.RequestError (DNS / connect failures) wraps to OAuthError too."""
+@pytest.mark.parametrize("error", [httpx.ConnectError, httpx.ReadTimeout])
+def test_exchange_code_network_error_raises_oauth_error(error) -> None:
+    """httpx.RequestError (DNS / connect failures, time-outs) wraps to OAuthError too."""
     def boom(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("Name resolution failed")
+        raise error("Name resolution failed")
 
     http = httpx.Client(transport=httpx.MockTransport(boom))
     with http:
         with pytest.raises(OAuthError, match="Could not reach Google"):
             exchange_code_for_token("c", http_client=http)
+
+
+def test_the_provider_must_explicitly_confirm_the_email():
+    claims = _claims()
+    del claims["email_verified"]
+    with pytest.raises(OAuthError) as exc:
+        validate_id_token_claims(claims)
+    assert exc.value.reason == "email_unverified"
+
+
+def test_the_authorization_page_does_not_limit_the_choice_to_one_school_domain():
+    from urllib.parse import parse_qs, urlsplit
+
+    assert "hd" not in parse_qs(urlsplit(authorize_url()).query, keep_blank_values=True)
+
+
+def test_the_exchange_uses_the_redirect_address_that_received_the_code(monkeypatch):
+    from urllib.parse import unquote_plus
+
+    from config import settings
+
+    monkeypatch.setattr(settings, "google_oauth_redirect_uri", "https://main.example.test/")
+    address = "https://beta.example.test:8443/"
+    captured = {}
+    with _mock_token_endpoint({"id_token": "synthetic"}, captured=captured) as http:
+        exchange_code_for_token("synthetic-code", redirect_uri=address, http_client=http,
+                                id_token_verifier=lambda token: _claims())
+    assert unquote_plus(captured["body"]["redirect_uri"]) == address

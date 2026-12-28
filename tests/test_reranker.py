@@ -490,3 +490,16 @@ def test_the_model_and_its_input_are_on_the_picked_device(monkeypatch, cuda, mps
     monkeypatch.setattr(transformers.AutoModelForSequenceClassification, "from_pretrained", lambda *_: Placed())
     assert len(CrossEncoderReranker().score("question", ["course"])) == 1
     assert ran == [[(picked, picked == "cuda"), (picked, False), (picked, False)]]
+
+
+def test_the_gate_and_the_final_winner_include_the_last_candidate() -> None:
+    hits = [_hit("a", 0.9), _hit("b", 0.6), _hit("c", 0.3)]
+    texts = {"a": "history", "b": "graph theory", "c": "graph algorithms"}
+    out, meta = rerank_blend_with_rejection(
+        "graph algorithms", hits, _StubReranker(_word_overlap_score), fetch_text=texts.get,
+        blend_alpha=0.4, reject_threshold=0.05, top_k=1,
+        gate_fn=lambda scores: (max(scores) < 0.9, "no exact match"),
+    )
+    assert not meta["rejected"]
+    assert [h.course.course_id for h in out] == ["c"]
+    assert out[0].score == pytest.approx(0.2 * (1.5 ** 0.5))

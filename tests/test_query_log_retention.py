@@ -632,3 +632,63 @@ def test_a_python_boolean_is_not_taken_as_one(name):
     with pytest.raises(ValidationError):
         Settings(**{name: True})
     assert getattr(Settings(**{name: 1}), name) == 1
+
+
+@pytest.mark.parametrize("timeout", ["100", "5000"])
+def test_a_timeout_error_cannot_hide_committed_retention(tmp_path, timeout):
+    from api import query_log_retention_task as task
+    from db.connection import connect
+
+    path = file_db(tmp_path, answers=True)
+
+    def restricted(db_path):
+        conn = connect(db_path)
+
+        def authorize(action, name, value, *_):
+            if action == sqlite3.SQLITE_PRAGMA and name == "busy_timeout" and value == timeout:
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        conn.set_authorizer(authorize)
+        return conn
+
+    result = task.run_once(connect=restricted, db_path=str(path), key=derive_key(SECRET),
+                           days=90, now=NOW)
+    assert result == (5, 1, 1)
+    conn = connect(path)
+    try:
+        assert retention.count_expired(conn, now=NOW, days=90) == 0
+        assert answer_ids(conn, "answer_feedback") == answer_ids(conn, "chat_answers") == [
+            f"{2:032x}"]
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("manual", [True, False])
+def test_manual_and_daily_retention_use_the_log_key_and_requested_period(
+        tmp_path, monkeypatch, manual):
+    from api import query_log_retention_task as task
+    from config import settings
+    from db.connection import connect
+    from scripts.redact_query_log import cli
+
+    monkeypatch.setattr(settings, "session_secret", SECRET)
+    monkeypatch.setattr(settings, "query_log_retention_days", 90)
+    path = file_db(tmp_path, answers=True)
+    # At 120 days the July answer stays, but the May question must match its log.
+    # 中文：保留 120 天时七月的回答仍在，五月的问题应与运行日志对上。
+    conn = connect(path)
+    try:
+        text = "五月的提问"
+        old = add(conn, text, "2026-05-01 00:00:00")
+        if manual:
+            assert cli(["--db-path", str(path), "--days", "120"], now=NOW) == 0
+        else:
+            assert task.run_once(connect=connect, db_path=str(path), key=derive_key(SECRET),
+                                 days=120, now=NOW) == (1, 0, 0)
+        fields = query_fields(text)
+        assert rows(conn)[old]["query"] == f"redacted:{fields['query_hash']}:{len(text)}"
+        assert answer_ids(conn, "chat_answers") == answer_ids(conn, "answer_feedback") == [
+            f"{1:032x}", f"{2:032x}"]
+    finally:
+        conn.close()

@@ -219,3 +219,52 @@ def test_callback_extra_field_rejected(api_client: TestClient) -> None:
     _override_exchange(api_client, lambda c, **kw: {"user_id": "u", "email": "a@husky.neu.edu", "name": "A"})
     r = api_client.post("/auth/callback", json={"code": "c", "rogue": "x"})
     assert r.status_code == 422
+
+
+def test_a_successful_login_survives_the_end_of_the_request(api_client, empty_db, _session_secret):
+    identity = {"user_id": "u-new", "email": "new@husky.neu.edu", "name": "New"}
+    _override_exchange(api_client, lambda code, **kw: identity)
+    response = api_client.post("/auth/callback", json={"code": "synthetic-code"})
+    assert response.status_code == 200
+    token = response.json()["session_token"]
+    # Closing a real request drops uncommitted changes. 中文：请求结束会丢弃未提交的更改。
+    empty_db.rollback()
+    me = api_client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 200 and me.json()["user_id"] == "u-new"
+
+
+def test_a_login_without_a_name_keeps_the_profile_and_earned_credits(
+    api_client, empty_db, _session_secret,
+):
+    _seed_user(empty_db, "u-me")
+    empty_db.execute("UPDATE users SET contribution_count = 3 WHERE user_id = 'u-me'")
+    empty_db.commit()
+    identity = {"user_id": "u-me", "email": "new@northeastern.edu", "name": ""}
+    _override_exchange(api_client, lambda code, **kw: identity)
+    response = api_client.post("/auth/callback", json={"code": "synthetic-code"})
+    assert response.status_code == 200 and response.json()["display_name"] == "Alice"
+    token = response.json()["session_token"]
+    me = api_client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.json() == {
+        "user_id": "u-me", "email": "new@northeastern.edu",
+        "display_name": "Alice", "contribution_count": 3,
+    }
+
+
+def test_a_failed_request_does_not_commit_partial_writes(monkeypatch):
+    from contextlib import closing, contextmanager
+
+    from api import dependencies
+
+    # Two connections to one in-memory database. 中文：两个连接共享同一个内存库。
+    def connect(_path):
+        return sqlite3.connect("file:request-test?mode=memory&cache=shared", uri=True)
+
+    monkeypatch.setattr(dependencies, "connect", connect)
+    with closing(connect(None)) as reader:
+        reader.execute("CREATE TABLE users (user_id TEXT PRIMARY KEY)")
+        with (pytest.raises(RuntimeError, match="aborted"),
+              contextmanager(dependencies.get_db_conn)() as writer):
+            writer.execute("INSERT INTO users VALUES ('partial')")
+            raise RuntimeError("aborted")
+        assert reader.execute("SELECT user_id FROM users").fetchall() == []

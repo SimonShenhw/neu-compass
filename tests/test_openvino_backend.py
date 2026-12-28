@@ -233,3 +233,24 @@ def test_cache_key_includes_normalize_flag() -> None:
     b = emb.encode(["q"], normalize=False)
     assert model.calls == 2
     assert not np.allclose(a, b)  # normalized vs raw differ
+
+
+def test_embedding_uses_the_first_token_even_with_padding() -> None:
+    def model(**inputs):
+        hidden = np.zeros((1, 3, EMBEDDING_DIM), dtype=np.float32)
+        hidden[0, 0, 0], hidden[0, 1, 1] = 2, 3
+        return SimpleNamespace(last_hidden_state=_NpTensor(hidden))
+
+    emb = OvEmbedder(model=model, tokenizer=_FakeTokenizer())
+    assert emb.encode(["graph"])[0, 0] == 1.0
+
+
+def test_scores_follow_the_original_query_pairs_and_token_limit() -> None:
+    class Tokenizer(_FakeTokenizer):
+        def __call__(self, texts, pair, **kwargs):
+            batch = super().__call__(texts, pair, **kwargs)
+            return {**batch, "input_ids": batch["input_ids"].clip(max=kwargs["max_length"])}
+
+    ranker = OvReranker(model=_FakeClassifierModel(), tokenizer=Tokenizer(), max_length=100)
+    scores = ranker.score("graph", ["z" * 120, "a" * 45, "b" * 70])
+    np.testing.assert_allclose(scores, 1 / (1 + np.exp([0, 0.5, 0.25])), rtol=1e-6)

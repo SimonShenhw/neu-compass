@@ -547,3 +547,14 @@ def test_chat_context_ids_capped_and_validated(api_client) -> None:
         "context_course_ids": [f"c-{i}" for i in range(11)],
     })
     assert r.status_code == 422
+
+
+def test_a_followup_with_only_retired_ids_can_still_find_courses(api_client):
+    _override_stream(api_client, lambda _: iter(["ok"]))
+    response = api_client.post("/chat", json={
+        "query": "does it cover graph algorithms BFS DFS",
+        "context_course_ids": ["c-retired"],
+    })
+    meta = _parse_ndjson(response.text)[0]
+    assert meta["matched_via"] == "hybrid"
+    assert meta["results"][0]["course_id"] == "c-cs-5800"

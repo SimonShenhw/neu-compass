@@ -126,3 +126,11 @@ def test_an_account_may_still_move_to_an_unused_email(api_client, empty_db):
     assert set(rows) == {OWNER[0], OTHER[0]}
     assert rows[OWNER[0]][1] == "n26.renamed@husky.neu.edu"
     assert rows[OTHER[0]] == OTHER
+
+
+def test_an_underscore_in_a_new_email_is_a_literal_character(api_client, empty_db):
+    _seed(empty_db, OWNER)
+    email = "n26_owner@husky.neu.edu"
+    response = _login(api_client, NEWCOMER, email)
+    assert response.status_code == 200
+    assert {row[0]: row[1] for row in _rows(empty_db)} == {OWNER[0]: OWNER[1], NEWCOMER: email}
