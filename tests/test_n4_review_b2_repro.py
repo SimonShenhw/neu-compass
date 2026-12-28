@@ -257,3 +257,29 @@ def test_f1_department_references_are_not_plan_hits(catalog, route):
     if route == "/search":
         tags.extend(hit["matched_via"] for hit in body["results"])
     assert "program" not in tags
+
+
+def test_a_shared_first_course_cannot_settle_a_question_about_two_courses(catalog):
+    payload = {"program_id": "ds", "query": "CS 5800 和 DS 5220 都能算学分吗？"}
+    body = n4._post(catalog, "/search", payload, 409)
+    assert {c["plan"]["plan_id"] for c in body["candidates"]} == set(DIRECTIONS)
+
+
+def test_a_full_width_course_number_still_identifies_the_shared_requirement(catalog):
+    payload = {"program_id": "ds", "query": "ＣＳ－５８００ 是必修课吗？"}
+    body = n4._post(catalog, "/search", payload)
+    assert n4._codes(body) == ["CS 5800"]
+    assert body["plan_context"]["placements"]["c-cs-5800"][0]["relation"] == "required"
+
+
+def test_an_excluded_department_stays_out_after_confirming_program_and_direction(catalog):
+    payload = {"program_id": "cs", "query": "DS 能选哪些课，不要 CS 的课"}
+    conflict = n4._post(catalog, "/search", payload, 409)
+    ds = next(c for c in conflict["candidates"] if c["id"] == "program:DS")
+    payload["scope_choices"] = [n4._click(ds)]
+    page = n4._post(catalog, "/search", payload, 409)
+    data = next(c for c in page["candidates"] if c["plan"]["plan_id"] == "data")
+    payload["scope_choices"].append(n4._click(data))
+    body = n4._post(catalog, "/search", payload)
+    assert body["plan_context"]["plan_id"] == "data"
+    assert set(n4._codes(body)) == {"INFO 5100", "DS 5220"}

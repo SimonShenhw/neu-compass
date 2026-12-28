@@ -557,3 +557,26 @@ def test_feedback_binds_only_effective_program_and_revision(world, monkeypatch):
     assert context["program_id"] == target.program_id and context["plan_id"] == target.plan_id
     assert "scope_choices" not in context and "plan" not in context
     assert world.conn.execute("SELECT count(*) FROM query_log").fetchone()[0] == 1
+
+
+def test_a_different_fifth_placement_requires_a_version_choice(world):
+    # Only the first four placements fit in the answer.
+    # 中文：回答最多展示四处，两份方案从第五处才开始不同。
+    for key, credits in (("data", 4), ("theory", 8)):
+        exits = [
+            {"kind": "select", "label": f"Track {i}", "course_codes": ["CS 5800", "DS 5220"],
+             "min_credits": 4 if i < 4 else credits}
+            for i in range(5)
+        ]
+        _plan(world, key, direction=key,
+              rules={"kind": "any_of", "label": "Tracks", "children": exits})
+    body = _post(world, "/search", {"program_id": "ds", "query": "CS 5800 能算学分吗"}, 409)
+    assert {c["plan"]["plan_id"] for c in body["candidates"]} == {"data", "theory"}
+
+
+def test_a_partial_plan_and_a_complete_one_cannot_agree_by_omission(world):
+    _plan(world, "partial", direction="data")
+    other = _plan(world, "full", direction="theory")
+    world.plans.store(ProgramPlan.model_validate(other.model_dump() | {"coverage": "complete"}))
+    body = _post(world, "/search", {"program_id": "ds", "query": "DS 5220 能算学分吗"}, 409)
+    assert {c["plan"]["plan_id"] for c in body["candidates"]} == {"partial", "full"}
