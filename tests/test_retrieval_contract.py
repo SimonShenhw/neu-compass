@@ -275,6 +275,7 @@ def test_direct_reference_still_reports_filtered_out_course_as_empty(anchor_clie
     ("courses like CS 5800", True), ("和 CS 5800 类似的课", True), ("CS 5800 的替代课", True),
     ("other than CS 5800", True), ("CS 5800 怎么样", False), ("CS 5800", False),
     ("is CS 5800 hard", False), ("likely", False),
+    ("Similar to CS 5800", True), ("除了 CS 5800 还有什么课", True),
 ])
 def test_alternatives_cue_detection(query, expected) -> None:
     from rag.query_normalizer import asks_for_alternatives  # noqa: PLC0415
