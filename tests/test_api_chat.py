@@ -10,16 +10,19 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from types import SimpleNamespace
 from typing import Callable
 
 import pytest
 from fastapi.testclient import TestClient
+from google.genai import types
 from structlog.testing import capture_logs
 
-from api.dependencies import get_chat_stream_fn, get_db_conn
+from api.dependencies import get_chat_stream_fn, get_db_conn, get_model_budget
+from api.model_budget import ModelBudget
 from api.routes import chat as chat_route
 from db.program_repository import ProgramRepository
-from llm.gemini_client import GeminiError
+from llm.gemini_client import GeminiError, generate_text_stream
 from schemas.program import Program, ProgramRequiredCourse
 
 
@@ -163,6 +166,59 @@ def _upstream_failure() -> GeminiError:
 
 def _logged(entries: list[dict], name: str) -> list[dict]:
     return [entry for entry in entries if entry["event"] == name]
+
+
+@pytest.mark.parametrize(("reason", "tail", "failure"), [
+    ("STOP", " 尾句\n", None),
+    ("STOP", "", None),
+    ("FINISH_REASON_UNSPECIFIED", "", None),
+    ("MAX_TOKENS", " 最后几个字", "MAX_TOKENS"),
+    ("MAX_TOKENS", "", "MAX_TOKENS"),
+    ("SAFETY", "", "SAFETY"),
+    (None, "", "MISSING_FINISH_REASON"),
+])
+def test_chat_gemini_finish_reason(
+    api_client, empty_db, tmp_path, monkeypatch, reason, tail, failure,
+):
+    monkeypatch.setattr(chat_route.settings, "answer_feedback_enabled", True)
+    budget = ModelBudget(tmp_path / "calls.json", limit=2)
+    api_client.app.dependency_overrides[get_model_budget] = lambda: budget
+    first = "private answer"
+    chunks = [types.GenerateContentResponse(candidates=[
+        types.Candidate(content=types.Content(parts=[types.Part(text=first)])),
+    ])]
+    if reason:
+        chunks.append(types.GenerateContentResponse(candidates=[types.Candidate(
+            content=types.Content(parts=[types.Part(text=tail)]) if tail else None,
+            finish_reason=types.FinishReason(reason), finish_message="private explanation",
+        )]))
+    # A usage-only trailer must not erase the earlier reason.
+    # 中文:只报用量的尾块不能抹掉前面的结束原因。
+    chunks.append(types.GenerateContentResponse(usage_metadata={"total_token_count": 12}))
+    models = SimpleNamespace(generate_content_stream=lambda **kw: iter(chunks))
+    client = SimpleNamespace(models=models)
+    _override_stream(api_client, lambda prompt: generate_text_stream(prompt, client=client))
+    with capture_logs() as entries:
+        response = api_client.post(
+            "/chat", json={"query": "CS 5800", "allow_feedback_capture": True},
+        )
+    events = _parse_ndjson(response.text)
+    assert response.status_code == 200 and events[0]["type"] == "meta"
+    assert budget.used() == 1
+    assert "private" not in str(entries) and "private explanation" not in response.text
+    tokens = [{"type": "token", "text": text} for text in (first, tail) if text]
+    stored = empty_db.execute("SELECT answer_text FROM chat_answers").fetchall()
+    [timing] = _logged(entries, "chat.timing")
+    if failure:
+        assert events[1:] == tokens
+        assert not stored and timing["failed_stage"] == "answer"
+        [warning] = _logged(entries, "chat.stream_failed")
+        assert warning["finish_reason"] == failure and warning["tokens_sent"] == len(tokens)
+    else:
+        assert events[1:-1] == tokens
+        assert events[-1]["type"] == "done" and "feedback" in events[-1]
+        assert [row[0] for row in stored] == [first + tail]
+        assert timing["failed_stage"] is None and not _logged(entries, "chat.stream_failed")
 
 
 def test_chat_upstream_failure_reaches_neither_the_client_nor_the_log_call(api_client: TestClient) -> None:

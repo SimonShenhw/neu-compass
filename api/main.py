@@ -126,6 +126,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     finally:
         conn.close()
 
+    _log_course_id_mismatch(log, faiss_index, bm25_corpus)
+
     # 3) Embedder + (optional) reranker — backend-dispatched.
     # 中文：3）嵌入器 +（可选）reranker —— 按后端分发构建。
     embedder, reranker = _build_inference_stack(log)
@@ -151,6 +153,24 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     finally:
         stop_retention()
         log.info("api.shutdown")
+
+
+def _log_course_id_mismatch(log: Any, index: FaissIndex, corpus: BM25Corpus) -> None:
+    # BM25 already read every indexed course from SQLite. Compare once, off the /ready path.
+    # 中文:BM25 已从 SQLite 读出所有 indexed 课程。只在启动时比一次。/ready 不参与。
+    index_ids = getattr(index, "course_ids", None)
+    if not index_ids:
+        return
+    db_ids = corpus.course_ids
+    index_only, db_only = index_ids - db_ids, db_ids - index_ids
+    if index_only or db_only:
+        log.error(
+            "api.startup.course_id_mismatch",
+            index_only=len(index_only),
+            db_only=len(db_only),
+            index_only_sample=sorted(index_only)[:3],
+            db_only_sample=sorted(db_only)[:3],
+        )
 
 
 def _build_inference_stack(log: Any) -> tuple[Any, Any]:
