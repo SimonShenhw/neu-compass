@@ -33,12 +33,23 @@ x-logging: &bounded-logging
     max-size: "10m"
     max-file: "3"
 
+# Every service has a memory limit, so one that runs away does not take the NAS's other services with it. File cache
+# counts, but the kernel takes it back first; if that is not enough it kills a process inside that container, and when
+# that is the main one, restart: always brings the container back. memswap_limit equals mem_limit: no swap.
+# 中文：每个服务都有内存上限，哪个跑飞了也不会拖垮 NAS 上别的服务。文件缓存也算在里面，但内核会先收回它；还不够，就杀
+# 这个容器里的进程，杀的是主进程的话，restart: always 会把容器再拉起来。memswap_limit 跟 mem_limit 一样大：不许用交换区。
+
 services:
   api:
     build: .
     image: neu-compass:latest
     container_name: neu-compass-api
     restart: always
+    # In use 3.4 GB; 3.6 GB at a start with no compiled model cached (measured on the NAS, 12-28). On the CPU
+    # (OPENVINO_DEVICE) the models once took 17 GB: raise the limit with it.
+    # 中文：平时 3.4 GB，编译缓存是空的时候启动最高 3.6 GB。改用 CPU 推理时模型占过 17 GB，要一起放宽。
+    mem_limit: 8g
+    memswap_limit: 8g
     logging: *bounded-logging
     env_file: .env
     environment:
@@ -139,6 +150,8 @@ services:
     image: neu-compass-web:latest
     container_name: neu-compass-web
     restart: always
+    mem_limit: 256m
+    memswap_limit: 256m
     logging: *bounded-logging
     # nginx as user 101 (the image's), writing nothing but /tmp (its pid and temp files).
     read_only: true
@@ -165,6 +178,8 @@ services:
     image: neu-compass:latest
     container_name: neu-compass-backup
     restart: always
+    mem_limit: 256m
+    memswap_limit: 256m
     logging: *bounded-logging
     command: ["python", "scripts/backup_daemon.py"]
     environment:
@@ -198,6 +213,8 @@ services:
     # always (not unless-stopped): the UGOS Docker-package update STOPS
     # containers explicitly, and unless-stopped then never restarts them.
     restart: always
+    mem_limit: 512m
+    memswap_limit: 512m
     logging: *bounded-logging
     # Tunnel by UUID, not name: name resolution needs cert.pem + an API
     # round-trip on every cold start; the UUID + credentials-file path
