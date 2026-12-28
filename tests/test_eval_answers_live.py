@@ -175,13 +175,14 @@ def test_runs_check_every_answer_and_stop_at_the_call_cap(tmp_path):
 
 def test_model_errors_are_recorded_with_the_key_redacted(tmp_path):
     def broken(prompt):
-        raise RuntimeError("upstream rejected key SECRET-KEY-VALUE")
+        # The run's own key and another Google key the error quotes. 中文：自己那把，和报错里带出来的另一把。
+        raise RuntimeError("upstream rejected key SECRET-KEY-VALUE, project key AIza" + "x" * 35)
         yield  # pragma: no cover - makes this a generator, like the real stream
 
     report = run([QUESTION], PAYLOADS, out=tmp_path, runs=1, max_calls=1, stream_fn=broken, secret="SECRET-KEY-VALUE")
     assert report["errors"] == 1 and "checks" not in report["records"][0] and report["status"] == "incomplete"
     saved = (tmp_path / "results.json").read_text(encoding="utf-8")
-    assert "SECRET-KEY-VALUE" not in saved and "[REDACTED]" in saved
+    assert "SECRET-KEY-VALUE" not in saved and "AIza" not in saved and "[REDACTED]" in saved
 
 
 def fake_api(monkeypatch):
@@ -219,6 +220,7 @@ PLAIN = "这门课讲图算法。"
     ([RuntimeError("upstream unavailable")] * 5, 3, "incomplete"),  # Nothing was checked.
     ([PLAIN] * 4 + [RuntimeError("timeout")], 3, "incomplete"),
     ([PLAIN] * 4 + ["Leaked neu-cs-5800."], 1, "complete"),
+    ([PLAIN] * 4 + ["RateMyProfessors 上说这门课很难。"], 1, "complete"),  # Reviews of a professor.
     (["Leaked neu-cs-5800."] + [RuntimeError("timeout")] * 4, 1, "incomplete"),  # A hard failure comes first.
 ])
 def test_exit_code_tells_complete_incomplete_and_failed_runs_apart(answers, code, status, tmp_path, monkeypatch):
@@ -384,6 +386,11 @@ def test_context_flags_follow_the_evidence_both_ways():
              "workload_hours_per_week": None, "difficulty_score": None, "prereqs": []}
     _, context = build_case({**QUESTION, "course_ids": ["neu-cs-5800"]}, {"neu-cs-5800": plain})
     assert not context.has_rmp_data and not context.prereq_relevant and not context.fetch_date_relevant
+    # One course of two is enough; the question's own language and notice come along.
+    # 中文：两门里有一门关系不明就要说明；问句自己的语言和提示也要带上。
+    _, context = build_case({**QUESTION, "lang": "en", "notices": ["program_schedule_unverified"]},
+                            {**PAYLOADS, "neu-cs-5800": plain})
+    assert (context.prereq_relevant, context.lang, context.program_notice) == (True, "en", True)
     dated = payload()
     dated["answer_evidence"]["catalog"]["retrieved_at"] = "2026-10-01T00:00:00Z"
     _, context = build_case({**QUESTION, "course_ids": ["neu-cs-5800"]}, {"neu-cs-5800": dated})
@@ -392,6 +399,15 @@ def test_context_flags_follow_the_evidence_both_ways():
     alias_prompt, _ = build_case(QUESTION, PAYLOADS)
     # The rules name the code in both prompts; only the program route adds it to the course evidence.
     assert program_prompt.count("program_seed_unverified") > alias_prompt.count("program_seed_unverified")
+
+
+def test_a_quote_speaks_only_for_its_own_field_and_marks_reviews_by_itself():
+    """The workload quote happens to say 4.0, and only the quotes name the review as their source.
+    中文：工作量的引文碰巧有 4.0，不能算难度有出处；只有引文写着来自教授评价，也要算用了评价。"""
+    course = {**payload(quote="Rated 4.0 overall"), "source_review_ids": ["syllabus_a"]}
+    _, context = build_case({**QUESTION, "course_ids": ["neu-cs-5800"]}, {"neu-cs-5800": course})
+    assert ("CS 5800", "difficulty_score", 4.0) in context.unstated
+    assert context.has_rmp_data
 
 
 def test_main_dry_run_uses_only_tagged_get_requests(tmp_path, monkeypatch):
