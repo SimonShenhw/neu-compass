@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient
 
 from structlog.testing import capture_logs
 
+from api.dependencies import get_chat_stream_fn
 from api.exceptions import ChatConflict, register_exception_handlers
 from api.google_oauth import OAuthError
 from db.repository import CourseNotFound
@@ -253,6 +254,47 @@ def test_body_validation_422_uses_error_contract(api_client) -> None:
     assert body["status_code"] == 422
     assert isinstance(body["detail"], str)  # flattened, not a list
     assert "rogue" in body["detail"]
+
+
+@pytest.mark.parametrize("path", ["/search", "/chat"])
+@pytest.mark.parametrize("content,media", [
+    (None, None), (b"[]", "application/json"), (b'{"query":', "application/json"),
+    (b'{"query":"CS 5800"}', "text/plain"), (b'{"query":"CS 5800"}', None),
+])
+def test_invalid_question_bodies_return_a_public_error(api_client, path, content, media):
+    api_client.app.dependency_overrides[get_chat_stream_fn] = lambda: lambda _: iter(["ok"])
+    headers = {"Content-Type": media} if media else {}
+    response = api_client.post(path, content=content, headers=headers)
+    assert response.status_code == 422
+    body = response.json()
+    assert set(body) == {"detail", "error_type", "status_code"}
+    assert body["error_type"] == "invalid_input" and body["status_code"] == 422
+    assert isinstance(body["detail"], str) and body["detail"]
+    assert not any(s in response.text for s in ("CS 5800", "Traceback", "JSONDecodeError"))
+
+
+@pytest.mark.parametrize("path", ["/search", "/chat"])
+def test_only_well_formed_scope_choices_reach_the_program_lookup(api_client, path):
+    choice = {"id": "x" * 180}
+    body = {"query": "CS 5800", "program_id": "p" * 64, "scope_choices": [choice] * 64}
+    assert api_client.post(path, json=body).status_code == 404
+    for change in (
+        {"program_id": "p" * 65}, {"scope_choices": [choice] * 65},
+        {"scope_choices": [{"id": ""}]}, {"scope_choices": [{"id": "x" * 181}]},
+    ):
+        response = api_client.post(path, json={**body, **change})
+        assert response.status_code == 422 and response.json()["error_type"] == "invalid_input"
+
+
+@pytest.mark.parametrize("path", ["/search", "/chat"])
+def test_nested_scope_errors_name_the_field_and_keep_the_value_private(api_client, path):
+    private = "/private/example.py SELECT code FROM courses Traceback"
+    body = {"query": "CS 5800", "scope_choices": [{"id": "x", "plan": {"campus": private}}]}
+    response = api_client.post(path, json=body)
+    assert response.status_code == 422 and response.json()["error_type"] == "invalid_input"
+    assert "scope_choices.0.plan.campus" in response.json()["detail"]
+    for part in ("/private/", "SELECT", "Traceback", "ValidationError", "pydantic"):
+        assert part not in response.text
 
 
 def test_router_404_unknown_path_uses_error_contract(

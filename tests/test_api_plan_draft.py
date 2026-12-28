@@ -484,6 +484,14 @@ def test_path_ids_outside_the_plan_id_patterns_are_a_422(client, url):
     assert check(client, url=url).status_code == 422
 
 
+def test_the_longest_draft_ids_still_reach_the_catalog(client):
+    url = f"/programs/cs-ms/plans/{'p' * 100}/draft"
+    conflict(check(client, url=url, ids=["c" * 200]), "missing")
+    assert check(client, ids=["c" * 201]).status_code == 422
+    assert check(client, url=f"/programs/{'p' * 64}/plans/x/draft").status_code == 404
+    assert check(client, url=f"/programs/{'p' * 65}/plans/x/draft").status_code == 422
+
+
 def test_exactly_twenty_ids_and_four_thousand_characters_are_accepted(client):
     r = check(client, ids=[f"c-zz-{i:02d}" for i in range(20)], text="CS5010 " + "," * 3993)
     assert r.status_code == 200 and len(codes(r)) == 20
