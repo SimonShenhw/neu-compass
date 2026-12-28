@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
 import sys
 from pathlib import Path
@@ -11,7 +12,7 @@ import numpy as np
 import pytest
 
 from db.repository import CourseRepository
-from rag.embedder import EMBEDDING_DIM, _l2_normalize
+from rag.embedder import BGEM3Embedder, EMBEDDING_DIM, _l2_normalize
 from rag.index import FaissIndex
 from schemas.course import Course
 from scripts.init_db import init_database
@@ -373,6 +374,116 @@ class _CountingEmbedder(_DeterministicEmbedder):
 
 def _snapshot(directory: Path) -> dict[str, bytes]:
     return {p.name: p.read_bytes() for p in sorted(directory.iterdir()) if p.is_file()}
+
+
+@pytest.mark.parametrize(("model", "batch"), [("custom/encoder", 7), ("BAAI/bge-m3", 32)])
+def test_rebuild_encoder_matches_manifest(seeded_db, tmp_path, monkeypatch, model, batch):
+    from types import SimpleNamespace
+
+    seen = []
+
+    def make_model(name, **options):
+        def encode(texts, **kwargs):
+            seen.append((name, kwargs["batch_size"], options["devices"]))
+            return {"dense_vecs": _DeterministicEmbedder().encode(texts)}
+
+        return SimpleNamespace(encode=encode)
+
+    monkeypatch.setitem(sys.modules, "FlagEmbedding", SimpleNamespace(BGEM3FlagModel=make_model))
+    monkeypatch.setattr("rag.embedder.pick_device", lambda: "cpu")
+    out = tmp_path / "index"
+    kwargs = {} if batch == 32 else dict(model_name=model, batch_size=batch)
+    rebuild(db_path=seeded_db, index_path=out, **kwargs)
+    manifest = FaissIndex.load(out, expected_model=model, verify_checksums=True).manifest
+    assert seen == [(manifest["embedding_model"], batch, ["cpu"])]
+
+
+@pytest.mark.parametrize("incremental", [False, True])
+def test_rebuild_rejects_mislabeled_encoder(seeded_db, tmp_path, incremental):
+    out = tmp_path / "index"
+    encoder = _CountingEmbedder()
+    encoder.model_name = "actual/encoder"
+    with pytest.raises(ValueError, match="model") as exc:
+        rebuild(db_path=seeded_db, index_path=out, embedder=encoder,
+                model_name="wrong/label", incremental=incremental)
+    assert "actual/encoder" in str(exc.value) and "wrong/label" in str(exc.value)
+    assert encoder.calls == 0 and not out.exists()
+
+
+@pytest.mark.parametrize("change_model", [False, True])
+def test_cli_refuses_device_change_before_writing(
+    seeded_db, tmp_path, monkeypatch, capsys, change_model,
+):
+    from scripts import rebuild_faiss as script
+
+    device = "cpu"
+    out = tmp_path / "index"
+    fake = _CountingEmbedder()
+    monkeypatch.setattr("rag.embedder.pick_device", lambda: device)
+    monkeypatch.setattr(BGEM3Embedder, "encode", fake.encode)
+    args = ["rebuild", "--db-path", str(seeded_db), "--index-path", str(out),
+            "--model-name", "custom/encoder", "--all"]
+    monkeypatch.setattr(sys, "argv", args)
+    assert script.cli() == 0
+    before = _snapshot(out)
+    device = "cuda"
+    if change_model:
+        args[args.index("--model-name") + 1] = "another/encoder"
+    args.append("--incremental")
+    assert script.cli() == 2
+    error = capsys.readouterr().err
+    assert "cpu" in error and "cuda" in error and "--all" in error
+    assert _snapshot(out) == before and fake.calls == 1
+    args.pop()
+    assert script.cli() == 0
+    assert FaissIndex.get_manifest(out)["embedding_device"] == "cuda"
+
+
+@pytest.mark.parametrize(("device", "half", "precision"), [
+    ("cpu", True, "fp32"), ("cuda", True, "fp16"), ("mps", False, "fp32"),
+])
+def test_build_device_recorded_and_retained(
+    seeded_db, tmp_path, monkeypatch, device, half, precision,
+):
+    encoder = BGEM3Embedder(use_fp16=half)
+    monkeypatch.setattr("rag.embedder.pick_device", lambda: device)
+    monkeypatch.setattr(encoder, "encode", _DeterministicEmbedder().encode)
+    out = tmp_path / "index"
+    for incremental in (False, True):
+        counts = rebuild(db_path=seeded_db, index_path=out, embedder=encoder,
+                         incremental=incremental)
+        assert counts["embedded"] == (0 if incremental else 2)
+        manifest = FaissIndex.load(out, verify_checksums=True).manifest
+        assert manifest.get("embedding_backend") == "pytorch"
+        assert manifest.get("embedding_device") == device
+        assert manifest.get("embedding_precision") == precision
+
+
+@pytest.mark.parametrize("field", ["backend", "device", "precision", "legacy"])
+def test_incremental_refuses_unknown_or_changed_build(
+    seeded_db, tmp_path, monkeypatch, field,
+):
+    out = tmp_path / "index"
+    encoder = BGEM3Embedder(device="cpu")
+    fake = _CountingEmbedder()
+    monkeypatch.setattr(encoder, "encode", fake.encode)
+    rebuild(db_path=seeded_db, index_path=out, embedder=encoder)
+    path = out / FaissIndex.MANIFEST_FILE
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    if field == "legacy":
+        for key in ("embedding_backend", "embedding_device", "embedding_precision"):
+            manifest.pop(key, None)
+    else:
+        manifest["embedding_" + field] = "different"
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    assert FaissIndex.load(out, expected_model="BAAI/bge-m3", verify_checksums=True).count == 2
+    before = _snapshot(out)
+    _set_raw_text(seeded_db, "c-1", "changed")
+    with pytest.raises(ValueError, match="--all") as exc:
+        rebuild(db_path=seeded_db, index_path=out, embedder=encoder, incremental=True)
+    assert field == "legacy" or field in str(exc.value)
+    assert fake.calls == 1 and _snapshot(out) == before
+    assert rebuild(db_path=seeded_db, index_path=out, embedder=encoder)["embedded"] == 2
 
 
 @pytest.mark.parametrize("incremental", [False, True])

@@ -31,6 +31,7 @@ fetch_dept() reuses the caller's httpx.Client when given for batch use.
 
 from __future__ import annotations
 
+from contextlib import closing
 import re
 
 import httpx
@@ -45,6 +46,7 @@ from scrapers.course_requisites import parse_course_requisites
 from scrapers._base import create_client, fetch_with_retry, logger
 
 CATALOG_BASE_URL = "https://catalog.northeastern.edu"
+MAX_PAGE_BYTES = 20_000_000
 
 # Title format: "AAI 5015.  Mathematical Concepts.  (3 Hours)"
 # The hours model checks literal numbers/ranges; no numeric fallback on bad text.
@@ -96,6 +98,29 @@ class CatalogEntryNotFound(LookupError):
     """The dept page parsed but didn't contain the requested course code."""
 
 
+# Share the retry policy, including errors while reading the response stream.
+# 中文：沿用原来的重试策略，读响应流时的异常也在重试范围内。
+@fetch_with_retry.retry.wraps
+def _fetch_page(client: httpx.Client, url: str) -> str:
+    # Automatic redirects buffer intermediate responses before we can check their size.
+    # 中文：自动跳转会在检查大小前读完整个中间响应，因此逐页处理。
+    request = client.build_request("GET", url)
+    for _ in range(client.max_redirects + 1):
+        with closing(client.send(request, stream=True, follow_redirects=False)) as response:
+            redirect = response.next_request if client.follow_redirects else None
+            if redirect is None:
+                response.raise_for_status()
+            page = bytearray()
+            for chunk in response.iter_bytes():
+                if len(page) + len(chunk) > MAX_PAGE_BYTES:
+                    raise ValueError(f"Catalog page exceeds 20 MB: {request.url}")
+                page.extend(chunk)
+            if redirect is None:
+                return page.decode(response.encoding or "utf-8", errors="replace")
+            request = redirect
+    raise httpx.TooManyRedirects("Too many catalog redirects", request=request)
+
+
 # === Public HTTP-driven entry points ===
 
 
@@ -108,8 +133,8 @@ def list_dept_slugs(*, client: httpx.Client | None = None) -> list[str]:
     own_client = client is None
     client = client or create_client()
     try:
-        resp = fetch_with_retry(client, f"{CATALOG_BASE_URL}/course-descriptions/")
-        return _parse_index_html(resp.text)
+        html = _fetch_page(client, f"{CATALOG_BASE_URL}/course-descriptions/")
+        return _parse_index_html(html)
     finally:
         if own_client:
             client.close()
@@ -140,8 +165,7 @@ def fetch_dept(
     try:
         log = logger.bind(scraper="neu_catalog", dept=slug)
         log.info("fetch_dept.start", url=url)
-        resp = fetch_with_retry(client, url)
-        entries = _parse_dept_html(resp.text, source_url=url)
+        entries = _parse_dept_html(_fetch_page(client, url), source_url=url)
         log.info("fetch_dept.done", count=len(entries))
         return entries
     finally:

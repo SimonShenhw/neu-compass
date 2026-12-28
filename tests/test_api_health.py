@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from types import SimpleNamespace
 
@@ -174,6 +175,13 @@ def test_startup_identifies_missing_models_before_serving(startup, tmp_path, bac
 @pytest.mark.parametrize("enabled", [True, False])
 def test_ready_serves_the_configured_warm_models(startup, tmp_path, backend, enabled):
     app, settings, warnings = startup
+    # Serve a legacy manifest with no runtime metadata.
+    # 中文：旧清单缺少计算环境信息，仍须正常启动。
+    path = tmp_path / "index_manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    for field in ("embedding_backend", "embedding_device", "embedding_precision"):
+        manifest.pop(field, None)
+    path.write_text(json.dumps(manifest), encoding="utf-8")
     settings.enable_reranker = enabled
     _export(settings, tmp_path, backend, None if enabled else "reranker")
     if not enabled:
@@ -189,6 +197,8 @@ def test_ready_serves_the_configured_warm_models(startup, tmp_path, backend, ena
             assert model.warm == 1
             if backend == "pytorch":
                 assert model.path is None
+                if role == "embedder":
+                    assert model.options.get("model_name") == settings.embedding_model
                 continue
             folder = tmp_path / role
             if role == "embedder":

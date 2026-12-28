@@ -13,6 +13,7 @@ scripts/scrape_neu_catalog.py — these tests will start failing loudly.
 from __future__ import annotations
 
 from pathlib import Path
+import sys
 
 import httpx
 import pytest
@@ -212,3 +213,85 @@ def test_list_dept_slugs_returns_list() -> None:
     assert "aai" in slugs
     assert "cs" in slugs
     assert len(slugs) >= 50
+
+
+@pytest.mark.parametrize("page", ["index", "department", "redirect"])
+def test_catalog_stops_reading_at_page_limit(page, monkeypatch):
+    class Page(httpx.SyncByteStream):
+        oversized = False
+
+        def __iter__(self):
+            for _ in range(20):
+                yield b"x" * 1_000_000
+            if self.oversized:
+                yield b"x"
+                pytest.fail("read past first oversized chunk")
+
+    def fetch(client):
+        if page == "index":
+            return list_dept_slugs(client=client)
+        return fetch_dept("cs", client=client)
+
+    def serve(request):
+        if page == "redirect" and request.url.path.endswith("/cs/"):
+            return httpx.Response(302, headers={"location": "/new"}, stream=Page())
+        if request.url.path == "/new":
+            return httpx.Response(200, text="ok")
+        return httpx.Response(200, stream=Page())
+
+    monkeypatch.setattr("scrapers.neu_catalog._parse_index_html", lambda text: [])
+    monkeypatch.setattr("scrapers.neu_catalog._parse_dept_html", lambda text, **kw: [])
+    with httpx.Client(transport=httpx.MockTransport(serve), follow_redirects=True) as client:
+        assert fetch(client) == []
+        Page.oversized = True
+        with pytest.raises(ValueError, match="20 MB"):
+            fetch(client)
+
+
+def test_catalog_reports_all_failures_then_resumes(tmp_path, monkeypatch, capsys):
+    from scripts import scrape_neu_catalog as script
+
+    requested = []
+    offline = True
+
+    def serve(request):
+        slug = request.url.path.split("/")[-2]
+        requested.append(slug)
+        if offline and slug == "cs":
+            raise httpx.ReadError("disconnected")
+        if offline and slug == "ds":
+            return httpx.Response(200, content=b"x" * 20_000_001)
+        return httpx.Response(200, text=_fixture("dept_aai.html"))
+
+    def client():
+        return httpx.Client(transport=httpx.MockTransport(serve))
+
+    monkeypatch.setattr(script, "create_client", client)
+    monkeypatch.setattr(script, "list_dept_slugs", lambda **kw: ["cs", "aai", "ds", "math"])
+    monkeypatch.setattr(sys, "argv", ["scrape", "--out", str(tmp_path), "--rate-limit-sec", "0"])
+    assert script.main() != 0
+    summary = capsys.readouterr().err.strip().splitlines()[-1]
+    assert "cs" in summary and "ds" in summary and "aai" not in summary and "math" not in summary
+    assert requested == ["cs", "aai", "ds", "math"]
+    assert {p.stem for p in tmp_path.glob("*.jsonl")} == {"aai", "math"}
+    saved = (tmp_path / "aai.jsonl").read_bytes()
+    assert saved
+    offline = False
+    requested.clear()
+    assert script.main() == 0
+    assert requested == ["cs", "ds"] and (tmp_path / "aai.jsonl").read_bytes() == saved
+    assert {p.stem for p in tmp_path.glob("*.jsonl")} == {"cs", "aai", "ds", "math"}
+
+
+def test_catalog_oversized_index_fails_before_departments(tmp_path, monkeypatch, capsys):
+    from scripts import scrape_neu_catalog as script
+
+    def serve(request):
+        return httpx.Response(200, content=b"x" * 20_000_001)
+
+    client = httpx.Client(transport=httpx.MockTransport(serve))
+    monkeypatch.setattr(script, "create_client", lambda: client)
+    monkeypatch.setattr(sys, "argv", ["scrape", "--out", str(tmp_path)])
+    assert script.main() != 0
+    assert "20 MB" in capsys.readouterr().err
+    assert not list(tmp_path.glob("*.jsonl"))

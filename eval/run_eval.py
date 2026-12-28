@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sqlite3
 import statistics
 import sys
 from dataclasses import dataclass, field
@@ -242,6 +243,35 @@ def render_text(report: EvalReport) -> str:
     return "\n".join(lines)
 
 
+def add_index_check(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--allow-index-mismatch", action="store_true",
+        help="Score even if SQLite and FAISS course IDs differ. Missing or stale vectors "
+             "can make the metrics misleading.",
+    )
+
+
+def check_index_ids(
+    conn: sqlite3.Connection, index_ids: frozenset[str], allow_mismatch: bool,
+) -> bool:
+    # Mirror the default rebuild filter, including its skip for empty text.
+    # 中文：与默认建索引范围一致，跳过没有正文的课。
+    rows = conn.execute(
+        "SELECT course_id FROM courses WHERE status = 'indexed' AND raw_text != ''"
+    )
+    db_ids = {row[0] for row in rows}
+    if db_ids == index_ids:
+        return True
+    level = "warning" if allow_mismatch else "error"
+    print(
+        f"{level}: SQLite/FAISS course ID mismatch: db_only={len(db_ids - index_ids)}, "
+        f"index_only={len(index_ids - db_ids)}. Missing or stale vectors can skew scores. "
+        "Use matching data or --allow-index-mismatch to proceed at that risk.",
+        file=sys.stderr,
+    )
+    return allow_mismatch
+
+
 def cli() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -292,6 +322,7 @@ def cli() -> int:
              "the old 0.4 default here silently measured the wrong operating "
              "point.",
     )
+    add_index_check(parser)
     args = parser.parse_args()
     if args.with_rejection:
         args.rerank = True
@@ -333,6 +364,8 @@ def cli() -> int:
 
             print(f"=> loading FAISS from {faiss_path}")
             index = FaissIndex.load(faiss_path)
+            if not check_index_ids(conn, index.course_ids, args.allow_index_mismatch):
+                return 2
             print(f"   index: {index.count} vectors")
             print("=> warming bge-m3 (first encode triggers ~70s model load) ...")
             embedder = BGEM3Embedder()

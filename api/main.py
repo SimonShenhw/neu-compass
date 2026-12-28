@@ -190,6 +190,7 @@ def _build_pytorch_stack(log: Any) -> tuple[Any, Any]:
     )
 
     embedder = BGEM3Embedder(
+        model_name=settings.embedding_model,
         device=settings.embedding_device,
         compile_mode=compile_mode,
     )

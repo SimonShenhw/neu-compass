@@ -42,7 +42,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from eval.run_eval import run_eval  # noqa: E402
+from eval.run_eval import add_index_check, check_index_ids, run_eval  # noqa: E402
 
 DEFAULT_ALPHAS = [0.0, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0]
 
@@ -83,6 +83,7 @@ def cli() -> int:
         help="Comma-separated α values to sweep",
     )
     ap.add_argument("--db-path", default=None, help="Override config.settings.sqlite_path")
+    add_index_check(ap)
     args = ap.parse_args()
 
     alphas = [float(a) for a in args.alphas.split(",")]
@@ -105,24 +106,27 @@ def cli() -> int:
     index = FaissIndex.load(faiss_path)
     print(f"   index: {index.count} vectors")
 
-    print("=> warming bge-m3 (~70s on first run)")
-    embedder = BGEM3Embedder()
-    embedder.encode(["warmup"])
-    print("=> embedder ready")
-
-    print("=> warming bge-reranker-v2-m3 (~30s on first run)")
-    reranker = CrossEncoderReranker()
-    reranker.score("warmup", ["warmup"])
-    print("=> reranker ready")
-
-    test_set = json.loads(Path(args.test_set).read_text(encoding="utf-8"))
-    category_map = {
-        q["query_id"]: q.get("category", "uncategorized")
-        for q in test_set["queries"]
-    }
-
     conn = connect(db_path)
     try:
+        if not check_index_ids(conn, index.course_ids, args.allow_index_mismatch):
+            return 2
+
+        print("=> warming bge-m3 (~70s on first run)")
+        embedder = BGEM3Embedder()
+        embedder.encode(["warmup"])
+        print("=> embedder ready")
+
+        print("=> warming bge-reranker-v2-m3 (~30s on first run)")
+        reranker = CrossEncoderReranker()
+        reranker.score("warmup", ["warmup"])
+        print("=> reranker ready")
+
+        test_set = json.loads(Path(args.test_set).read_text(encoding="utf-8"))
+        category_map = {
+            q["query_id"]: q.get("category", "uncategorized")
+            for q in test_set["queries"]
+        }
+
         alias_repo = AliasRepository(conn)
         course_repo = CourseRepository(conn)
         bm25 = BM25Corpus.from_db(conn)

@@ -272,6 +272,9 @@ class FaissIndex:
         *,
         model_name: str = DEFAULT_MODEL_NAME,
         atomic: bool = True,
+        embedding_backend: str | None = None,
+        embedding_device: str | None = None,
+        embedding_precision: str | None = None,
     ) -> dict[str, Any]:
         """Persist index binary, id_map (+fingerprints), and the manifest.
 
@@ -304,13 +307,19 @@ class FaissIndex:
         if self._fingerprints:
             meta["fingerprints"] = dict(sorted(self._fingerprints.items()))
         id_map_str = json.dumps(meta, indent=2, ensure_ascii=False)
+        embedding = {
+            "embedding_model": str(model_name),
+            "embedding_backend": embedding_backend,
+            "embedding_device": embedding_device,
+            "embedding_precision": embedding_precision,
+        }
 
         if not atomic:
-            manifest = self._write_set(target_dir, id_map_str, model_name)
+            manifest = self._write_set(target_dir, id_map_str, embedding)
         else:
             staging_dir = Path(tempfile.mkdtemp(prefix=".tmp_faiss_", dir=str(target_dir.parent)))
             try:
-                manifest = self._write_set(staging_dir, id_map_str, model_name)
+                manifest = self._write_set(staging_dir, id_map_str, embedding)
                 for fn in (self.INDEX_FILE, self.ID_MAP_FILE, self.MANIFEST_FILE):
                     os.replace(staging_dir / fn, target_dir / fn)
             finally:
@@ -319,7 +328,9 @@ class FaissIndex:
         self._manifest = manifest
         return manifest
 
-    def _write_set(self, directory: Path, id_map_str: str, model_name: str) -> dict[str, Any]:
+    def _write_set(
+        self, directory: Path, id_map_str: str, embedding: dict[str, str | None],
+    ) -> dict[str, Any]:
         """Write index + id_map into `directory`, then the manifest pinning both.
         中文:把索引和 id_map 写进 `directory`,再写出钉住两者校验和的清单。"""
         index_path = directory / self.INDEX_FILE
@@ -328,7 +339,7 @@ class FaissIndex:
         id_map_path.write_text(id_map_str, encoding="utf-8")
         manifest = {
             "manifest_version": self.MANIFEST_VERSION,
-            "embedding_model": str(model_name),
+            **embedding,
             "dimension": self._dim,
             "count": self.count,
             "created_at": datetime.now(timezone.utc).isoformat(),
