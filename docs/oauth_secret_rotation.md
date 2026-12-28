@@ -27,6 +27,8 @@
 5. 弹窗 confirm "Reset" → 显示新 secret(一次性,复制立即用)
 6. **保留浏览器页面打开**,不要关 — 万一 .env 写错可以 fallback
 
+> **生产在 NAS 容器里(Week 10 起)**:1.3 重启 WSL 里的 uvicorn 只管本地。改完 PC 上的 `.env` 后跑 `scripts/deploy.ps1`,它会上传 `.env` 并用新值重建 API 容器(不要加 `-SkipCode`,那样不传 `.env`)。
+
 ### 1.2 写入 WSL .env
 
 ```bash
@@ -102,9 +104,9 @@ curl -i -X POST https://oauth2.googleapis.com/token \
 
 ```bash
 # 浏览器打开 https://compass.neu-compass.me/
-# 点 "Login with Google"
+# 点 "用 NEU 邮箱登录"
 # 用 husky.neu.edu 邮箱登
-# 应该 round-trip 成功,sidebar 显示 user.email
+# 应该 round-trip 成功,sidebar 显示名字(没有名字就显示邮箱)
 ```
 
 后端 log 看:

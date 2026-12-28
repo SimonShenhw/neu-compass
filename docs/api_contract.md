@@ -69,7 +69,7 @@ Auth model: anonymous for `/health`, `/ready`, `/search`, `/course/{id}` (and it
 Process liveness; no state inspection.
 
 ```bash
-curl -s https://compass.<zone>.com/api/health
+curl -s https://api.<zone>/health
 ```
 
 ```json
@@ -87,7 +87,7 @@ Returns once the lifespan startup hook finished: FAISS loaded, BM25 corpus
 built, **and both models warmed** (bge-m3 ~70s, bge-reranker-v2-m3 ~30s).
 
 ```bash
-curl -s https://compass.<zone>.com/api/ready
+curl -s https://api.<zone>/ready
 ```
 
 ```json
@@ -98,7 +98,7 @@ curl -s https://compass.<zone>.com/api/ready
 }
 ```
 
-While warming (typical 70-100s after process start):
+While warming (typical 70-100s after process start), HTTP **503**:
 
 ```json
 {
@@ -121,7 +121,7 @@ try aliases, then hybrid retrieval and reranking. Both endpoints use the same co
 ### Request
 
 ```bash
-curl -s -X POST https://compass.<zone>.com/api/search \
+curl -s -X POST https://api.<zone>/search \
   -H "Content-Type: application/json" \
   -d '{
     "query": "graph algorithms BFS shortest paths",
@@ -318,7 +318,9 @@ feedback consent rules, without generation, expansion or model budget use.
 }
 ```
 
-Triggered when `max(raw bge-reranker sigmoid) < 0.05`. Frontend should render
+With `REJECTION_MODE=threshold` (the code default) it is triggered when
+`max(raw bge-reranker sigmoid) < 0.05`; production (`docker-compose.yml`) runs the calibrated gate
+(ADR-0018, `rag/rejection.py`), whose reason starts with `calibrated_gate p_answerable=`. Frontend should render
 a "no good match — try rewording" affordance, not the empty-list state.
 
 **Empty** (`matched_via='empty'`):
@@ -350,7 +352,7 @@ Course detail includes soft fields with their `evidence_snippets` when present.
 `instructor_contact` is either `null` or an object containing only `name`.
 
 ```bash
-curl -s https://compass.<zone>.com/api/course/neu-cs-5800
+curl -s https://api.<zone>/course/neu-cs-5800
 ```
 
 See `CourseDetailOut` in `api/models.py` for the response schema.
@@ -373,8 +375,10 @@ See `CourseDetailOut` in `api/models.py` for the response schema.
   "evidence_snippets": [
     {
       "field": "workload_hours_per_week",
-      "source": "RMP review",
-      "quote": "Expect 12-15 hours weekly..."
+      "value": 12,
+      "source_id": "rmp_review_98765",
+      "quote": "Expect 12-15 hours weekly...",
+      "confidence": 0.8
     }
   ],
   "schema_version": "1.1",
@@ -383,7 +387,8 @@ See `CourseDetailOut` in `api/models.py` for the response schema.
 ```
 
 Soft fields are empty `[]` / `null` for synthetic seed courses. Co-op data is
-NOT mixed in here — call `GET /coop?course_id=...` separately.
+NOT mixed in here — call `GET /coop` separately and filter on `related_courses`
+(it takes no `course_id` parameter).
 
 ### Error responses
 
@@ -401,7 +406,7 @@ contributors share the same (company, role, coop_term) after that review. See
 ### Request
 
 ```bash
-curl -s -X POST https://compass.<zone>.com/api/coop \
+curl -s -X POST https://api.<zone>/coop \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer <session_token>" \
   -d '{
@@ -483,10 +488,10 @@ unlock with the caller's contributions (give-to-get, PLAN §6.4).
 
 ```bash
 # Anonymous: the detail fields are null
-curl -s https://compass.<zone>.com/api/coop
+curl -s https://api.<zone>/coop
 
 # Signed in: fields unlock with contribution_count
-curl -s https://compass.<zone>.com/api/coop \
+curl -s https://api.<zone>/coop \
   -H "Authorization: Bearer <session_token>"
 ```
 
@@ -523,7 +528,7 @@ Streamed grounded course advisor. Returns `application/x-ndjson`.
 ### Request
 
 ```bash
-curl -N -X POST https://compass.<zone>.com/api/chat \
+curl -N -X POST https://api.<zone>/chat \
   -H "Content-Type: application/json" \
   -d '{
     "query": "what is a good first ML class for someone with Python but no calculus",
@@ -613,11 +618,11 @@ identity and persists the user row.
 ### Request
 
 ```bash
-curl -s -X POST https://compass.<zone>.com/api/auth/callback \
+curl -s -X POST https://api.<zone>/auth/callback \
   -H "Content-Type: application/json" \
   -d '{
     "code": "4/0AfJohXm...",
-    "redirect_uri": "https://compass.<zone>.com/oauth/callback"
+    "redirect_uri": "https://compass.<zone>/"
   }'
 ```
 
@@ -663,7 +668,7 @@ the browser into an account of its choosing.
     is rejected)
 
   The body (R2b) is `{"detail": "<fixed text>", "error_type": "unauthorized",
-  "status_code": 401, "reason": "<reason>"}`, where `reason` is one of the seven
+  "status_code": 401, "reason": "<reason>"}`, where `reason` is one of the eight
   stable reasons under *Safe error exits* below, so the web front end can say a
   wrong domain (`domain_not_allowed`) and an unverified email
   (`email_unverified`) apart without reading `detail`. An `OAuthError` raised
@@ -916,9 +921,9 @@ and request log context.
   An unknown `program_id` in a chat or search request gives `Selected program_id not found`.
   The supplied ID is omitted. Invalid delivery modes give `Invalid delivery_mode` without the value.
 - OAuth refusal remains 401, including Google network errors. Fixed text is selected
-  from seven reasons: `token_exchange_rejected`, `token_endpoint_unreachable`,
+  from eight reasons: `token_exchange_rejected`, `token_endpoint_unreachable`,
   `missing_id_token`, `id_token_invalid`, `claims_invalid`, `email_unverified`,
-  `domain_not_allowed`. Google descriptions, tokens and email addresses are not returned.
+  `domain_not_allowed`, `email_linked_to_other_account`. Google descriptions, tokens and email addresses are not returned.
   Status changes: malformed Google responses that used to raise an uncaught 500 are now
   this 401 — a 200 body that is not JSON or not a JSON object, a 4xx JSON body that is not
   an object, and a non-string email claim.
@@ -965,7 +970,7 @@ When the contract above is unambiguous, here are the recommended bindings:
 | "Show more like this"      | `POST /search` again    | mutate query, no in-page filter      |
 | Course detail panel        | `GET /course/{id}`      | navigation from any hit              |
 | Evidence bubble click      | (read from `/course`)   | source quote + field is in `evidence_snippets` |
-| Co-op tab on course page   | `GET /coop?…`           | tier-aware; degraded for anonymous   |
+| Co-op tab on course page   | `GET /coop`             | filter on `related_courses`; tier-aware; degraded for anonymous   |
 | Submit Co-op modal         | `POST /coop`            | requires the Bearer token (ADR-0021) or the session cookie (R2a) |
 | "Ask the advisor" chat     | `POST /chat`            | NDJSON; render meta first, then stream tokens |
 | Login button               | redirect → Google OAuth | callback → `POST /auth/callback`     |

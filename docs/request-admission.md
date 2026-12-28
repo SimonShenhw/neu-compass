@@ -34,13 +34,13 @@ Rate token 只数请求，不数 query 长度、k、实际 Gemini 次数或费�
 
 ## 前端行为
 
-ApiError 保留 status_code／detail 的旧调用方式，新增有界 error_type 和 retry_after_seconds。408／429／503／504 使用固定提示，不展示 API／代理原文或原 transport exception；其他状态的既有 detail 兼容保留，**不宣称所有错误原文都已屏蔽**。429／service_busy 区分“频繁”和“忙”；timeout 明确处理可能还在进行，不提示“已撤销”或可安全马上重复提交。
+`web/src/api/client.ts` 的 ApiError 只带 status、有界的 errorType 和 retryAfter、422 拒绝的字段名、登录被拒的 reason 和 409 的确认选项，不带 API 的 detail 原文；`apiErrorMessage` 按状态给固定中文提示，不展示 API／代理原文或原 transport exception。429／service_busy 区分“频繁”和“忙”；timeout 明确处理可能还在进行，不提示“已撤销”或可安全马上重复提交。
 
-Retry-After 只解析 0–3600 的 ASCII delta-seconds；HTTP-date、越界、符号／小数／坏值当未知，提示稍后。它是提示，不是成功／容量预测，也没有 sleep、倒计时或自动补发。HTTP client 明确不自动 follow redirect，Co-op／feedback／OAuth／chat 写请求均不自动重试。页面 rerun 不重复发送上一条 chat；既有 deep-link 的人工 refresh 行为不在本批改变。
+Retry-After 只解析 1–3600 的 ASCII delta-seconds；HTTP-date、越界、符号／小数／坏值当未知，提示稍后。它是提示，不是成功／容量预测，也没有 sleep、倒计时或自动补发。HTTP client 明确不自动 follow redirect，Co-op／feedback／OAuth／chat 写请求均不自动重试。
 
-stream 中途 timeout／连接失败仍走 error event，保留已产出内容、固定“仅部分回答／未结束／手动重试”提示，无异常原文。正常 EOF 若未见 done/error，也补 incomplete_stream 错误；malformed JSON 或非对象行仍跳过，未知 event 不当完成。收到 done/error 后结束，不把后面的 event 接成新回答。不是全量 NDJSON schema／最大行长验证。
+stream 中途 timeout／连接失败仍走 error event，保留已产出内容、固定“仅部分回答／未结束／手动重试”提示，无异常原文。正常 EOF 若未见 done/error，也补 incomplete_stream 错误；malformed JSON、非对象行、未知 event 或超过 100 万字符的行，以 invalid_stream 错误结束（`web/src/api/chatStream.ts`）。收到 done/error 后结束，不把后面的 event 接成新回答。不是全量 NDJSON schema 验证。
 
-实际 stream_assistant 会清旧 feedback、遇 error 停止，不绑定未完成回答的反馈凭证；页面保留文字与警告，不伪造完整回答／成功评价。已见 done 的完整回答保留原逻辑；下层服务器可能已经保存完整回答但客户端没收到 done，本批不删除服务器数据或回滚写入，也不将“没收到”称为“未执行”。
+评价按钮只给正常结束（done）的回答（`web/src/features/search-answer/AnswerFeedback.tsx`），不绑定未完成回答的反馈凭证；页面保留文字与警告，不伪造完整回答／成功评价。已见 done 的完整回答保留原逻辑；下层服务器可能已经保存完整回答但客户端没收到 done，本批不删除服务器数据或回滚写入，也不将“没收到”称为“未执行”。
 
 ## 试用期的数值和每日模型上限（T 批，2026-10-21）
 
@@ -63,5 +63,5 @@ stream 中途 timeout／连接失败仍走 error event，保留已产出内容�
 - 每个 app／worker 有独立桶，重启重置 burst；多 worker、多个 NAS／UI 实例无共享额度。同步 worker／GPU／LLM 在 ASGI 被取消后可能继续执行，本 gate 仅约束 ASGI 生命周期，**不证明计算任务已终止或所有实际模型调用都在名额内**。
 - 所有学生共用全局桶，单一使用者仍可挤占资源；匿名／认证／代理可信边界、按身份公平配额和分布式保护未实现。启用前须明确代理拓扑、worker 数、目标吞吐／队列／长流策略，不依靠伪造 header。
 - 拒绝不会产生 query_log，future live eval 碰到门禁必须按 [probe 契约](live-probe-contract.md) 中止并报告真实分母，不自动豁免 eval／关门禁、凑成功样本或据此调模型。
-- 请求体大小、NDJSON 行长／事件预算、真实客户端断连后底层计算回收及生产配置／并发压力仍待验证。下一入口是这些本地边界，付费／真实后端／static-shape 实验仍须另行授权；不重试已否决的 512→256。
+- 请求体上限（1 MiB，`api/body_limit.py`）和前端 NDJSON 行长上限后来已加；NDJSON 事件预算、真实客户端断连后底层计算回收及生产配置／并发压力仍待验证，付费／真实后端／static-shape 实验仍须另行授权；不重试已否决的 512→256。
 - 06C-1 凭证风险处置、真实账号、留存／备份／分发仍待本人确认。没有部署、真实容量／SLA 或 organic 结论，机器通过不代替上线审批。

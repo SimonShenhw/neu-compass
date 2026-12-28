@@ -27,9 +27,9 @@
   --policy-source-dir /explicit/frozen-policy-archive
 ```
 
-两类归档目录均须已经存在并包含所选输入指纹对应的 `.html` 与 `.json` sidecar。不递归扫描目录、发现生产路径、默认加载私有 raw 或重新抓最新网页。可省略整个来源组，报告为 not_checked；只给组内一部分则失败。政策检查要求同一次调用的方案来源检查先通过，并要求每个选定方案都有精确政策 link。
+两类归档目录均须已经存在并包含所选输入指纹对应的 `.html` 与 `.json` sidecar。不递归扫描目录、发现生产路径、默认加载私有 raw 或重新抓最新网页。可省略整个来源组，报告为 not_checked；只给组内一部分则失败。政策检查要求同一次调用的方案来源检查先通过，并要求每个选定方案都有精确政策 link。上面这条完整命令现在会在 `policy_sources` 失败（`selected_plans_missing_policy_links`）：extended 文件 2026-12-22 加的 DS 普通方案（`ds-ms-boston-2026-2027-standard`）还没有政策 link；补上以前，去掉两个 `--policy-*` 参数，只查方案来源。
 
-方案适配器仅用于已开发的 **Boston／2026–2027** 固定范围及既有 CS／DS／INFO 路径；其他校区／年度／不支持的路径固定失败，不能把 Boston 页面改一个 scope 就借给 Seattle 或下一年度。扩展须另加来源与适配器核验，不自动推断。
+方案适配器仅用于已开发的 **Boston／2026–2027** 固定范围及既有 AAI／CS／DS／INFO 路径；其他校区／年度／不支持的路径固定失败，不能把 Boston 页面改一个 scope 就借给 Seattle 或下一年度。扩展须另加来源与适配器核验，不自动推断。
 
 `-B` 避免 Python 导入生成 bytecode 缓存；本地专项的独立进程还阻断了配置导入、`.env` 读取、网络／外部进程和磁盘写打开。普通 pytest 的已有全局 fixture 会导入 API/config，**不能把整套 pytest 宣称为不加载配置**。
 
