@@ -97,6 +97,13 @@ def test_the_stack_has_no_streamlit_service() -> None:
     assert set(SERVICES) == {"api", "web", "backup", "cloudflared"}
 
 
+def test_every_container_has_a_memory_limit_and_no_swap_beyond_it() -> None:
+    """One that runs away is restarted alone instead of taking the NAS's other services down with it."""
+    limits = {name: service.get("mem_limit") for name, service in SERVICES.items()}
+    assert limits == {"api": "8g", "web": "256m", "backup": "256m", "cloudflared": "512m"}
+    assert {name: service.get("memswap_limit") for name, service in SERVICES.items()} == limits
+
+
 def test_the_web_service_is_built_from_web_and_hardened() -> None:
     assert WEB["build"]["context"] == "./web"
     assert WEB["read_only"] is True
@@ -106,7 +113,7 @@ def test_the_web_service_is_built_from_web_and_hardened() -> None:
     # Nothing that undoes it or reaches it, listed by what is there rather than what is not (R1): the image's user 101,
     # no privilege, capability, host namespace or seccomp profile back, no secrets, no volumes.
     assert set(WEB) == {"build", "image", "container_name", "restart", "logging", "read_only", "tmpfs", "cap_drop",
-                        "security_opt", "ports", "healthcheck"}
+                        "security_opt", "ports", "healthcheck", "mem_limit", "memswap_limit"}
     assert WEB["restart"] == "always" and WEB["logging"] == SERVICES["api"]["logging"]
     assert WEB["healthcheck"]["test"] == ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/healthz"]
     # An image of its own: api and backup run neu-compass:latest, which a build of web must never replace.
