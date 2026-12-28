@@ -302,3 +302,27 @@ def test_post_coop_valid_token_deleted_user_401(
     )
     assert r.status_code == 401
     assert "unknown user" in r.json()["detail"].lower()
+
+
+@pytest.mark.parametrize("count", [None, 0, 1, 2])
+def test_technical_questions_unlock_at_one_contribution(api_client_unseeded, empty_db, count):
+    CoopRepository(empty_db).add(CoopExperience(
+        coop_id="technical", company="Example", role="Developer", is_seed_data=True,
+        technical_questions="Explain DFS", visibility_level=1,
+    ))
+    empty_db.commit()
+    headers = {}
+    if count is not None:
+        _seed_user(empty_db, "member", count)
+        headers = _auth("member")
+    response = api_client_unseeded.get("/coop", headers=headers)
+    assert response.json()[0]["technical_questions"] == ("Explain DFS" if count else None)
+
+
+def test_a_user_id_header_alone_cannot_submit_as_a_member(api_client_unseeded, empty_db):
+    _seed_user(empty_db, "member", 2)
+    response = api_client_unseeded.post(
+        "/coop", headers={"X-User-Id": "member"}, json={"company": "Example", "role": "Dev"},
+    )
+    assert response.status_code == 401
+    assert empty_db.execute("SELECT count(*) FROM coop_submissions").fetchone()[0] == 0

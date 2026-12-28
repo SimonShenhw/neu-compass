@@ -404,3 +404,25 @@ def test_module_imports_without_api_key() -> None:
     The fact that we got here in test_gemini_client.py imports proves it.
     """
     import llm.gemini_client  # noqa: F401
+
+
+def test_the_sdk_gets_distinct_answer_and_rescue_timeouts_in_milliseconds(monkeypatch):
+    from google import genai  # noqa: PLC0415
+
+    from llm import gemini_client  # noqa: PLC0415
+
+    class Reply(_FakeResponse):
+        def __iter__(self):
+            yield self
+
+    def client(*, api_key, http_options):
+        return _FakeClient(Reply(text=str(http_options.timeout)))
+
+    monkeypatch.setattr(genai, "Client", client)
+    build = gemini_client._build_client_with_timeout
+    build.cache_clear()
+    try:
+        assert list(generate_text_stream("p")) == ["120000"]
+        assert generate_text("q", timeout_ms=12_000) == "12000"
+    finally:
+        build.cache_clear()

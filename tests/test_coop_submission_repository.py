@@ -243,3 +243,49 @@ def test_concurrent_connections_cannot_double_credit(runtime_db, operation):
             assert len(CoopRepository(conn).list_public()) == 2
     finally:
         conn.close()
+
+
+def test_published_peers_keep_their_own_credits_when_a_third_joins(repo, empty_db):
+    for n in range(1, 4):
+        repo.submit(experience(f"c{n}", f"u{n}"))
+        approve(repo, f"c{n}")
+    assert dict(empty_db.execute("SELECT user_id, coop_id FROM coop_contribution_credits")) == {
+        "u1": "c1", "u2": "c2", "u3": "c3"}
+    assert {c.coop_id for c in CoopRepository(empty_db).list_public()} == {"c1", "c2", "c3"}
+
+
+def test_retry_after_moderation_finds_the_original_submission(repo):
+    repo.submit(experience(company="Original Corp"))
+    approve(repo, "c1", experience(company="Generalized Corp"))
+    row, duplicate = repo.submit(experience("retry", company="Original Corp"))
+    assert duplicate and row is not None
+    assert row["coop_id"] == "c1" and row["review_status"] == "approved"
+
+
+def test_only_current_published_peers_in_the_same_group_protect_a_contributor(repo, empty_db):
+    public = CoopRepository(empty_db)
+    repo.submit(experience("a", "u1"))
+    repo.submit(experience("b", "u1", company="Other Corp"))
+    repo.submit(experience("c", "u2"))
+    repo.submit(experience("pending", "u3"))
+    approve(repo, "a")
+    approve(repo, "b", experience("b"))
+    approve(repo, "c")
+    for uid in ("u1", "u3"):
+        repo.submit(experience(uid, uid, role="Analyst"))
+        approve(repo, uid)
+    assert {row.coop_id for row in public.list_public()} == {"a", "b", "c", "u1", "u3"}
+
+    # Two rows by one person, a pending peer and another group cannot replace u2.
+    # 中文：同人两稿、待审同伴和其他组都不能补足注销后的人数。
+    UserRepository(empty_db).delete("u2")
+    assert {row.coop_id for row in public.list_public()} == {"u1", "u3"}
+
+
+def test_three_approved_contributors_do_not_publish_their_legacy_posts(repo, empty_db):
+    public = CoopRepository(empty_db)
+    public.add(experience("legacy", "u1", role="Unreviewed"))
+    for uid in ("u1", "u2", "u3"):
+        repo.submit(experience(uid, uid))
+        approve(repo, uid)
+    assert {row.coop_id for row in public.list_public()} == {"u1", "u2", "u3"}

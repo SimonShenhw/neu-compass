@@ -336,3 +336,52 @@ def test_chat_returns_credentials_only_in_no_store_completed_event(api_client):
     assert response.headers['cache-control']=='no-store'
     assert 'feedback' not in events[0] and 'log_id' not in events[0]
     assert events[-1]['feedback']['feedback_token'] not in json.dumps(events[:-1])
+
+
+def test_large_context_finishes_chat_without_saving_answer_or_receipt(api_client, empty_db):
+    events = chat(api_client, context_course_ids=['x' * 8193])
+    assert any(event['type'] == 'token' for event in events)
+    assert events[-1] == {'type': 'done'}
+    assert QueryLogRepository(empty_db).count() == 1
+    assert not empty_db.execute('SELECT * FROM chat_answers').fetchall()
+
+
+def test_receipt_stops_working_exactly_seven_days_after_capture(api_client, empty_db, monkeypatch):
+    from types import SimpleNamespace
+
+    from db import answer_feedback_repository as feedback
+
+    now = 1800000000
+    monkeypatch.setattr(feedback, 'time', SimpleNamespace(time=lambda: now))
+    target = receipt(api_client)
+    now += 7 * 86400 - 1
+    assert api_client.post('/feedback', json={**target, 'rating': 'up'}).status_code == 200
+    now += 1
+    assert api_client.post('/feedback', json={**target, 'rating': 'down'}).status_code == 404
+    assert empty_db.execute('SELECT rating FROM answer_feedback').fetchone()[0] == 'up'
+
+
+def test_interleaved_chats_keep_each_vote_with_its_own_question(empty_db):
+    from db.answer_feedback_repository import AnswerFeedbackRepository
+    from schemas.answer_feedback import AnswerFeedbackRequest
+
+    repo = AnswerFeedbackRepository(empty_db)
+    queries = QueryLogRepository(empty_db)
+    first = queries.add(route='chat', query='first', matched_via='alias', k=1, latency_ms=1)
+    queries.add(route='chat', query='second', matched_via='alias', k=1, latency_ms=1)
+    empty_db.commit()
+    target = repo.store_completed(query_log_id=first, answer_text='reply', prompt_version='test',
+                                  request_context={})
+    repo.vote(AnswerFeedbackRequest(**target.model_dump(), rating='up'))
+    assert empty_db.execute(
+        'SELECT query FROM answer_feedback JOIN chat_answers USING(answer_id) '
+        'JOIN query_log ON log_id=query_log_id').fetchone()[0] == 'first'
+
+
+def test_chat_still_finishes_without_a_receipt_when_rollback_also_fails(api_client, empty_db):
+    def chunks():
+        yield 'CS 5800'
+        empty_db.close()
+
+    events = chat(api_client, chunks())
+    assert events[1:] == [{'type': 'token', 'text': 'CS 5800'}, {'type': 'done'}]

@@ -161,3 +161,19 @@ def test_salary_text_is_bounded(api_client_unseeded, empty_db):
         "company": "Fidelity", "role": "Quant Dev", "salary_range_usd": "x" * 10_001,
     })
     assert response.status_code == 422
+
+
+def test_only_one_of_two_merged_submissions_reports_credit_on_retry(api_client_unseeded, empty_db):
+    client = api_client_unseeded
+    first, second = seed_user(empty_db, "u1"), seed_user(empty_db, "u2")
+    forms = [{"company": name, "role": "Dev"} for name in ("Example East", "Example West")]
+    repo = CoopSubmissionRepository(empty_db)
+    for auth, form in [(first, forms[0]), (first, forms[1]), (second, forms[0])]:
+        cid = client.post("/coop", headers=auth, json=form).json()["coop_id"]
+        edited = CoopExperience(coop_id=cid, company="Example", role="Dev")
+        repo.review(cid, approve=True, reviewer="curator", audit="Merged branches", redacted=edited)
+        empty_db.commit()
+
+    retries = [client.post("/coop", headers=first, json=form).json() for form in forms]
+    assert all(row["status"] == "published" and row["contribution_count"] == 1 for row in retries)
+    assert sum(row["contribution_credited"] for row in retries) == 1

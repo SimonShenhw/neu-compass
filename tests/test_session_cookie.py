@@ -409,3 +409,22 @@ def test_answers_that_depend_on_who_asks_are_private(client):
         assert response.headers["cache-control"] == PRIVATE
     for path in ("/privacy", "/config", "/health"):
         assert "cache-control" not in client.get(path).headers, path
+
+
+def test_the_browser_cookie_lasts_as_long_as_a_shorter_session(client, monkeypatch):
+    monkeypatch.setattr(settings, "session_max_age_seconds", 3600)
+    assert attributes(one_set_cookie(login(client)))[2]["max-age"] == "3600"
+
+
+def test_an_unapproved_delete_request_leaves_the_account_and_session_intact(client):
+    token = logged_in(client)
+    response = client.post("/auth/delete-account", json={"confirm": "delete"})
+    assert response.status_code == 403 and response.json() == REFUSED
+    assert not set_cookie_headers(response) and client.cookies.get(COOKIE_NAME) == token
+    assert client.get("/auth/me").json()["user_id"] == "synthetic-sub-1"
+
+
+def test_a_user_id_header_alone_never_restores_a_session(client, empty_db):
+    add_user(empty_db, "synthetic-sub-2")
+    response = client.get("/auth/me", headers={"X-User-Id": "synthetic-sub-2"})
+    assert response.status_code == 401

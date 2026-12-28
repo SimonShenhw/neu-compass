@@ -90,6 +90,17 @@ def test_upsert_login_advances_last_login_at(empty_db: sqlite3.Connection) -> No
     assert second.last_login_at >= first.last_login_at  # type: ignore[operator]
 
 
+def test_a_new_school_address_replaces_the_old_one_at_the_next_login(
+    empty_db: sqlite3.Connection,
+) -> None:
+    repo = UserRepository(empty_db)
+    repo.upsert_login(user_id="g-1", email="a@husky.neu.edu", domain="husky.neu.edu")
+    repo.upsert_login(user_id="g-1", email="a@northeastern.edu", domain="northeastern.edu")
+    user = repo.get("g-1")
+    assert user is not None
+    assert (user.email, user.domain) == ("a@northeastern.edu", "northeastern.edu")
+
+
 # === get_by_email ===
 
 

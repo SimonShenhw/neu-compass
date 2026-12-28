@@ -487,3 +487,12 @@ def test_api_lifespan_enforces_model_and_checksums(monkeypatch) -> None:
     asyncio.run(run())
     assert seen == {"expected_model": settings.embedding_model, "verify_checksums": True}
 
+
+def test_verified_reload_keeps_filtered_neighbors_after_a_deletion(tmp_path: Path) -> None:
+    index = FaissIndex()
+    index.add(np.vstack([_vec(i) for i in range(3)]), ["old", "a", "b"])
+    index.remove(["old"])
+    index.save(tmp_path)
+    loaded = FaissIndex.load(tmp_path, verify_checksums=True)
+    assert loaded.search(_vec(1), k=1)[0][0] == "a"
+    assert loaded.search(_vec(1), candidate_course_ids=["b"])[0][0] == "b"

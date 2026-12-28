@@ -102,7 +102,9 @@ def test_config_says_whether_login_works(client, login_settings, monkeypatch, mi
     monkeypatch.setattr(settings, "answer_feedback_enabled", True)
     assert client.get("/config").json() == {"answer_feedback_enabled": True, "login_available": not missing}
     monkeypatch.setattr(settings, "answer_feedback_enabled", False)
-    assert client.get("/config").json()["answer_feedback_enabled"] is False
+    assert client.get("/config").json() == {
+        "answer_feedback_enabled": False, "login_available": not missing,
+    }
 
 
 def test_login_url_is_googles_address_with_the_callers_state(client, login_settings, monkeypatch):

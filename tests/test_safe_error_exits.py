@@ -489,3 +489,20 @@ def test_only_framework_wrappers_are_skipped_as_causes(scenario, expected):
     with pytest.raises(RuntimeError) as info:
         scenario()
     assert safe_error_fields(info.value).get("cause_type") == expected
+
+
+def test_a_preformatted_library_exception_stays_out_of_the_rendered_log(monkeypatch):
+    record = logging.LogRecord("thirdparty", logging.ERROR, __file__, 1, EMAIL, (), None)
+    record.exc_text = f"RuntimeError: {MARKER}"
+    record.stack_info = f"Stack: {MARKER}"
+    with _json_logs(monkeypatch) as stream:
+        logging.getLogger("thirdparty").handle(record)
+        assert "stdlib.error" in stream.getvalue()
+        assert MARKER not in stream.getvalue() and EMAIL not in stream.getvalue()
+
+
+def test_login_query_parameters_stay_out_of_the_request_log(api_client, monkeypatch):
+    with _json_logs(monkeypatch) as stream:
+        api_client.get("/auth/login-url", params={"state": MARKER})
+        assert "request.handled" in stream.getvalue()
+        assert MARKER not in stream.getvalue()

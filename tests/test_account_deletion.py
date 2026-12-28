@@ -165,6 +165,64 @@ def test_a_group_that_still_has_two_contributors_stays_public(api_client_unseede
     assert sorted(row["coop_id"] for row in api_client_unseeded.get("/coop").json()) == sorted([ids[1][0], ids[2][0]])
 
 
+def add_submission(conn, coop_id, user, group, status="published"):
+    conn.execute(
+        "INSERT INTO coop_submissions (coop_id, contributor_user_id, submission_key, "
+        "group_key, payload, review_status) VALUES (?, ?, ?, ?, '{}', ?)",
+        (coop_id, user, coop_id, group, status),
+    )
+    if status == "published":
+        conn.execute(
+            "INSERT INTO coop_experiences (coop_id, company, role, contributor_user_id) "
+            "VALUES (?, ?, 'Synthetic Role', ?)", (coop_id, group, user),
+        )
+
+
+@pytest.mark.parametrize("stable", ["first", "second"])
+def test_each_group_keeps_only_the_publications_it_can_still_show(empty_db, stable):
+    # Either group can come first in SQLite. 中文：不依赖 SQLite 返回两组的先后顺序。
+    conn = empty_db
+    for user in (A, B, "reader"):
+        conn.execute("INSERT INTO users (user_id, email, domain) VALUES (?, ?, 'husky.neu.edu')",
+                     (user, f"{user}@husky.neu.edu"))
+    lone = "second" if stable == "first" else "first"
+    for group in ("first", "second"):
+        add_submission(conn, f"a-{group}", A, group)
+        add_submission(conn, f"b-{group}", B, group)
+        conn.execute("INSERT INTO user_unlocks (user_id, coop_id) VALUES ('reader', ?)",
+                     (f"b-{group}",))
+    add_submission(conn, "third", "reader", stable)
+    conn.commit()
+
+    counts = delete_account(conn, A)
+    assert counts["published_experiences"] == 2 and counts["withdrawn_from_groups"] == 1
+    assert dict(conn.execute("SELECT coop_id, contributor_user_id FROM coop_experiences")) == {
+        f"b-{stable}": B, "third": "reader",
+    }
+    assert dict(conn.execute("SELECT coop_id, review_status FROM coop_submissions")) == {
+        f"b-{stable}": "published", f"b-{lone}": "approved", "third": "published",
+    }
+    assert [tuple(r) for r in conn.execute("SELECT user_id, coop_id FROM user_unlocks")] == [
+        ("reader", f"b-{stable}"),
+    ]
+
+
+def test_two_posts_by_one_author_and_a_pending_post_cannot_keep_a_group_public(empty_db):
+    seed(empty_db)
+    # Review can put different submissions in one group. 中文：脱敏后不同投稿可归到同组。
+    add_submission(empty_db, "b-extra", B, "synthetic-group")
+    empty_db.execute("INSERT INTO users (user_id, email, domain) "
+                     "VALUES ('c', 'c@husky.neu.edu', 'husky.neu.edu')")
+    add_submission(empty_db, "c-pending", "c", "synthetic-group", "pending")
+    empty_db.commit()
+
+    assert delete_account(empty_db, A)["withdrawn_from_groups"] == 2
+    assert dict(empty_db.execute("SELECT coop_id, review_status FROM coop_submissions")) == {
+        "s-b-pub": "approved", "b-extra": "approved", "c-pending": "pending",
+    }
+    assert [r[0] for r in empty_db.execute("SELECT coop_id FROM coop_experiences")] == ["seed-1"]
+
+
 # === The route ===
 
 

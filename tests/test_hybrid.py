@@ -382,3 +382,49 @@ def test_hybrid_bm25_leg_uses_filter_ids_not_vector_topk(hybrid_setup) -> None:
         "graph algorithms BFS DFS", hard_filters={"term": "Spring 2026"}, k=3,
     )
     assert "c-algo" in [h.course.course_id for h in hits]
+
+
+@pytest.mark.parametrize(("query", "algo_score"), [("graph", 0.475), ("the and", 0.175)])
+def test_convex_search_weights_a_lone_keyword_match_and_accepts_none(
+    hybrid_setup, query, algo_score,
+):
+    repo, corpus, _ = hybrid_setup
+    # Scores 1, 1/2, 1/3 scale to 1, 1/4, 0. 中文：向量分归一化后为 1、1/4、0。
+    vec = _FakeVecRetrieverWithIds(repo, ["c-ml", "c-algo", "c-stats"])
+    hybrid = HybridRetriever(vector_retriever=vec, bm25_corpus=corpus, course_repo=repo,
+                             fusion_mode="convex", fusion_weight=0.7)
+    hits = hybrid.search(query)
+    assert [h.course.course_id for h in hits] == ["c-ml", "c-algo", "c-stats"]
+    assert [h.score for h in hits] == pytest.approx([0.7, algo_score, 0.0])
+    assert hybrid.last_diagnostics["vec_top"] == 1.0
+
+
+def test_an_empty_filter_blocks_even_an_exact_keyword_match(hybrid_setup):
+    repo, corpus, _ = hybrid_setup
+    hybrid = HybridRetriever(vector_retriever=_FakeVecRetrieverWithIds(repo, [], allowed=[]),
+                             bm25_corpus=corpus, course_repo=repo, fusion_mode="convex")
+    assert hybrid.search("graph", hard_filters={"term": "Fall 2030"}) == []
+    assert hybrid.last_diagnostics == {"vec_top": 0.0, "bm25_top": 0.0}
+
+
+def test_keyword_search_replaces_a_stale_first_match_without_vector_hits(hybrid_setup):
+    repo, _, _ = hybrid_setup
+    corpus = BM25Corpus({"gone": "graph", "c-algo": "graph", "c-ml": "neural"})
+    vec = _FakeVecRetrieverWithIds(repo, [])
+    hybrid = HybridRetriever(vector_retriever=vec, bm25_corpus=corpus, course_repo=repo,
+                             fusion_mode="convex", fusion_weight=0.7, candidate_multiplier=1)
+    hits = hybrid.search("graph", k=1)
+    assert [h.course.course_id for h in hits] == ["c-algo"]
+    assert hits[0].score == pytest.approx(0.3)
+
+
+def test_a_legacy_repository_keeps_vector_ids_up_to_the_requested_limit(hybrid_setup):
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    repo, corpus, _ = hybrid_setup
+    vec = SimpleNamespace(search_ids=lambda *a, **kw: [("c-ml", 0.8)])
+    hybrid = HybridRetriever(vector_retriever=vec, bm25_corpus=corpus,
+                             course_repo=SimpleNamespace(get_batch=repo.get_batch))
+    assert hybrid._indexed_ids([]) == set()
+    assert [h.course.course_id for h in hybrid.search("unknown")] == ["c-ml"]
+    assert hybrid.search("unknown", k=0) == []
