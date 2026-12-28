@@ -24,6 +24,12 @@ def test_course_detail_reports_structured_requisite_state_without_inventing_rule
     assert "structured_requisites_missing" in bundle["warnings"]
 
 
+def test_another_courses_documents_do_not_count_as_a_record_for_this_course(api_client, empty_db):
+    CourseRequisiteRepository(empty_db).store(source_document())
+    bundle = api_client.get("/course/c-ds-5220/requisites").json()
+    assert bundle["documents"] == [] and bundle["has_any_stored_records"] is False
+
+
 def test_exact_requisite_edition_endpoint_exists_and_does_not_guess(api_client):
     response = api_client.get("/course/c-cs-5800/requisites", params={"catalog_year": "2024-2025"})
     assert response.status_code == 200

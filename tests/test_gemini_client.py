@@ -177,6 +177,14 @@ def test_generate_text_stream_yields_chunks() -> None:
     assert list(generate_text_stream("p", client=fake)) == texts
 
 
+def test_a_short_answer_budget_still_sends_the_last_courses_evidence(monkeypatch) -> None:
+    monkeypatch.setattr("llm.gemini_client._build_config", lambda **options: options)
+    prompt = "CS 5800\n" + "课程资料\n" * 4000 + "DS 5220\nPrerequisite: CS 5800"
+    fake = _FakeClient([_FakeResponse(text="CS 5800")])
+    assert list(generate_text_stream(prompt, client=fake, max_output_tokens=64)) == ["CS 5800"]
+    assert fake.models.calls[0]["contents"] == prompt
+
+
 def test_generate_text_stream_empty_raises() -> None:
     """If no chunk has text (safety block) we raise rather than silently
     returning an empty string."""

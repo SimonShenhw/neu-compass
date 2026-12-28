@@ -118,6 +118,20 @@ def test_a_course_page_lists_its_classes(client, path):
     assert body["sections"][0]["meetings"] == [{"days": "MR", "begin": "11:45", "end": "13:25", "dates": None}]
 
 
+def test_course_evidence_uses_the_schedule_for_missing_term_and_mode(client, path, empty_db):
+    from db.repository import CourseRepository
+
+    repo = CourseRepository(empty_db)
+    record = repo.get("c-cs-5800")
+    record.term = record.delivery_mode = None
+    repo.upsert(record)
+    empty_db.commit()
+    before = client.get(COURSE).json()["answer_evidence"]
+    write(path)
+    after = client.get(COURSE).json()["answer_evidence"]
+    assert set(before["missing_fields"]) - set(after["missing_fields"]) == {"term", "delivery_mode"}
+
+
 def test_a_course_not_on_the_schedule_says_so_with_empty_lists_not_null(client, path):
     write(path)
     body = client.get("/course/c-aai-6600").json()["class_schedule"]

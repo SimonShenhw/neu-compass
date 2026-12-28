@@ -251,6 +251,13 @@ def test_a_co_op_registration_reads_the_same_listed_or_not(arranged):
     assert leaf_classes(schedule, "ZZ 6964").startswith("online") and "online" in course_classes(schedule, "ZZ 6964", None, today=DAY)
 
 
+def test_six_past_terms_fit_without_implying_an_earlier_offering():
+    course = CourseClasses(past=COURSES["ZZ 7990"]["past"][:6])
+    schedule = SCHEDULE.model_copy(update={"courses": {"ZZ 7990": course}})
+    shown = course_classes(schedule, "ZZ 7990", None, today=DAY)
+    assert shown["past_terms"].endswith("Summer 2025 (arranged one by one)")
+
+
 def test_each_found_course_has_its_own_classes():
     codes = ["ZZ 6100", "ZZ 5010", "ZZ 6300"]
     listed = json.loads(format_courses_block([hit(code) for code in codes], schedule=SCHEDULE, today=DAY))
@@ -273,6 +280,18 @@ def test_a_course_the_student_names_that_the_catalog_lacks():
 def test_the_day_in_the_prompt_is_bostons(monkeypatch):
     monkeypatch.setattr(chat_v4, "boston_today", lambda: date(2027, 5, 2))
     assert 'running now", "today": "2027-05-02"' in build_prompt("q", [], schedule=SCHEDULE)
+
+
+def test_a_full_boston_list_leaves_room_for_a_sunday_online_class():
+    meetings = [{"days": "U", "begin": "13:05", "end": "14:45"}]
+    course = CourseClasses(sections=[
+        *[classes(title=f"Topic {i}") for i in range(10)],
+        classes("Online", meetings=meetings),
+    ])
+    schedule = SCHEDULE.model_copy(update={"courses": {"ZZ 7000": course}})
+    shown = course_classes(schedule, "ZZ 7000", None, today=DAY)
+    assert shown["online"] == "Sun 13:05-14:45"
+    assert shown["boston"].endswith("; and 2 more classes")
 
 
 def test_many_classes_are_cut_with_the_number_left():
