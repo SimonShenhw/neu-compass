@@ -909,7 +909,7 @@ mapped (502 `upstream_error`, 503 `service_unavailable`); 429 is `rate_limited`.
 On every route (a CORS preflight is answered before it), a body over the route's limit gets **413**
 `{"detail": "Request body is too large.", "error_type": "payload_too_large", "status_code": 413}` with
 `Cache-Control: no-store`, as soon as the declared length or the bytes received exceed the limit: 1 MiB (1,048,576
-bytes) for `/search` and `/chat`, 512 KiB for `POST /coop`, 64 KiB for everything else.
+bytes) for `/search` and `/chat`, 512 KiB for `POST /coop`, 128 KiB for everything else.
 A **422** `detail` names at most ten errors, 200 characters each, and then says how many more there are.
 No request ID is added to the body. An inbound `x-request-id` is retained only if it
 matches `[A-Za-z0-9._-]{1,64}`, otherwise a UUID4 replaces it in the response header

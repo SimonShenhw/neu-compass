@@ -5,10 +5,10 @@ import json
 MAX_BODY_BYTES = 1024 * 1024
 # Refusing 1 MB of unknown fields holds the event loop for about 0.2 s. /search and /chat take a place at the request
 # guard first; the other writes do not, so theirs is no larger than a full request needs with every character escaped
-# (12 bytes for an emoji): 30,000 characters for a Co-op upload, 4,000 for a draft check.
+# (12 bytes for an emoji): 30,000 characters for a Co-op upload, 8,000 for a draft check.
 # 中文：驳回 1 MB 多余的字段要占住事件循环约 0.2 秒。/search、/chat 先过门禁；别的写接口不过，所以上限只留到「每一栏
-# 都写满、每个字都转义」（一个表情 12 字节）：投稿 3 万字，核对草案 4,000 字。
-_OTHER_BODY_BYTES = 64 * 1024
+# 都写满、每个字都转义」（一个表情 12 字节）：投稿 3 万字，核对草案 8,000 字。
+_OTHER_BODY_BYTES = 128 * 1024
 _BODY_BYTES = {"/search": MAX_BODY_BYTES, "/chat": MAX_BODY_BYTES, "/coop": 512 * 1024}
 _BODY = json.dumps({"detail": "Request body is too large.", "error_type": "payload_too_large",
                     "status_code": 413}).encode("utf-8")

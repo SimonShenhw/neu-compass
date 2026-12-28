@@ -304,6 +304,9 @@ def test_one_contributor_can_only_have_ten_waiting(repo, empty_db):
     # A reviewed one makes room. 中文：审掉一条就空出一个位子。
     repo.review("c0", approve=False, reviewer="curator", audit="Not a co-op")
     assert repo.submit(experience("c10", company="Company 10"))[1] is False
+    # So does one approved but not public yet. 中文：批准了、还没公开的也不算在等。
+    approve(repo, "c1")
+    assert repo.submit(experience("c11", company="Company 11"))[1] is False
 
 
 def test_an_account_already_over_the_limit_still_finds_its_own(repo, monkeypatch):

@@ -28,8 +28,8 @@ REFUSED = {"detail": "Request body is too large.", "error_type": "payload_too_la
 
 
 @pytest.mark.parametrize("path, limit", [
-    ("/search", LIMIT), ("/chat", LIMIT), ("/chat/", LIMIT), ("/coop", 512 * 1024), ("/auth/callback", 64 * 1024), ("/feedback", 64 * 1024),
-    ("/programs/cs-ms/plans/any/draft", 64 * 1024),
+    ("/search", LIMIT), ("/chat", LIMIT), ("/chat/", LIMIT), ("/coop", 512 * 1024),
+    ("/auth/callback", 128 * 1024), ("/feedback", 128 * 1024), ("/programs/cs-ms/plans/any/draft", 128 * 1024),
 ])
 def test_one_byte_over_is_refused_but_exact_limit_reaches_validation(api_client, path, limit):
     # An empty object lacks required fields on each route. Pad with legal JSON whitespace.
@@ -143,9 +143,9 @@ async def test_stop_before_admission_and_reply_once(guarded_app, monkeypatch, le
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("length", "expected_reads"), [(b"65537", 0), (None, 2)])
+@pytest.mark.parametrize(("length", "expected_reads"), [(b"131073", 0), (None, 2)])
 async def test_a_smaller_route_counts_both_the_declared_and_the_real_bytes(guarded_app, length, expected_reads):
-    chunks = [b"{}".ljust(64 * 1024), b"x", b"unread"]
+    chunks = [b"{}".ljust(128 * 1024), b"x", b"unread"]
     reads, start, _ = await send_chunks(guarded_app, "POST", length, chunks, path="/feedback")
     assert reads == expected_reads and start["status"] == 413
 
@@ -207,8 +207,12 @@ async def test_a_body_cut_short_never_reaches_a_route():
 
 
 def test_a_draft_check_at_every_field_limit_fits(api_client):
-    # 4,000 characters of text, each escaped as two \\u pairs, and 20 course IDs: past the size check, so a 404 or 422.
-    # 中文：4,000 个字全写成转义，加 20 门课：过得了大小这一关，所以不是 413。
-    body = json.dumps({"plan_content_sha256": "0" * 64, "course_ids": [f"neu-cs-{5000 + i}" for i in range(20)],
-                       "input": "😀" * 4_000}, ensure_ascii=True).encode()
-    assert api_client.post("/programs/cs-ms/plans/any/draft", content=body, headers=JSON).status_code in {404, 422}
+    """4,000 characters of text and 20 IDs of 200, all of it escaped, reach the route: 404, there is no such program.
+    中文：4,000 字加 20 个 200 字的编号，全写成转义，走得到路由：404，没有这个项目。"""
+    def escaped(text):
+        return "".join(f"\\u{int.from_bytes(text.encode('utf-16-be')[i:i + 2], 'big'):04x}" for i in range(0, len(text.encode("utf-16-be")), 2))
+    ids = ",".join(f'"{escaped(str(i).zfill(200))}"' for i in range(20))
+    body = f'{{"plan_content_sha256": "{"0" * 64}", "course_ids": [{ids}], "input": "{escaped("😀" * 4_000)}"}}'
+    assert len(body) > 70_000
+    response = api_client.post("/programs/none/plans/any/draft", content=body.encode(), headers=JSON)
+    assert response.status_code == 404

@@ -404,6 +404,10 @@ def test_a_question_that_grows_when_normalized_is_cut_before_the_patterns():
     grown = question + "\ufdfa" * (500 - len(question))
     assert named_pathway(grown, "CS") == ("CS", "align")
     assert len(_normalized_query(grown)) <= 1_000
+    # One that nearly doubles is still read to its end. 中文：长了将近一倍的，结尾也还读得到。
+    listed = "⑴" * 210 + "课" * (290 - len(question)) + question
+    assert len(listed) == 500 and len(_normalized_query(listed)) == 920
+    assert named_pathway(listed, "CS") == ("CS", "align")
     # A real question at the 500-character limit keeps every character, "…" included. 中文：真的长问题一个字都不少。
     real = ("这门课难不难…" * 80)[:500]
     assert _normalized_query(real) == real.replace("…", "...")

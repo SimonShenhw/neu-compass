@@ -299,6 +299,14 @@ def test_a_body_full_of_errors_gets_a_short_answer(api_client) -> None:
     assert "extra_9: " in detail and "extra_10: " not in detail
 
 
+@pytest.mark.parametrize("wrong, tail", [(10, None), (11, "1 more")])
+def test_the_rest_is_counted_only_when_there_is_one(api_client, wrong, tail) -> None:
+    r = api_client.post("/search", json={"query": "CS 5800", **{f"extra_{i}": 0 for i in range(wrong)}})
+    parts = r.json()["detail"].split("; ")
+    assert [part.split(":")[0] for part in parts[:10]] == [f"extra_{i}" for i in range(10)]
+    assert parts[10:] == ([tail] if tail else [])
+
+
 def test_all_of_a_forms_wrong_fields_are_still_named(api_client) -> None:
     """The Co-op form marks its fields from this text; it has nine. 中文：投稿表单照这段话标出填错的栏，一共九栏。"""
     fields = ("company", "role", "coop_term", "industry", "duration_months", "related_courses",
@@ -325,5 +333,5 @@ def test_one_long_message_is_cut() -> None:
     def names(body: _Named) -> None: ...
 
     r = TestClient(app).post("/names", json={"name": "x" * 50_000})
-    assert r.status_code == 422 and r.json()["detail"].startswith("name: Value error, unknown name xxx")
-    assert len(r.json()["detail"]) < 300
+    assert r.status_code == 422
+    assert r.json()["detail"] == "name: " + ("Value error, unknown name " + "x" * 200)[:200]
