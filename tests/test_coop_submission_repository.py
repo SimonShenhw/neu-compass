@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
+from time import sleep
 
 import pytest
 
@@ -307,6 +308,38 @@ def test_one_contributor_can_only_have_ten_waiting(repo, empty_db):
     # So does one approved but not public yet. 中文：批准了、还没公开的也不算在等。
     approve(repo, "c1")
     assert repo.submit(experience("c11", company="Company 11"))[1] is False
+    # Nor does a public one count. 中文：公开了的也不算。
+    repo.submit(experience("peer", "u2", company="Company 1"))
+    assert set(approve(repo, "peer")) == {"c1", "peer"}
+    repo.review("c2", approve=False, reviewer="curator", audit="Not a co-op")
+    assert repo.submit(experience("c12", company="Company 12"))[1] is False
+
+
+def test_two_uploads_at_once_cannot_both_be_the_tenth(runtime_db):
+    conn = connect(runtime_db)
+    for i in range(9):
+        CoopSubmissionRepository(conn).submit(experience(f"c{i}", company=f"Company {i}"))
+    conn.commit()
+    conn.execute("BEGIN IMMEDIATE")  # Both have to wait here, then go one after the other. 中文：先让两个都等着。
+
+    def upload(number):
+        own = connect(runtime_db)
+        try:
+            CoopSubmissionRepository(own).submit(experience(f"new-{number}", company=f"New {number}"))
+            own.commit()
+            return True
+        except PendingLimitReached:
+            own.rollback()
+            return False
+        finally:
+            own.close()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        uploads = [executor.submit(upload, number) for number in (1, 2)]
+        sleep(0.3)
+        conn.rollback()
+        assert sorted(done.result() for done in uploads) == [False, True]
+    conn.close()
 
 
 def test_an_account_already_over_the_limit_still_finds_its_own(repo, monkeypatch):

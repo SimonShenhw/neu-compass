@@ -5,6 +5,7 @@
 
 import json
 from collections import Counter
+from time import perf_counter
 
 import pytest
 
@@ -16,7 +17,7 @@ from eval.n4_program_scope import (
     load_cases,
     run_eval,
 )
-from schemas import program_names
+from schemas import program_names, program_scope
 from schemas.program_names import KNOWN_PROGRAM_PREFIXES, PLAN_PROGRAMS, PROGRAM_NAMES
 from schemas.program_scope import ScopeDecision, _normalized_query, named_pathway, resolve_scope
 from scripts.eval_n4_program_scope import main
@@ -396,9 +397,8 @@ def test_cli_matches_by_id_and_never_overwrites_reports(tmp_path):
 
 
 def test_a_question_that_grows_when_normalized_is_cut_before_the_patterns():
-    """U+FDFA becomes 18 characters under NFKC. The pathway patterns take time with the square of the length, so
-    500 of them stopped the whole process for a second. 中文：这个字归一化以后一个变 18 个；认方向的正则耗时按长度的
-    平方涨，500 个字能让整个进程停一秒。"""
+    """U+FDFA becomes 18 characters under NFKC: 500 of them stopped the whole process for a second.
+    中文：这个字归一化以后一个变 18 个，500 个字能让整个进程停一秒。"""
     question = "CS Align 第一学期修什么？"
     assert named_pathway(question, "CS") == ("CS", "align")
     grown = question + "\ufdfa" * (500 - len(question))
@@ -411,3 +411,40 @@ def test_a_question_that_grows_when_normalized_is_cut_before_the_patterns():
     # A real question at the 500-character limit keeps every character, "…" included. 中文：真的长问题一个字都不少。
     real = ("这门课难不难…" * 80)[:500]
     assert _normalized_query(real) == real.replace("…", "...")
+
+
+@pytest.mark.parametrize("question", [
+    pytest.param("INFO Bridge 要上哪些课？" + "\ufdfa" * 480, id="characters that grow"),
+    pytest.param("课" + "\n" * 160 + "bridge", id="line breaks before the pathway"),
+    pytest.param("bridge" + "\n \r\n" * 100 + "课", id="line breaks after it"),
+    pytest.param("必修。connect。" + "我是否" * 152 + "\ufdfa" * 33, id="doubts without a connect"),
+    pytest.param("必修。connect" + "我是否" * 152 + "\ufdfa" * 33, id="doubts after the connect"),
+])
+def test_no_question_takes_far_longer_than_a_plain_one_as_long(question):
+    """One process answers everybody, so a question that is slow to read stops the site: the line breaks took 1 s, and
+    240 of them 5 s. 中文：所有人用同一个进程，一句读得慢的问句会让全站停住：这串换行要 1 秒，240 个要 5 秒。"""
+    def fastest(text):
+        times = []
+        for _ in range(3):
+            start = perf_counter()
+            for program in (None, "INFO"):
+                resolve_scope(text, selected_program=program)
+                named_pathway(text, program)
+            times.append(perf_counter() - start)
+        return min(times)
+    assert len(question) <= 500
+    # The slowest of these now takes 25 times as long, before the fixes 200 times and more. 中文：现在最慢 25 倍，以前 200 倍起。
+    assert fastest(question) < 60 * fastest("这门课难不难，" * 71)
+
+
+@pytest.mark.parametrize("breaks", ["\n", "\r\n", "\n\n\n", " \n \u3000\n "])
+def test_several_line_breaks_say_what_one_does(breaks):
+    assert _normalized_query(f"CS Align{breaks}第一学期修什么？") == "CS Align\n第一学期修什么?"
+
+
+@pytest.mark.parametrize("question, doubted", [
+    ("我是不是 connect", True), ("必修。不知道我是否要读 connect，谢谢", True), ("connect 是不是我读的", False),
+    ("我是不是要修 5 门？connect", False), ("connect，我是不是 Connect 的", True), ("CONNECT 代表 connect 吗", True),
+])
+def test_a_doubt_counts_when_a_connect_follows_it_in_its_clause(question, doubted):
+    assert program_scope._connect_doubted(question) is doubted
