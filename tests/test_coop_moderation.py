@@ -177,3 +177,16 @@ def test_only_one_of_two_merged_submissions_reports_credit_on_retry(api_client_u
     retries = [client.post("/coop", headers=first, json=form).json() for form in forms]
     assert all(row["status"] == "published" and row["contribution_count"] == 1 for row in retries)
     assert sum(row["contribution_credited"] for row in retries) == 1
+
+
+def test_the_eleventh_waiting_upload_is_refused_and_not_stored(api_client_unseeded, empty_db):
+    auth = seed_user(empty_db, "u-first")
+    def upload(n):
+        return api_client_unseeded.post("/coop", headers=auth, json={"company": f"Company {n}", "role": "Data Engineer"})
+    assert [upload(n).status_code for n in range(10)] == [201] * 10
+    refused = upload(10)
+    assert refused.status_code == 429 and refused.json()["error_type"] == "rate_limited"
+    assert "10" in refused.json()["detail"]
+    assert not empty_db.in_transaction
+    assert empty_db.execute("SELECT COUNT(*) FROM coop_submissions").fetchone()[0] == 10
+    assert upload(3).json()["duplicate"] is True

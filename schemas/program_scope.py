@@ -674,6 +674,14 @@ def _connect_kind(clause: str, match: re.Match[str]) -> tuple[str, int]:
     return "unsure", match.start()
 
 
+def _connect_doubted(text: str) -> bool:
+    """_CONNECT_DOUBT, clause by clause and only up to the last connect: without one, its gaps would try every way to
+    split the clause. 中文：一句一句看，只看到最后一个 connect；没有 connect 的句子不看，免得把每种断法都试一遍。"""
+    return any(_CONNECT_DOUBT.search(text, clause.start(), clause.start() + last.end())
+               for clause in re.finditer(r"[^,;。.!?\d]+", text)
+               for last in list(re.finditer("connect", clause[0], re.I))[-1:])
+
+
 def _connect_words(text: str) -> list[tuple[str, str, str, int, int]]:
     """Each connect not read as a verb: kind, clause text before and after, and its span.
     中文：句中不当动词的 connect：判法、分句里前后的字、位置（紧跟 AAI 时从 AAI 算起）。
@@ -726,7 +734,7 @@ def _with_connect(decision: ScopeDecision, text: str, roles: list[tuple[_Group, 
                  for gap in [left[m.end():] for m in list(_AAI_WORD.finditer(left))[-1:]]
                  + [right[:m.start()] for m in [_AAI_WORD.search(right)] if m])
     negated = any(m.end() > len(left) - 12 for _, left, _, _, _ in words for m in _CONNECT_NOT.finditer(left))
-    both = other_aai or linked or negated or _CONNECT_OTHER.search(text) or _CONNECT_DOUBT.search(text)
+    both = other_aai or linked or negated or _CONNECT_OTHER.search(text) or _connect_doubted(text)
     if both and (on_aai or any("AAI" in g.codes for g, _ in roles)):
         return two
     if on_aai:
@@ -765,8 +773,17 @@ def _choose(decision: ScopeDecision, choice: str, seen: set[str]) -> ScopeDecisi
 _NOTICE_PUNCTUATION = str.maketrans({"，": "。", "（": "【", "…": "。。。"})
 
 
+# NFKC writes a few characters as up to 18 others, after the request's 500 were counted, and the patterns below take time
+# with the third power of the length, over line breaks with the fourth: 247 characters could stop the server for 5 s. A
+# real question grows by a few characters, so the cut takes nothing from it, and one line break says what several do.
+# 中文：有的字归一化后一个变十几个，而请求的 500 字是先数的。下面的正则耗时按长度的三次方涨，碰上一串换行是四次方，247 个
+# 字就能让服务停 5 秒。真的问题只会多出几个字，截不到；几个换行跟一个是一个意思，所以并成一个。
+_NORMALIZED_MAX = 1_000
+
+
 def _normalized_query(query: str) -> str:
-    return re.sub(r"[^\S\r\n]+", " ", unicodedata.normalize("NFKC", query)).strip()
+    text = re.sub(r"[^\S\r\n]+", " ", unicodedata.normalize("NFKC", query)[:_NORMALIZED_MAX])
+    return re.sub(r"\s*[\r\n]\s*", "\n", text).strip()
 
 
 def _plan_fact(text: str, roles: list[tuple[_Group, _Role]]) -> Literal["sure", "maybe"] | None:

@@ -14,6 +14,15 @@ from db.user_repository import UserRepository
 from schemas.coop import CoopExperience, coop_group_key, derive_visibility, is_uniquely_identifying
 
 
+# Reviews are done by hand: without a limit one account could fill the queue and the database (500 uploads took 1.5 s
+# and 45 MB). 中文：审核靠人工，没有上限的话，一个账号就能灌满队列和数据库（500 条只要 1.5 秒，占 45 MB）。
+MAX_PENDING_PER_USER = 10
+
+
+class PendingLimitReached(Exception):
+    """This contributor already has MAX_PENDING_PER_USER submissions waiting. 中文：这个人待审的投稿到上限了。"""
+
+
 class CoopSubmissionRepository:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
@@ -48,6 +57,11 @@ class CoopSubmissionRepository:
                 (coop.coop_id, coop.contributor_user_id, key, key,
                  coop.model_dump_json(exclude={"created_at"})),
             )
+            if cursor.rowcount and self._conn.execute(
+                "SELECT COUNT(*) FROM coop_submissions WHERE contributor_user_id=? AND review_status='pending'",
+                (coop.contributor_user_id,),
+            ).fetchone()[0] > MAX_PENDING_PER_USER:
+                raise PendingLimitReached  # _atomic takes the new row back. 中文：_atomic 会撤回刚插入的这条。
             row = self._conn.execute(
                 "SELECT * FROM coop_submissions WHERE contributor_user_id=? AND submission_key=?",
                 (coop.contributor_user_id, key),

@@ -5,12 +5,13 @@ from __future__ import annotations
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
+from time import sleep
 
 import pytest
 
 from db.connection import connect
 from db.coop_repository import CoopRepository
-from db.coop_submission_repository import CoopSubmissionRepository
+from db.coop_submission_repository import CoopSubmissionRepository, PendingLimitReached
 from db.user_repository import UserRepository
 from schemas.coop import CoopExperience
 from scripts.init_db import init_database
@@ -289,3 +290,64 @@ def test_three_approved_contributors_do_not_publish_their_legacy_posts(repo, emp
         repo.submit(experience(uid, uid))
         approve(repo, uid)
     assert {row.coop_id for row in public.list_public()} == {"u1", "u2", "u3"}
+
+
+def test_one_contributor_can_only_have_ten_waiting(repo, empty_db):
+    for i in range(10):
+        repo.submit(experience(f"c{i}", company=f"Company {i}"))
+    with pytest.raises(PendingLimitReached):
+        repo.submit(experience("c10", company="Company 10"))
+    waiting = "SELECT COUNT(*) FROM coop_submissions WHERE contributor_user_id=?"
+    assert empty_db.execute(waiting, ("u1",)).fetchone()[0] == 10
+    # Sending a stored one again is not a new one, and nobody else is held back. 中文：重发已有的不算新的，也不挡别人。
+    assert repo.submit(experience("again", company="Company 3"))[1] is True
+    assert repo.submit(experience("other", "u2", company="Company 10"))[1] is False
+    # A reviewed one makes room. 中文：审掉一条就空出一个位子。
+    repo.review("c0", approve=False, reviewer="curator", audit="Not a co-op")
+    assert repo.submit(experience("c10", company="Company 10"))[1] is False
+    # So does one approved but not public yet. 中文：批准了、还没公开的也不算在等。
+    approve(repo, "c1")
+    assert repo.submit(experience("c11", company="Company 11"))[1] is False
+    # Nor does a public one count. 中文：公开了的也不算。
+    repo.submit(experience("peer", "u2", company="Company 1"))
+    assert set(approve(repo, "peer")) == {"c1", "peer"}
+    repo.review("c2", approve=False, reviewer="curator", audit="Not a co-op")
+    assert repo.submit(experience("c12", company="Company 12"))[1] is False
+
+
+def test_two_uploads_at_once_cannot_both_be_the_tenth(runtime_db):
+    conn = connect(runtime_db)
+    for i in range(9):
+        CoopSubmissionRepository(conn).submit(experience(f"c{i}", company=f"Company {i}"))
+    conn.commit()
+    conn.execute("BEGIN IMMEDIATE")  # Both have to wait here, then go one after the other. 中文：先让两个都等着。
+
+    def upload(number):
+        own = connect(runtime_db)
+        try:
+            CoopSubmissionRepository(own).submit(experience(f"new-{number}", company=f"New {number}"))
+            own.commit()
+            return True
+        except PendingLimitReached:
+            own.rollback()
+            return False
+        finally:
+            own.close()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        uploads = [executor.submit(upload, number) for number in (1, 2)]
+        sleep(0.3)
+        conn.rollback()
+        assert sorted(done.result() for done in uploads) == [False, True]
+    conn.close()
+
+
+def test_an_account_already_over_the_limit_still_finds_its_own(repo, monkeypatch):
+    """More than ten may be waiting from before there was a limit. 中文：有上限以前可能已经攒了十条以上。"""
+    for i in range(3):
+        repo.submit(experience(f"c{i}", company=f"Company {i}"))
+    monkeypatch.setattr("db.coop_submission_repository.MAX_PENDING_PER_USER", 2)
+    row, duplicate = repo.submit(experience("again", company="Company 1"))
+    assert duplicate and row["coop_id"] == "c1"
+    with pytest.raises(PendingLimitReached):
+        repo.submit(experience("c3", company="Company 3"))

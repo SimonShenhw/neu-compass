@@ -19,6 +19,7 @@ from __future__ import annotations
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
+from pydantic import BaseModel, field_validator
 
 from structlog.testing import capture_logs
 
@@ -285,3 +286,52 @@ def test_500_carries_request_id_header_when_bound(client: TestClient) -> None:
         structlog.contextvars.clear_contextvars()
     assert r.status_code == 500
     assert r.headers.get("x-request-id") == "rid-test-123"
+
+
+def test_a_body_full_of_errors_gets_a_short_answer(api_client) -> None:
+    """Every unknown field is one error: the answer names the first few and counts the rest.
+    中文：每个多余的字段算一个错：只列头几个，其余报个数。"""
+    r = api_client.post("/search", json={"query": "CS 5800", **{f"extra_{i}": 0 for i in range(3_000)}})
+    assert r.status_code == 422
+    detail = r.json()["detail"]
+    assert len(detail) < 1_000
+    assert detail.startswith("extra_0: ") and detail.endswith("; 2990 more")
+    assert "extra_9: " in detail and "extra_10: " not in detail
+
+
+@pytest.mark.parametrize("wrong, tail", [(10, None), (11, "1 more")])
+def test_the_rest_is_counted_only_when_there_is_one(api_client, wrong, tail) -> None:
+    r = api_client.post("/search", json={"query": "CS 5800", **{f"extra_{i}": 0 for i in range(wrong)}})
+    parts = r.json()["detail"].split("; ")
+    assert [part.split(":")[0] for part in parts[:10]] == [f"extra_{i}" for i in range(10)]
+    assert parts[10:] == ([tail] if tail else [])
+
+
+def test_all_of_a_forms_wrong_fields_are_still_named(api_client) -> None:
+    """The Co-op form marks its fields from this text; it has nine. 中文：投稿表单照这段话标出填错的栏，一共九栏。"""
+    fields = ("company", "role", "coop_term", "industry", "duration_months", "related_courses",
+              "interview_summary", "technical_questions", "salary_range_usd")
+    r = api_client.post("/coop", json={field: {"not": "text"} for field in fields})
+    assert r.status_code == 422
+    assert [part.split(":")[0] for part in r.json()["detail"].split("; ")] == list(fields)
+
+
+class _Named(BaseModel):
+    name: str
+
+    @field_validator("name")
+    @classmethod
+    def refuse(cls, value: str) -> str:
+        raise ValueError(f"unknown name {value}")
+
+
+def test_one_long_message_is_cut() -> None:
+    app = FastAPI()
+    register_exception_handlers(app)
+
+    @app.post("/names")
+    def names(body: _Named) -> None: ...
+
+    r = TestClient(app).post("/names", json={"name": "x" * 50_000})
+    assert r.status_code == 422
+    assert r.json()["detail"] == "name: " + ("Value error, unknown name " + "x" * 200)[:200]

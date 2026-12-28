@@ -571,6 +571,26 @@ for (const [name, outcome, message] of [
     unavailableLine,
   ],
   [
+    'waiting limit',
+    {
+      ok: false,
+      status: 429,
+      errorType: 'rate_limited',
+      invalidFields: noFields,
+    },
+    '你等审核的投稿已经满 10 条，审完一些再来投。你填的内容还在。',
+  ],
+  [
+    "a proxy's own 429",
+    {
+      ok: false,
+      status: 429,
+      errorType: null,
+      invalidFields: noFields,
+    },
+    unavailableLine,
+  ],
+  [
     'other',
     {
       ok: false,

@@ -95,6 +95,12 @@ class ErrorResponse(BaseModel):
 
 _log = structlog.get_logger("neu_compass.error")
 _FIELD_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.]{0,63}")
+# Every unknown field in a body is one error, so a 1 MB body used to get a 4 MB answer. Ten cover the largest form
+# (Co-op, nine fields), which marks its fields from this text.
+# 中文：请求里每个多余的字段算一个错，1 MB 的请求以前能换回 4 MB 的报错。十个够最大的表单用（投稿，九栏），它照
+# 这段话标出填错的栏。
+_MAX_REPORTED_ERRORS = 10
+_MAX_ERROR_CHARS = 200
 
 
 _STATUS_TO_TYPE: dict[int, str] = {
@@ -173,14 +179,17 @@ async def validation_error_handler(
     Streamlit 客户端会把它字符串化成一坨原始 Python repr。这里把它压平
     成一条人类可读的字符串。"""
     msgs = []
-    for err in exc.errors():
+    errors = exc.errors()
+    for err in errors[:_MAX_REPORTED_ERRORS]:
         loc = ".".join(
             str(part) for part in err.get("loc", ()) if part != "body"
         )
         if loc and not _FIELD_NAME.fullmatch(loc):
             loc = "<field>"
-        msg = err.get("msg", "invalid")
-        msgs.append(f"{loc}: {msg}" if loc else str(msg))
+        msg = str(err.get("msg", "invalid"))[:_MAX_ERROR_CHARS]
+        msgs.append(f"{loc}: {msg}" if loc else msg)
+    if len(errors) > _MAX_REPORTED_ERRORS:
+        msgs.append(f"{len(errors) - _MAX_REPORTED_ERRORS} more")
     return _error_response(
         status_code=422,
         error_type="invalid_input",
