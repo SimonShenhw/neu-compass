@@ -69,7 +69,7 @@ Auth model: anonymous for `/health`, `/ready`, `/search`, `/course/{id}` (and it
 Process liveness; no state inspection.
 
 ```bash
-curl -s https://compass.<zone>.com/api/health
+curl -s https://api.<zone>/health
 ```
 
 ```json
@@ -87,7 +87,7 @@ Returns once the lifespan startup hook finished: FAISS loaded, BM25 corpus
 built, **and both models warmed** (bge-m3 ~70s, bge-reranker-v2-m3 ~30s).
 
 ```bash
-curl -s https://compass.<zone>.com/api/ready
+curl -s https://api.<zone>/ready
 ```
 
 ```json
@@ -98,7 +98,7 @@ curl -s https://compass.<zone>.com/api/ready
 }
 ```
 
-While warming (typical 70-100s after process start):
+While warming (typical 70-100s after process start), HTTP **503**:
 
 ```json
 {
@@ -146,7 +146,7 @@ try aliases, then hybrid retrieval and reranking. Both endpoints use the same co
 ### Request
 
 ```bash
-curl -s -X POST https://compass.<zone>.com/api/search \
+curl -s -X POST https://api.<zone>/search \
   -H "Content-Type: application/json" \
   -d '{
     "query": "graph algorithms BFS shortest paths",
@@ -343,7 +343,9 @@ feedback consent rules, without generation, expansion or model budget use.
 }
 ```
 
-Triggered when `max(raw bge-reranker sigmoid) < 0.05`. Frontend should render
+With `REJECTION_MODE=threshold` (the code default) it is triggered when
+`max(raw bge-reranker sigmoid) < 0.05`; production (`docker-compose.yml`) runs the calibrated gate
+(ADR-0018, `rag/rejection.py`), whose reason starts with `calibrated_gate p_answerable=`. Frontend should render
 a "no good match — try rewording" affordance, not the empty-list state.
 
 **Empty** (`matched_via='empty'`):
@@ -375,7 +377,7 @@ Course detail includes soft fields with their `evidence_snippets` when present.
 `instructor_contact` is either `null` or an object containing only `name`.
 
 ```bash
-curl -s https://compass.<zone>.com/api/course/neu-cs-5800
+curl -s https://api.<zone>/course/neu-cs-5800
 ```
 
 See `CourseDetailOut` in `api/models.py` for the response schema.
@@ -388,27 +390,28 @@ See `CourseDetailOut` in `api/models.py` for the response schema.
   "term": "Spring 2026",
   "credits": 4,
   "delivery_mode": "in_person",
-  "professor": "...",
-  "raw_text": "...",
+  "professor": ["..."],
   "workload_hours_per_week": 12,
-  "difficulty_score": 4.2,
-  "skill_tags": ["algorithms", "data structures"],
-  "career_relevance": ["software engineer", "quant"],
+  "difficulty_score": null,
+  "skill_tags": [],
+  "career_relevance": [],
   "controversial_signals": [],
   "evidence_snippets": [
     {
       "field": "workload_hours_per_week",
-      "source": "RMP review",
-      "quote": "Expect 12-15 hours weekly..."
+      "value": 12,
+      "source_id": "rmp_review_98765",
+      "quote": "Expect 12-15 hours weekly...",
+      "confidence": 0.8
     }
   ],
-  "schema_version": "1.1",
-  "status": "indexed"
+  "schema_version": "1.1"
 }
 ```
 
 Soft fields are empty `[]` / `null` for synthetic seed courses. Co-op data is
-NOT mixed in here — call `GET /coop?course_id=...` separately.
+NOT mixed in here — call `GET /coop` separately and filter on `related_courses`
+(it takes no `course_id` parameter).
 
 ### Error responses
 
@@ -426,7 +429,7 @@ contributors share the same (company, role, coop_term) after that review. See
 ### Request
 
 ```bash
-curl -s -X POST https://compass.<zone>.com/api/coop \
+curl -s -X POST https://api.<zone>/coop \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer <session_token>" \
   -d '{
@@ -512,10 +515,10 @@ unlock with the caller's contributions (give-to-get, PLAN §6.4).
 
 ```bash
 # Anonymous: the detail fields are null
-curl -s https://compass.<zone>.com/api/coop
+curl -s https://api.<zone>/coop
 
 # Signed in: fields unlock with contribution_count
-curl -s https://compass.<zone>.com/api/coop \
+curl -s https://api.<zone>/coop \
   -H "Authorization: Bearer <session_token>"
 ```
 
@@ -552,7 +555,7 @@ Streamed grounded course advisor. Returns `application/x-ndjson`.
 ### Request
 
 ```bash
-curl -N -X POST https://compass.<zone>.com/api/chat \
+curl -N -X POST https://api.<zone>/chat \
   -H "Content-Type: application/json" \
   -d '{
     "query": "what is a good first ML class for someone with Python but no calculus",
@@ -651,11 +654,11 @@ at once. Waiting for a place is asynchronous and lasts at most five seconds.
 ### Request
 
 ```bash
-curl -s -X POST https://compass.<zone>.com/api/auth/callback \
+curl -s -X POST https://api.<zone>/auth/callback \
   -H "Content-Type: application/json" \
   -d '{
     "code": "4/0AfJohXm...",
-    "redirect_uri": "https://compass.<zone>.com/oauth/callback"
+    "redirect_uri": "https://compass.<zone>/"
   }'
 ```
 
@@ -701,7 +704,7 @@ the browser into an account of its choosing.
     is rejected)
 
   The body (R2b) is `{"detail": "<fixed text>", "error_type": "unauthorized",
-  "status_code": 401, "reason": "<reason>"}`, where `reason` is one of the seven
+  "status_code": 401, "reason": "<reason>"}`, where `reason` is one of the eight
   stable reasons under *Safe error exits* below, so the web front end can say a
   wrong domain (`domain_not_allowed`) and an unverified email
   (`email_unverified`) apart without reading `detail`. An `OAuthError` raised
@@ -950,9 +953,11 @@ mapped (502 `upstream_error`, 503 `service_unavailable`). The default 429 is `ra
 The request guard and Google exchange queue use the specific errors listed above.
 On every route (a CORS preflight is answered before it), a body over the route's limit gets **413**
 `{"detail": "Request body is too large.", "error_type": "payload_too_large", "status_code": 413}` with
-`Cache-Control: no-store`, as soon as the declared length or the bytes received exceed the limit: 1 MiB (1,048,576
-bytes) for `/search` and `/chat`, 512 KiB for `POST /coop`, 128 KiB for everything else.
-A **422** `detail` names at most ten errors, 200 characters each, and then says how many more there are.
+`Cache-Control: no-store` as soon as the declared length or the bytes received exceed the limit.
+The limit depends on the path after removing trailing slashes, regardless of method.
+It is 1 MiB for `/search` and `/chat`, 512 KiB for `/coop` and 128 KiB for all other paths.
+Validation **422** `detail` lists up to ten errors and the count of any others.
+Each message body is limited to 200 characters, excluding the field prefix.
 No request ID is added to the body. An inbound `x-request-id` is retained only if it
 matches `[A-Za-z0-9._-]{1,64}`, otherwise a UUID4 replaces it in the response header
 and request log context.
@@ -962,9 +967,9 @@ and request log context.
   An unknown `program_id` in a chat or search request gives `Selected program_id not found`.
   The supplied ID is omitted. Invalid delivery modes give `Invalid delivery_mode` without the value.
 - OAuth refusal remains 401, including Google network errors. Fixed text is selected
-  from seven reasons: `token_exchange_rejected`, `token_endpoint_unreachable`,
+  from eight reasons: `token_exchange_rejected`, `token_endpoint_unreachable`,
   `missing_id_token`, `id_token_invalid`, `claims_invalid`, `email_unverified`,
-  `domain_not_allowed`. Google descriptions, tokens and email addresses are not returned.
+  `domain_not_allowed`, `email_linked_to_other_account`. Google descriptions, tokens and email addresses are not returned.
   Status changes: malformed Google responses that used to raise an uncaught 500 are now
   this 401 — a 200 body that is not JSON or not a JSON object, a 4xx JSON body that is not
   an object, and a non-string email claim.
@@ -1011,7 +1016,7 @@ When the contract above is unambiguous, here are the recommended bindings:
 | "Show more like this"      | `POST /search` again    | mutate query, no in-page filter      |
 | Course detail panel        | `GET /course/{id}`      | navigation from any hit              |
 | Evidence bubble click      | (read from `/course`)   | source quote + field is in `evidence_snippets` |
-| Co-op tab on course page   | `GET /coop?…`           | tier-aware; degraded for anonymous   |
+| Co-op tab on course page   | `GET /coop`             | filter on `related_courses`; tier-aware; degraded for anonymous   |
 | Submit Co-op modal         | `POST /coop`            | requires the Bearer token (ADR-0021) or the session cookie (R2a) |
 | "Ask the advisor" chat     | `POST /chat`            | NDJSON; render meta first, then stream tokens |
 | Login button               | redirect → Google OAuth | callback → `POST /auth/callback`     |

@@ -26,11 +26,16 @@
 
 | 文件 | 用途 | 怎么运行 | 会碰什么 | 状态 |
 |---|---|---|---|---|
-| `scripts/backup_daemon.py` | NAS 上的每日 SQLite 备份（compose 里的 backup 服务） | `--once` | 读库，在 `/data/backups` 留最新 14 份。设置 `BACKUP_MIRROR_DIR` 后，在另一设备含普通标记文件 `.neu-compass-mirror` 的专用子目录保留两边合计最新的 14 份快照 | 在用（副本默认关闭） |
-| `scripts/rehearse_recovery.py` | 灾难恢复演练 | `--backup-dir --force-rebuild-index --no-cleanup --json` | 只在临时目录里读写、删除 | 在用（CI 每次都跑） |
+| `scripts/backup_daemon.py` | NAS 每日 SQLite 备份（Compose 的 backup 服务） | 当天已有快照时，`--once` 跳过新建，仍尝试同步副本。迁移前核对时间，按需另做一致备份 | `/data/backups` 留最新 14 份。异盘副本按两边合计最新的 14 份保留 | 在用（副本默认关闭） |
+| `scripts/rehearse_recovery.py` | 恢复演练，默认用合成数据 | 可选 `--backup-dir <隔离目录>`、`--force-rebuild-index`、`--no-cleanup`、`--json` | 读指定快照，在临时目录演练。`--no-cleanup` 会留下副本，须私下保管并清理 | 在用（CI 每次都跑） |
 | `scripts/export_openvino.py` | 把 bge-m3 和 reranker 导出成 OpenVINO IR | `--output --weight-format --only` | 本地模型、写文件 | 在用（线上后端） |
 | `scripts/export_models_onnx.py` | 导出 ONNX 版本 | `--output --dtype --device` | 本地模型、写文件 | 在用（备选后端 `rag/onnx_backend.py` 要用） |
+| `scripts/export_openapi.py` | 把 API 的接口文档写到 `web/openapi.json`，或核对它是不是最新的 | `--out --check` | 写文件（`--check` 不写）；不连库和模型 | 在用（CI 每次都跑 `--check`） |
 | `eval/__init__.py` | 包标记 | 模块 | — | 在用 |
+
+启用异盘副本前，确认另一设备上的专用目录可写，内有普通文件 `.neu-compass-mirror`。在宿主机为 Compose 设置 `BACKUP_MIRROR_HOST_DIR` 并重建 `backup` 服务。Compose 据此挂载目录并设置容器内的 `BACKUP_MIRROR_DIR`。同步失败可能被跳过，须核对异盘实际生成的快照。
+
+用真实快照演练时，把选定时间戳的一致快照**复制**到隔离的私有目录，副本命名为 `courses.db`。需要验证索引时，把同代 `faiss_index` 也复制到那里。`--backup-dir` 指向这个目录，不要直接传 `/data/backups` 或活动 WAL 所在目录。演练重建用的是替身嵌入器，产物不能用作生产索引。
 
 ## 2. 发布与运维
 
@@ -67,17 +72,18 @@
 | `scripts/ingest_neu_catalog.py` | 把 JSONL 写进库，加上跨列别名 | `--in --dept --dry-run` | 写库 | 数据管线 |
 | `scripts/ingest_coop_seed.py` | 从整理好的 JSON 导入 Co-op 种子数据 | `--file --db-path --commit` | 写库 | 数据管线 |
 | `scripts/load_slang_dict.py` | 把 `data/slang_dict.json` 写进 course_aliases | `--db-path --slang-path` | 写库 | 数据管线 |
-| `scripts/mark_pending_indexed.py` | 有 raw_text 的课从 pending 改成 indexed | 无参数 | 写库 | 数据管线（和 `rebuild_faiss.py` 配合用） |
+| `scripts/mark_pending_indexed.py` | 索引里有向量、指纹和现在的 raw_text 一致的课，从 pending 改成 indexed | `--db-path --index-path` | 写库、读索引文件 | 数据管线（和 `rebuild_faiss.py` 配合用） |
 | `scripts/backfill_prereq_edges.py` | 用抓到的先修课号补 course_prerequisites | `--db-path --commit` | 写库 | 数据管线 |
 | `scripts/seed_program.py` | 从 `data/program_seed/` 把一个培养方案和它的必修课、先修写进运行库 | `--file --db-path --commit` | 写库 | 数据管线。和 `sync_program_plans.py` 分工不同：后者写的是经过来源核对的结构化方案文档 |
 | `scripts/capture_course_requisites.py` | 抓官方院系页面上的先修条款（只存档，不推导资格） | `--dept --catalog-year --output-dir` | 联网、写文件 | 数据管线 |
 | `scripts/capture_program_sources.py` | 抓培养方案的官方来源 | `--plan-file --output-dir` | 联网、写文件 | 数据管线 |
 | `scripts/capture_program_policy_sources.py` | 抓政策章节 | `--request-file --output-dir` | 联网、写文件 | 数据管线 |
-| `scripts/sync_course_requisites.py` | 把核过的存档条款导入已有的库 | `--db-path --manifest-file --source-dir --commit` | 写库（要加 `--commit`） | 数据管线 |
+| `scripts/sync_course_requisites.py` | 把核过的存档条款导入已有的库 | `--db-path --manifest-file --source-dir --course-code --commit` | 写库（要加 `--commit`） | 数据管线 |
 | `scripts/sync_program_plans.py` | 校验并写入结构化的方案文档（v1.5），默认只读 | `--db-path --plan-file --source-dir --commit --allow-downgrade` | 写库（要加 `--commit`） | 数据管线 |
 | `scripts/generate_doc_expansion.py` | doc2query 扩写、中文关键词和缩写（ADR-0020） | `--db-path --out --limit` | 读库、调模型、写文件 | 数据管线（偶尔重跑） |
-| `scripts/apply_doc_expansion.py` | 把扩写写进库，生成缩写表 | `--jsonl --db-path --min-sigmoid --commit` | 写库、写文件 | 数据管线 |
+| `scripts/apply_doc_expansion.py` | 把扩写写进库，生成缩写表 | 子命令 `filter`、`apply`、`glossary`；`--jsonl --db-path --min-sigmoid --commit` | 写库、写文件；`filter` 用本地模型 | 数据管线 |
 | `scripts/enrich_course_via_rmp.py` | 用 RMP 和 Gemini 补一门课的软字段 | `--course-id --professor --live --save` | 查 RMP 时联网；`--live` 才调模型（默认只打印提示词）；`--save` 和 `--live` 一起用才写库 | 数据管线 |
+| `scripts/class_schedule.py` | 抓学校公开的课表，整理成网站读的文件（见 `docs/class-schedule.md`） | `fetch 学期… --raw-dir`；`build 当前学期 --raw-dir --out --allow-fewer` | `fetch` 联网；都写文件，不碰库 | 数据管线 |
 
 ## 4. 审查和导出
 
@@ -86,7 +92,7 @@
 | `scripts/audit_data_coverage.py` | 数据覆盖、冲突和来源报告，只读离线副本 | `--db-copy --details --max-codes` | 读库（副本） | 在用 |
 | `scripts/audit_course_requisites.py` | 选定课程的先修存档报告 | `--manifest-file --source-dir --course-code` | 只读存档文件 | 在用 |
 | `scripts/audit_program_rule_sources.py` | 把方案规则和冻结的来源表对照 | `--plan-file --source-dir` | 只读存档文件 | 在用 |
-| `scripts/audit_program_policy_sources.py` | 审查政策证据的精确范围 | `--bundle-file --plan-file --policy-source-dir` | 读库 | 在用 |
+| `scripts/audit_program_policy_sources.py` | 审查政策证据的精确范围 | `--bundle-file --plan-file --program-source-dir --policy-source-dir` | 只读存档文件 | 在用 |
 | `scripts/export_query_log.py` | query_log 的私有导出，默认只出计数；能用游标和快照上界翻页 | `--db-path --out --origin --since --until --limit --after-log-id --max-log-id` | 读库、写文件 | 在用 |
 | `scripts/export_answer_feedback.py` | 回答反馈候选的私有导出，默认只出计数；能用游标和快照上界翻页 | `--db-path --out --origin --since --until --limit --after-updated-at --after-answer-id --updated-before` | 读库、写文件 | 在用 |
 | `scripts/private_export.py` | 两个导出共用的规则 | 模块 | 读库、写文件、删除自己写坏的输出 | 在用 |
@@ -119,6 +125,9 @@
 | `scripts/probe_inference_latency.py` | 对指定的 /search 测固定查询序列的延迟 | `--base-url --n --label --out-dir --warmup --timeout` | 联网（请求 `--base-url`，带评测标记）、写文件 | 在用 |
 | `scripts/probe_latency.py` | 进程内的 /search，用本机的库、索引和模型 | `--test-set --warmup --iterations --k --rerank --label` | 读库、本地模型 | 在用 |
 | `scripts/profile_offline_search.py` | 只分析固定的合成内核 | `--trace` | 只用合成的内存库，不碰真实库和模型 | 在用 |
+| `eval/n4_program_scope.py` | 用固定题目评「问的是哪个项目」的判定（`schemas/program_scope.py`），下面两个脚本共用 | 模块 | 只读仓库里的题目 | 在用 |
+| `scripts/eval_n4_program_scope.py` | 跑上面的判定，跟改前的报告逐条比 | `--before --out-dir`（都要给；输出目录必须在仓库外） | 写文件 | 在用 |
+| `scripts/eval_unlisted_program.py` | 离线核对「本站没有这个项目」的提示 | 可选 `--blind <文件>`。人工豁免一条多余提示用 `--redundant <题号>`，须配 `--blind` | 默认读仓库题目，另可读指定的 40 题盲评 JSON | 在用 |
 
 ## 6. 历史
 
@@ -147,7 +156,7 @@
 | 文件 | 用途 | 怎么运行 | 会碰什么 | 状态 |
 |---|---|---|---|---|
 | `scripts/deploy.ps1` | 从 PC 把代码推到 NAS：上传代码和 `.env`、`docker compose up -d`、核对健康 | PowerShell，参数见文件开头 | **会碰 NAS**：登录、上传文件、重启容器 | 发布工具（`tests/test_deploy_script.py`） |
-| `scripts/backup.sh` | 每日备份：SQLite 和 FAISS → 本地快照 → Google Drive（rclone） | crontab，见文件开头 | 读本机的库和索引、写文件、联网（rclone 上传） | PC 本地栈时期的备份；NAS 上由 `backup_daemon.py` 负责 |
+| `scripts/backup.sh` | 旧 PC 的 SQLite 和 FAISS 快照，缺项会跳过，不含模型和原始归档 | 先核对专用目录和获准的私有远端前缀，再按文件开头设置 | 上传并清理本地和远端旧文件。禁止上传用户数据到未经审定的网盘。保留原目录，在隔离目录恢复，验完整性、外键、索引映射和依赖 | 旧 PC 栈，NAS 用 `backup_daemon.py` |
 | `scripts/enrich_week8_batch.sh` | 对固定的 15 门课逐个跑 `enrich_course_via_rmp.py --live --save`，最后重建 FAISS | `bash scripts/enrich_week8_batch.sh` | 联网、调模型、写库、重建索引 | 数据管线 |
 | `scripts/start_stack.ps1` | 在 PC 上开两个窗口：uvicorn、cloudflared | `scripts\start_stack.ps1 -Local`；`-Pytorch`、`-ApiOnly` 见文件开头 | 读本机的库和索引、本地模型；**不加 `-Local` 时会起 cloudflared 隧道 `neu-compass`，接公网域名** | 本机开发栈。⚠️ 线上已经在 NAS 上跑这两个域名，在 PC 上请加 `-Local`，除非确定要让 PC 接公网流量 |
 | `scripts/start_stack.bat` | 转发给 `start_stack.ps1`，绕开执行策略 | 双击，或在 cmd 里跑；参数原样转发 | 同 `start_stack.ps1` | 本机开发栈 |

@@ -4,7 +4,7 @@
 > **强制阶段**: 贡献者提交前自行去除直接 PII；写入公开 `coop_experiences` 前人工复审。2026-09-30 开发版本新增私有 `coop_submissions`，私有收集不等于公开，也不代表允许上传直接 PII。
 > **关联**: PLAN §6.3 PII 脱敏标准 / §9 法律合规 / ADR(待补)
 
-> **当前实现与运维入口**：[Co-op 私有收集与审核](coop-moderation.md)。该版本尚未部署；待审存储不提供额外静态加密。两账号门槛不能替代文本脱敏、存储访问控制或保留期限管理。
+> **当前实现与运维入口**：[Co-op 私有收集与审核](coop-moderation.md)。该版本 2026-10-04 起已上线；待审存储不提供额外静态加密。两账号门槛不能替代文本脱敏、存储访问控制或保留期限管理。
 
 ## 0. 为什么 NEU 这件事尤其敏感
 
@@ -249,7 +249,7 @@ def auto_redact_pre(text: str) -> str:
 
 ## 8. 06B 私有回答反馈的留存边界（2026-10-02）
 
-本地新增 `chat_answers`／`answer_feedback`，与 Co-op 公开审核分开。完整回答与请求筛选值可能复述用户个人信息；原查询继续保存在 query_log。06C-1 起必须运营开关启用、当前请求明确允许且捕获成功；此时即使用户不投票也会保存完成回答。默认关闭，UI 有默认未勾选的保存告知；关闭、取消或清对话不删除原查询／已保存数据。新表没有自动脱敏或清理机制，不能因反馈只收 👍／👎 就称数据没有 PII。
+本地新增 `chat_answers`／`answer_feedback`，与 Co-op 公开审核分开。完整回答与请求筛选值可能复述用户个人信息；原查询继续保存在 query_log。06C-1 起必须运营开关启用、当前请求明确允许且捕获成功；此时即使用户不投票也会保存完成回答。默认关闭，UI 有默认未勾选的保存告知；关闭、取消或清对话不删除原查询／已保存数据。新表没有自动脱敏或清理机制（到期清理后来加了，见第 12 节），不能因反馈只收 👍／👎 就称数据没有 PII。
 
 - 原 token 只在 no-store 完成响应和当前 UI 私有状态，DB 存随机凭证 hash；不放 URL、公开访问日志、Git 或导出。清对话／登出清掉 UI 凭证，但不删除 DB／备份记录。
 - 七天是**反馈凭证有效期**，不是查询／回答留存期。生产启用前须确认访问控制、前端告知、最小留存／清理及备份／导出脱敏；本批未实施 purge 或个人删除接口，不宣称法规／学校合规已验收。
@@ -264,7 +264,7 @@ def auto_redact_pre(text: str) -> str:
 
 ## 9. 查询日志导出（OPT-01，2026-10-07）
 
-`scripts/export_query_log.py` 改成与 06B-2 相同的契约，见 [查询日志导出](query-log-export.md)：只读已有库、默认只统计；元数据文件不含查询原文和原始 user_id；原文需要成对开关和新文件；仓库内限定已忽略的 data/raw/query_log_review。旧版默认写的 `eval/query_log_export.jsonl` 已加入 Git 忽略，但忽略不替代访问控制、脱敏或留存。query_log 本身仍没有自动清理，保留期仍由运维负责。本批只在合成临时库上验证，没有导出或清理真实数据。
+`scripts/export_query_log.py` 改成与 06B-2 相同的契约，见 [查询日志导出](query-log-export.md)：只读已有库、默认只统计；元数据文件不含查询原文和原始 user_id；原文需要成对开关和新文件；仓库内限定已忽略的 data/raw/query_log_review。旧版默认写的 `eval/query_log_export.jsonl` 已加入 Git 忽略，但忽略不替代访问控制、脱敏或留存。query_log 本身当时仍没有自动清理，保留期由运维负责（后来改了，见第 12 节）。本批只在合成临时库上验证，没有导出或清理真实数据。
 
 ## 10. 安全错误出口（SAFE-02，2026-10-12）
 
@@ -272,7 +272,7 @@ def auto_redact_pre(text: str) -> str:
 
 错误日志只留固定事件名、级别、请求关联和白名单诊断：异常／原因类型、上游状态／安全错误码、最多六个 `file.py:LINE function` 栈帧。不读源码、局部变量，不渲染 traceback。原因类型不把 Starlette 重抛留下的 `anyio.EndOfStream` 或流头后的异常组当成原因。OAuth 拒绝可记录小写、有界域名，不记录地址。经过配置 root handler 的第三方 stdlib 日志任意消息被固定事件替代，保留代码里写死的 logger 名、时间戳和安全定位；JSON／console 都适用。request ID 有字符和长度限制，非法输入被新的 UUID4 替代，只在头中返回。OAuth 回调和 cookie 恢复都先校验身份形状，畸形的成功响应不登录、不抛异常。
 
-尚未发送响应的未捕获异常在请求中间件消化，只有一条安全错误事件，不再向 ServerErrorMiddleware／uvicorn 传播。流头发送后无法换成固定 500：会记一条安全的 `unhandled_exception`，但 uvicorn 自己的 handler 不经过 root 过滤器，仍会打印带异常原文的 traceback。聊天流的 meta 行在响应开始前就构造好，模型流的错误转成流内错误事件，所以目前没有已知的生产路径会走到这里。Python `warnings` 和 Streamlit 进程日志（UI 未捕获异常）也仍打印原文；浏览器里只显示错误类型。Streamlit 发布配置默认仅显示错误类型；完整详情仅供本地显式开启。
+尚未发送响应的未捕获异常在请求中间件消化，只有一条安全错误事件，不再向 ServerErrorMiddleware／uvicorn 传播。流头发送后无法换成固定 500：会记一条安全的 `unhandled_exception`，但 uvicorn 自己的 handler 不经过 root 过滤器，仍会打印带异常原文的 traceback。聊天流的 meta 行在响应开始前就构造好，模型流的错误转成流内错误事件，所以目前没有已知的生产路径会走到这里。Python `warnings` 也仍打印原文。（Streamlit 进程日志和它的发布配置随 R8 一起删了。）
 
 这不是「所有日志没有 PII」：成功查询原文及 query_log 留存、本来的 Google sub 成功事件、其他请求路径和 uvicorn access log 的查询字符串仍需单独治理；课程读取的例外见下。本批不改留存／删除／备份、不改 Docker 启动参数，不执行真实账号或线上验收。
 
@@ -280,7 +280,7 @@ def auto_redact_pre(text: str) -> str:
 
 会话内选课草案使用的 `/resolve/course`、`/course/{course_id}` 与年度先修读取，不新增清单日志或 query_log 写入。resolver 不再记录 ref；请求 context 只保留模板路径，课程读事件采用最终诊断白名单。可保留有界年度字段，畸形年度原文丢弃；正常／异常诊断不保留课程代码、ID、来源与任意载荷。
 
-独立 UI 的 HTTPX 源 logger 去掉这些课程读 URL 的查询串、具体路径及 fragment。API 的 uvicorn.access 有自己的 handler、不会经过 root 过滤器，因此 configure_logging 也在该源 logger 上幂等安装过滤器：课程读路径改成模板并去掉查询串，方法、协议和状态照常，其他访问记录不变。已用默认 uvicorn 配置经本地 Unix socket 的合成请求核对，不是部署或线上日志验收。
+独立 UI（Streamlit，R8 已删）的 HTTPX 源 logger 当时去掉这些课程读 URL 的查询串、具体路径及 fragment。API 的 uvicorn.access 有自己的 handler、不会经过 root 过滤器，因此 configure_logging 也在该源 logger 上幂等安装过滤器：课程读路径改成模板并去掉查询串，方法、协议和状态照常，其他访问记录不变。已用默认 uvicorn 配置经本地 Unix socket 的合成请求核对，不是部署或线上日志验收。
 
 是不是课程读，按 API 看到的请求路径判断：路径模板、白名单和 uvicorn.access 过滤器都假定 API 挂在根路径上。uvicorn 的 root path 可以用 `--root-path` 设，也可以用环境变量 `UVICORN_ROOT_PATH` 设。生产 Dockerfile 的命令和 compose 文件都没有设，有一条测试核对这两个文件（不分大小写）。NAS 上的 `.env` 也不能设 `UVICORN_ROOT_PATH`；仓库里的测试看不到 `.env`，上线时要核对。以后要是设了 root path，或者把 API 挂到子路径下，课程 ID 和 ref 会重新出现在访问日志和 `request.handled` 里，要先改成按路由路径判断。白名单除了字段名，也检查值的形状：计数只收数字，异常类型只收标识符，栈帧只收 `文件:行 函数`（冻结的标准库模块写成 `<frozen os>:685 __getitem__`，也收）；如果把课程 ID 列表放进计数字段，这个字段会被整条丢掉。判断以每个请求自己的 context 为准，两个请求同时在跑也不会串（有并发测试）。
 
