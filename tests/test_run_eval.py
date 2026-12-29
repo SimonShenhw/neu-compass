@@ -2,6 +2,18 @@
 
 from __future__ import annotations
 
+import json
+import sqlite3
+import sys
+from contextlib import closing
+
+import pytest
+
+from config import settings
+from eval import run_eval as runner, sweep_blend_alpha, sweep_reject_threshold
+from rag.index import FaissIndex
+from tests.conftest import FixtureEmbedder, FixtureReranker, seed_minimal_corpus
+
 from eval.run_eval import (
     EvalReport,
     QueryResult,
@@ -158,3 +170,70 @@ def test_render_text_marks_hit_and_miss() -> None:
     assert "✗" in out
     assert "q1" in out
     assert "q2" in out
+
+
+@pytest.mark.parametrize(("module", "mode"), [
+    (runner, "vector_only"), (runner, "hybrid"), (runner, "hybrid_with_alias"),
+    (sweep_blend_alpha, None), (sweep_reject_threshold, None),
+])
+def test_eval_checks_ids_before_warmup(module, mode, empty_db, tmp_path, monkeypatch, capsys):
+    seed_minimal_corpus(empty_db)
+    empty_db.commit()
+    db = tmp_path / "courses.sqlite"
+    with closing(sqlite3.connect(db)) as conn:
+        empty_db.backup(conn)
+    monkeypatch.setattr(settings, "faiss_index_path", str(tmp_path))
+    queries = tmp_path / "queries.json"
+    queries.write_text(json.dumps({"queries": [
+        {"query_id": "q", "query": "Algo", "expected_course_ids": ["c-cs-5800"]},
+    ]}), encoding="utf-8")
+    report = tmp_path / "results.json"
+    args = ["eval", "--db-path", str(db), "--test-set", str(queries), "--out-json", str(report)]
+    if mode:
+        args.extend(["--mode", mode])
+    monkeypatch.setattr(sys, "argv", args)
+    calls = []
+
+    def encoder(**kwargs):
+        calls.append("embedder")
+        return FixtureEmbedder()
+
+    monkeypatch.setattr("rag.embedder.BGEM3Embedder", encoder)
+    monkeypatch.setattr("rag.reranker.CrossEncoderReranker", FixtureReranker)
+    index = FaissIndex()
+    index.add(FixtureEmbedder().encode(["a", "b"]), ["c-cs-5800", "old"])
+    index.save(tmp_path)
+    assert module.cli() == 2
+    assert not calls and not report.exists()
+    error = capsys.readouterr().err
+    assert "db_only=2" in error and "index_only=1" in error
+    assert "--allow-index-mismatch" in error
+
+    # Same size, different IDs. 中文：数量相等也可能是不同的课。
+    index.add(FixtureEmbedder().encode(["c"]), ["c-aai-6600"])
+    index.save(tmp_path)
+    assert module.cli() == 2 and not calls
+    capsys.readouterr()
+    args.append("--allow-index-mismatch")
+    assert module.cli() == 0 and report.exists() and calls
+    warning = capsys.readouterr().err.lower()
+    assert "warning" in warning and "db_only=1" in warning and "index_only=1" in warning
+
+    args.pop()
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute("UPDATE courses SET status='pending' WHERE course_id='c-aai-6600'")
+        conn.execute("UPDATE courses SET raw_text='' WHERE course_id='c-ds-5220'")
+        conn.commit()
+    index.remove(["old", "c-aai-6600"])
+    index.save(tmp_path)
+    assert module.cli() == 0
+    assert "mismatch" not in capsys.readouterr().err.lower()
+
+
+def test_eval_alias_only_does_not_need_index(empty_db, monkeypatch, tmp_path):
+    queries = tmp_path / "queries.json"
+    queries.write_text('{"queries": []}', encoding="utf-8")
+    monkeypatch.setattr("db.connection.connect", lambda path: empty_db)
+    monkeypatch.setattr(settings, "faiss_index_path", str(tmp_path / "absent"))
+    monkeypatch.setattr(sys, "argv", ["eval", "--test-set", str(queries)])
+    assert runner.cli() == 0

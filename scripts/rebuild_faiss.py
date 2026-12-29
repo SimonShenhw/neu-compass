@@ -14,6 +14,8 @@ The script:
      - Builds a fresh FAISS index, writes to disk with atomic replace & manifest.
   3. In incremental mode:
      - Loads the existing index WITH checksum verification.
+     - Refuses to reuse vectors from a different or unknown runtime.
+       中文：计算环境不同或未知时拒绝复用向量。
      - Diffs by id AND by text fingerprint: new ids are embedded, gone ids are
        removed, and ids whose raw_text changed are re-embedded (a vector is
        only "retained" when it was computed from the exact current text).
@@ -56,7 +58,31 @@ class StatusFilterDropsIndexedError(ValueError):
     中文：除 indexed 以外的状态筛选会把已建索引的课排除在外。"""
 
 
-def _load_for_incremental(index_path: Path, model_name: str) -> tuple[FaissIndex | None, str | None]:
+class EmbeddingMismatchError(ValueError):
+    """The encoder disagrees with the manifest. 中文：编码器与清单不一致。"""
+
+
+def _embedding_runtime(embedder: EmbedderProtocol) -> dict[str, str]:
+    # Test encoders may implement encode alone. Never label them as PyTorch by default.
+    # 中文：测试编码器可能只有 encode，不能默认当成 PyTorch。
+    backend = getattr(embedder, "backend", type(embedder).__name__)
+    resolve = getattr(embedder, "resolve_device", None)
+    device = resolve() if resolve else getattr(embedder, "device", None) or "unknown"
+    precision = getattr(embedder, "precision", None)
+    if precision is None and hasattr(embedder, "use_fp16"):
+        # FlagEmbedding casts the model to float32 for CPU inference.
+        # 中文：FlagEmbedding 在 CPU 推理前会将模型转为 float32。
+        precision = "fp16" if device != "cpu" and embedder.use_fp16 else "fp32"
+    return {
+        "embedding_backend": backend,
+        "embedding_device": device,
+        "embedding_precision": precision or "unknown",
+    }
+
+
+def _load_for_incremental(
+    index_path: Path, model_name: str, runtime: dict[str, str], target_ids: set[str],
+) -> tuple[FaissIndex | None, str | None]:
     """The existing index if it is safe to extend, else (None, reason).
     中文：现有索引可以安全地在其上增量更新时返回它，否则返回 (None, 原因)。"""
     if not (index_path / FaissIndex.INDEX_FILE).exists():
@@ -65,10 +91,28 @@ def _load_for_incremental(index_path: Path, model_name: str) -> tuple[FaissIndex
         existing = FaissIndex.load(index_path, verify_checksums=True)
     except Exception:  # noqa: BLE001 — any unreadable/torn/corrupt set => full rebuild
         return None, "unreadable_or_corrupt_index"
-    if existing.manifest is None:
+    manifest = existing.manifest
+    if manifest is None:
         return None, "no_manifest_unknown_model"
-    if existing.manifest.get("embedding_model") != model_name:
-        return None, "model_changed"
+    reason = None
+    if manifest.get("embedding_model") != model_name:
+        reason = "model_changed"
+    elif any(existing.fingerprint(cid) is None for cid in existing.course_ids & target_ids):
+        reason = "missing_fingerprints"
+
+    # Missing metadata is harmless only if we already have to replace every vector.
+    # 中文：只有本来就必须全量重算时，旧清单缺少计算环境信息才无妨。
+    for key, value in runtime.items():
+        if reason and manifest.get(key) is None:
+            continue
+        if manifest.get(key) != value:
+            raise EmbeddingMismatchError(
+                f"{key} mismatch: index={manifest.get(key)!r}, encoder={value!r}. "
+                "Rebuild with --all without --incremental.\n"
+                "中文：请用 --all 全量重建，去掉 --incremental。"
+            )
+    if reason:
+        return None, reason
     return existing, None
 
 
@@ -129,25 +173,26 @@ def rebuild(
         target_map[cid] = raw
 
     if embedder is None:
-        embedder = BGEM3Embedder()
+        embedder = BGEM3Embedder(model_name=model_name, batch_size=batch_size)
+    actual_model = getattr(embedder, "model_name", model_name)
+    if actual_model != model_name:
+        raise EmbeddingMismatchError(
+            f"Embedding model mismatch: encoder={actual_model!r}, manifest={model_name!r}."
+        )
+    runtime = _embedding_runtime(embedder)
 
     target_index_path = Path(index_path)
     target_fp = {cid: text_fingerprint(raw) for cid, raw in target_map.items()}
 
     fallback_reason: str | None = None
     if incremental:
-        existing_index, fallback_reason = _load_for_incremental(target_index_path, model_name)
+        target_ids = set(target_map)
+        existing_index, fallback_reason = _load_for_incremental(
+            target_index_path, model_name, runtime, target_ids,
+        )
         if existing_index is not None:
-            existing_ids = set(existing_index.course_ids)
-            target_ids = set(target_map)
+            existing_ids = existing_index.course_ids
             kept = existing_ids & target_ids
-            if any(existing_index.fingerprint(cid) is None for cid in kept):
-                # Built before fingerprints existed: "unchanged" can't be told
-                # from "raw_text changed", so nothing may be trusted as retained.
-                # 中文：指纹出现之前的旧构建 —— 分不清"没变"和"raw_text 改过"，
-                # 因此任何向量都不能被当作可保留。
-                existing_index, fallback_reason = None, "missing_fingerprints"
-        if existing_index is not None:
             changed = sorted(cid for cid in kept if existing_index.fingerprint(cid) != target_fp[cid])
             to_remove = sorted(existing_ids - target_ids)
             to_add = sorted(target_ids - existing_ids)
@@ -160,7 +205,7 @@ def rebuild(
                 vectors = embedder.encode([target_map[cid] for cid in reembed], normalize=True)
                 existing_index.add(vectors, reembed, fingerprints=[target_fp[cid] for cid in reembed])
 
-            existing_index.save(target_index_path, model_name=model_name, atomic=True)
+            existing_index.save(target_index_path, model_name=model_name, atomic=True, **runtime)
             return {
                 "embedded": len(reembed),
                 "reembedded_changed": len(changed),
@@ -178,7 +223,7 @@ def rebuild(
         vectors = embedder.encode(texts, normalize=True)
         index.add(vectors, course_ids, fingerprints=[target_fp[cid] for cid in course_ids])
 
-    index.save(target_index_path, model_name=model_name, atomic=True)
+    index.save(target_index_path, model_name=model_name, atomic=True, **runtime)
 
     if incremental:
         return {
@@ -210,9 +255,10 @@ def cli() -> int:
                         help="Ignore status filter (embed every row with raw_text)")
     parser.add_argument("--incremental", action="store_true",
                         help="Incremental update against existing index if valid")
-    parser.add_argument("--model-name", default=None,
-                        help="Embedding model identifier for the manifest "
-                             "(default: settings.embedding_model — the value the API checks at startup)")
+    parser.add_argument(
+        "--model-name", default=None,
+        help="Model for encoding and the manifest (default: settings.embedding_model)",
+    )
     args = parser.parse_args()
 
     if args.db_path is None or args.index_path is None or args.model_name is None:
@@ -241,7 +287,7 @@ def cli() -> int:
             model_name=args.model_name,
             incremental=args.incremental,
         )
-    except StatusFilterDropsIndexedError as exc:
+    except (StatusFilterDropsIndexedError, EmbeddingMismatchError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     print(f"=> embedded     : {counts['embedded']}")

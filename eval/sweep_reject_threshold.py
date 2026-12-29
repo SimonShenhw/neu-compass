@@ -30,6 +30,8 @@ sys.path.insert(0, str(PROJECT_ROOT))
 if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+from eval.run_eval import add_index_check, check_index_ids  # noqa: E402
+
 DEFAULT_THRESHOLDS = [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.50]
 
 
@@ -47,6 +49,7 @@ def cli() -> int:
         default=",".join(str(t) for t in DEFAULT_THRESHOLDS),
     )
     ap.add_argument("--db-path", default=None)
+    add_index_check(ap)
     args = ap.parse_args()
 
     thresholds = [float(t) for t in args.thresholds.split(",")]
@@ -69,20 +72,23 @@ def cli() -> int:
     index = FaissIndex.load(faiss_path)
     print(f"   index: {index.count} vectors")
 
-    print("=> warming bge-m3 (~70s on first run)")
-    embedder = BGEM3Embedder()
-    embedder.encode(["warmup"])
-    print("=> embedder ready")
-
-    print("=> warming bge-reranker-v2-m3 (~30s on first run)")
-    reranker = CrossEncoderReranker()
-    reranker.score("warmup", ["warmup"])
-    print("=> reranker ready")
-
-    test_set = json.loads(Path(args.test_set).read_text(encoding="utf-8"))
-
     conn = connect(db_path)
     try:
+        if not check_index_ids(conn, index.course_ids, args.allow_index_mismatch):
+            return 2
+
+        print("=> warming bge-m3 (~70s on first run)")
+        embedder = BGEM3Embedder()
+        embedder.encode(["warmup"])
+        print("=> embedder ready")
+
+        print("=> warming bge-reranker-v2-m3 (~30s on first run)")
+        reranker = CrossEncoderReranker()
+        reranker.score("warmup", ["warmup"])
+        print("=> reranker ready")
+
+        test_set = json.loads(Path(args.test_set).read_text(encoding="utf-8"))
+
         alias_repo = AliasRepository(conn)
         course_repo = CourseRepository(conn)
         bm25 = BM25Corpus.from_db(conn)
