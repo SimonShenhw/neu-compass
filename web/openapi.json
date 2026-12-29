@@ -292,6 +292,7 @@
           },
           "context_course_ids": {
             "items": {
+              "maxLength": 200,
               "type": "string"
             },
             "maxItems": 10,
@@ -314,6 +315,7 @@
           "delivery_mode": {
             "anyOf": [
               {
+                "maxLength": 32,
                 "type": "string"
               },
               {
@@ -350,6 +352,7 @@
           "professor": {
             "anyOf": [
               {
+                "maxLength": 128,
                 "type": "string"
               },
               {
@@ -388,6 +391,7 @@
           "term": {
             "anyOf": [
               {
+                "maxLength": 64,
                 "type": "string"
               },
               {
@@ -4630,6 +4634,7 @@
           "delivery_mode": {
             "anyOf": [
               {
+                "maxLength": 32,
                 "type": "string"
               },
               {
@@ -4658,6 +4663,7 @@
           "professor": {
             "anyOf": [
               {
+                "maxLength": 128,
                 "type": "string"
               },
               {
@@ -4696,6 +4702,7 @@
           "term": {
             "anyOf": [
               {
+                "maxLength": 64,
                 "type": "string"
               },
               {

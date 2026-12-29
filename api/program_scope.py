@@ -39,7 +39,7 @@ from schemas.plan_selection import PLAN_SELECTION_MESSAGES, PlanSelection
 from schemas.program import Program
 from schemas.program_names import _ANSWER_CODE_RE, DIRECTION_NAMES, PLAN_PROGRAMS, PROGRAM_NAMES
 from schemas.program_plan import ProgramPlan, RequirementNode
-from schemas.program_scope import ScopeDecision, named_pathway, resolve_scope
+from schemas.program_scope import ScopeDecision, _normalized_query, named_pathway, resolve_scope
 from schemas.unlisted_program import EN_FALLBACK, NOTICE, ZH_FALLBACK, echo_names
 
 log = structlog.get_logger("neu_compass.scope")
@@ -248,7 +248,7 @@ def _requested_codes(
     # 中文：只有学分归属或单课是否必修才按课比较。举例、已修课不缩小整份方案的范围。
     if decision.intent not in ("credit", "requirements"):
         return None
-    text = unicodedata.normalize("NFKC", query)
+    text = _normalized_query(query)
     if decision.intent == "requirements":
         subject = _REQUIRED_SUBJECT.search(text)
         if not subject:

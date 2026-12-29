@@ -338,11 +338,15 @@ def test_chat_returns_credentials_only_in_no_store_completed_event(api_client):
     assert events[-1]['feedback']['feedback_token'] not in json.dumps(events[:-1])
 
 
-def test_large_context_finishes_chat_without_saving_answer_or_receipt(api_client, empty_db):
-    events = chat(api_client, context_course_ids=['x' * 8193])
-    assert any(event['type'] == 'token' for event in events)
-    assert events[-1] == {'type': 'done'}
-    assert QueryLogRepository(empty_db).count() == 1
+def test_an_answer_with_too_much_context_is_not_stored(empty_db):
+    # The request's own limits stop this earlier; the store is the last line. 中文：请求的字段上限先挡住，这里是最后一道。
+    from db.answer_feedback_repository import AnswerFeedbackRepository
+
+    repo = AnswerFeedbackRepository(empty_db)
+    log_id = QueryLogRepository(empty_db).add(route='chat', query='synthetic', matched_via='alias', k=1, latency_ms=1)
+    with pytest.raises(ValueError, match='outside budget'):
+        repo.store_completed(query_log_id=log_id, answer_text='reply', prompt_version='test',
+                             request_context={'context_course_ids': ['x' * 8193]})
     assert not empty_db.execute('SELECT * FROM chat_answers').fetchall()
 
 

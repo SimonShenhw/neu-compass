@@ -162,10 +162,10 @@ curl -s -X POST https://api.<zone>/search \
 |----------------|------------------|----------|--------------------------------------------|
 | `query`        | string           | yes      | 1–500 chars                                |
 | `k`            | int              | no       | 1–50, default 10                           |
-| `term`         | string \| null   | no       | e.g. `"Spring 2026"`                       |
+| `term`         | string \| null   | no       | ≤64 chars, e.g. `"Spring 2026"`             |
 | `credits`      | int \| null      | no       | 0–12                                       |
-| `delivery_mode`| string \| null   | no       | one of `in_person` / `online` / `hybrid` / `async` |
-| `professor`    | string \| null   | no       | substring filter                           |
+| `delivery_mode`| string \| null   | no       | ≤32 chars, one of `in_person` / `online` / `hybrid` / `async` |
+| `professor`    | string \| null   | no       | ≤128 chars, substring filter              |
 | `program_id` | string or null | no | Current page selection, 1–64 characters |
 | `plan` | PlanSelection or null | no | Requires the matching `program_id` |
 | `scope_choices` | ScopeChoice[] | no | Ordered clicks for this question, default `[]`, at most 64 |
@@ -566,7 +566,10 @@ curl -N -X POST https://api.<zone>/chat \
 
 Chat uses the [shared scope fields and retry rules](#question-scope-shared-by-search-and-chat)
 including `program_id`, `plan` and `scope_choices`. Chat defaults to k=5, with a maximum of 20.
-It also accepts `history`, `context_course_ids` and `allow_feedback_capture`.
+The same filter limits apply as for search. Chat also accepts `history` (up to 12 turns of 1–4000 characters each),
+`context_course_ids` (up to 10 IDs of at most 200 characters each) and `allow_feedback_capture`.
+Overlong strings and unpaired surrogates return 422 (`invalid_input`) on both routes.
+The v4 prompt omits C0 controls other than tabs and line feeds from the query and history.
 
 ### Wire format
 
@@ -965,7 +968,8 @@ and request log context.
 - Uncaught 500 detail: `Internal server error. Check API logs by x-request-id.`
 - A missing course or program in a path gives `Course not found` or `program_id not found`.
   An unknown `program_id` in a chat or search request gives `Selected program_id not found`.
-  The supplied ID is omitted. Invalid delivery modes give `Invalid delivery_mode` without the value.
+  The supplied ID is omitted. Delivery modes that pass string validation but fail the enum check give
+  `Invalid delivery_mode` without the value.
 - OAuth refusal remains 401, including Google network errors. Fixed text is selected
   from eight reasons: `token_exchange_rejected`, `token_endpoint_unreachable`,
   `missing_id_token`, `id_token_invalid`, `claims_invalid`, `email_unverified`,

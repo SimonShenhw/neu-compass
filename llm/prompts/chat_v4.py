@@ -614,6 +614,11 @@ def format_courses_block(hits: list[SearchHit], evidence: Mapping[str, CourseAns
     return json.dumps(records, ensure_ascii=False, indent=2)
 
 
+# JSON can turn one control character into six. Keep tabs and line feeds in student messages and prior turns.
+# 中文：JSON 能把一个控制字符写成六个字符。问句和历史只保留制表符和换行符这两种 C0 字符。
+_UNWANTED_C0 = re.compile(r"[\x00-\x08\x0b-\x1f]")
+
+
 def _quoted(text: str) -> str:
     """A JSON string on one line. JSON leaves U+2028, U+2029 and U+0085 as they are, and a reader that splits lines
     breaks there, so a message could forge a section heading (4.12). 中文：写成一行的 JSON 字符串。这三种换行符 JSON 不
@@ -667,6 +672,9 @@ def build_prompt(query: str, hits: list[SearchHit], history: Sequence[Mapping[st
                  program_prefix: str | None = None, plan_origin: str = "student",
                  search_note_shown: bool = False, schedule: ClassSchedule | None = None, asked_codes: Sequence[str] = (),
                  today: date | None = None) -> str:
+    query = _UNWANTED_C0.sub("", query)
+    if history:
+        history = [{**turn, "content": _UNWANTED_C0.sub("", turn.get("content", ""))} for turn in history]
     language = _answer_language(query, history)
     template = PROMPT_TEMPLATE if language else _PROMPT_WITHOUT_ANSWER_LANGUAGE
     program = ""
