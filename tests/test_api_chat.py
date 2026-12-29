@@ -636,11 +636,37 @@ def test_chat_history_reaches_prompt(api_client, empty_db) -> None:
 
 def test_chat_context_ids_capped_and_validated(api_client) -> None:
     """history >12 turns or >10 context ids → 422 (bounded payloads)."""
+    _override_stream(api_client, lambda _: iter(["ok"]))
     r = api_client.post("/chat", json={
         "query": "这门课怎么样",
         "context_course_ids": [f"c-{i}" for i in range(11)],
     })
     assert r.status_code == 422
+
+
+@pytest.mark.parametrize("change", [
+    {"query": "课" * 501}, {"k": 0}, {"k": 21}, {"credits": -1}, {"credits": 13},
+    {"history": [{"role": "user", "content": "x"}] * 13},
+    {"history": [{"role": "user", "content": "😀" * 4001}]},
+    {"history": [{"role": "assistant", "content": ""}]},
+    {"history": [{"role": "system", "content": "x"}]},
+    {"context_course_ids": [123]},
+])
+def test_invalid_chat_fields_are_refused_before_the_stream_starts(api_client, change):
+    _override_stream(api_client, lambda _: iter(["ok"]))
+    response = api_client.post("/chat", json={"query": "CS 5800", **change})
+    assert response.status_code == 422 and response.json()["error_type"] == "invalid_input"
+    assert next(iter(change)) in response.json()["detail"]
+
+
+def test_chat_accepts_the_last_character_and_the_last_context_course(api_client):
+    _override_stream(api_client, lambda _: iter(["ok"]))
+    response = api_client.post("/chat", json={
+        "query": "Ａ😀" * 250, "k": 20, "credits": 12,
+        "context_course_ids": [f"c-{i}" for i in range(10)],
+    })
+    assert response.status_code == 200
+    assert [e["type"] for e in _parse_ndjson(response.text)] == ["meta", "token", "done"]
 
 
 def test_a_followup_with_only_retired_ids_can_still_find_courses(api_client):

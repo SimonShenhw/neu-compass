@@ -144,6 +144,14 @@ def test_resolve_long_but_legal_ref_is_empty_not_422(
 # === Request validation ===
 
 
+def test_a_course_reference_counts_characters_up_to_two_hundred(api_client):
+    ref = "Ｃ😀" * 100
+    response = api_client.get("/resolve/course", params={"ref": ref})
+    assert response.status_code == 200 and response.json()["ref"] == ref
+    response = api_client.get("/resolve/course", params={"ref": ref + "课"})
+    assert response.status_code == 422 and response.json()["error_type"] == "invalid_input"
+
+
 def test_resolve_missing_ref_is_422(api_client: TestClient) -> None:
     assert api_client.get("/resolve/course").status_code == 422
 
