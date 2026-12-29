@@ -30,6 +30,7 @@
 | `scripts/rehearse_recovery.py` | 灾难恢复演练 | `--backup-dir --force-rebuild-index --no-cleanup --json` | 只在临时目录里读写、删除 | 在用（CI 每次都跑） |
 | `scripts/export_openvino.py` | 把 bge-m3 和 reranker 导出成 OpenVINO IR | `--output --weight-format --only` | 本地模型、写文件 | 在用（线上后端） |
 | `scripts/export_models_onnx.py` | 导出 ONNX 版本 | `--output --dtype --device` | 本地模型、写文件 | 在用（备选后端 `rag/onnx_backend.py` 要用） |
+| `scripts/export_openapi.py` | 把 API 的接口文档写到 `web/openapi.json`，或核对它是不是最新的 | `--out --check` | 写文件（`--check` 不写）；不连库和模型 | 在用（CI 每次都跑 `--check`） |
 | `eval/__init__.py` | 包标记 | 模块 | — | 在用 |
 
 ## 2. 发布与运维
@@ -63,17 +64,18 @@
 | `scripts/ingest_neu_catalog.py` | 把 JSONL 写进库，加上跨列别名 | `--in --dept --dry-run` | 写库 | 数据管线 |
 | `scripts/ingest_coop_seed.py` | 从整理好的 JSON 导入 Co-op 种子数据 | `--file --db-path --commit` | 写库 | 数据管线 |
 | `scripts/load_slang_dict.py` | 把 `data/slang_dict.json` 写进 course_aliases | `--db-path --slang-path` | 写库 | 数据管线 |
-| `scripts/mark_pending_indexed.py` | 有 raw_text 的课从 pending 改成 indexed | 无参数 | 写库 | 数据管线（和 `rebuild_faiss.py` 配合用） |
+| `scripts/mark_pending_indexed.py` | 索引里有向量、指纹和现在的 raw_text 一致的课，从 pending 改成 indexed | `--db-path --index-path` | 写库、读索引文件 | 数据管线（和 `rebuild_faiss.py` 配合用） |
 | `scripts/backfill_prereq_edges.py` | 用抓到的先修课号补 course_prerequisites | `--db-path --commit` | 写库 | 数据管线 |
 | `scripts/seed_program.py` | 从 `data/program_seed/` 把一个培养方案和它的必修课、先修写进运行库 | `--file --db-path --commit` | 写库 | 数据管线。和 `sync_program_plans.py` 分工不同：后者写的是经过来源核对的结构化方案文档 |
 | `scripts/capture_course_requisites.py` | 抓官方院系页面上的先修条款（只存档，不推导资格） | `--dept --catalog-year --output-dir` | 联网、写文件 | 数据管线 |
 | `scripts/capture_program_sources.py` | 抓培养方案的官方来源 | `--plan-file --output-dir` | 联网、写文件 | 数据管线 |
 | `scripts/capture_program_policy_sources.py` | 抓政策章节 | `--request-file --output-dir` | 联网、写文件 | 数据管线 |
-| `scripts/sync_course_requisites.py` | 把核过的存档条款导入已有的库 | `--db-path --manifest-file --source-dir --commit` | 写库（要加 `--commit`） | 数据管线 |
+| `scripts/sync_course_requisites.py` | 把核过的存档条款导入已有的库 | `--db-path --manifest-file --source-dir --course-code --commit` | 写库（要加 `--commit`） | 数据管线 |
 | `scripts/sync_program_plans.py` | 校验并写入结构化的方案文档（v1.5），默认只读 | `--db-path --plan-file --source-dir --commit --allow-downgrade` | 写库（要加 `--commit`） | 数据管线 |
 | `scripts/generate_doc_expansion.py` | doc2query 扩写、中文关键词和缩写（ADR-0020） | `--db-path --out --limit` | 读库、调模型、写文件 | 数据管线（偶尔重跑） |
-| `scripts/apply_doc_expansion.py` | 把扩写写进库，生成缩写表 | `--jsonl --db-path --min-sigmoid --commit` | 写库、写文件 | 数据管线 |
+| `scripts/apply_doc_expansion.py` | 把扩写写进库，生成缩写表 | 子命令 `filter`、`apply`、`glossary`；`--jsonl --db-path --min-sigmoid --commit` | 写库、写文件；`filter` 用本地模型 | 数据管线 |
 | `scripts/enrich_course_via_rmp.py` | 用 RMP 和 Gemini 补一门课的软字段 | `--course-id --professor --live --save` | 查 RMP 时联网；`--live` 才调模型（默认只打印提示词）；`--save` 和 `--live` 一起用才写库 | 数据管线 |
+| `scripts/class_schedule.py` | 抓学校公开的课表，整理成网站读的文件（见 `docs/class-schedule.md`） | `fetch 学期… --raw-dir`；`build 当前学期 --raw-dir --out --allow-fewer` | `fetch` 联网；都写文件，不碰库 | 数据管线 |
 
 ## 4. 审查和导出
 
@@ -82,7 +84,7 @@
 | `scripts/audit_data_coverage.py` | 数据覆盖、冲突和来源报告，只读离线副本 | `--db-copy --details --max-codes` | 读库（副本） | 在用 |
 | `scripts/audit_course_requisites.py` | 选定课程的先修存档报告 | `--manifest-file --source-dir --course-code` | 只读存档文件 | 在用 |
 | `scripts/audit_program_rule_sources.py` | 把方案规则和冻结的来源表对照 | `--plan-file --source-dir` | 只读存档文件 | 在用 |
-| `scripts/audit_program_policy_sources.py` | 审查政策证据的精确范围 | `--bundle-file --plan-file --policy-source-dir` | 读库 | 在用 |
+| `scripts/audit_program_policy_sources.py` | 审查政策证据的精确范围 | `--bundle-file --plan-file --program-source-dir --policy-source-dir` | 只读存档文件 | 在用 |
 | `scripts/export_query_log.py` | query_log 的私有导出，默认只出计数；能用游标和快照上界翻页 | `--db-path --out --origin --since --until --limit --after-log-id --max-log-id` | 读库、写文件 | 在用 |
 | `scripts/export_answer_feedback.py` | 回答反馈候选的私有导出，默认只出计数；能用游标和快照上界翻页 | `--db-path --out --origin --since --until --limit --after-updated-at --after-answer-id --updated-before` | 读库、写文件 | 在用 |
 | `scripts/private_export.py` | 两个导出共用的规则 | 模块 | 读库、写文件、删除自己写坏的输出 | 在用 |
@@ -115,6 +117,9 @@
 | `scripts/probe_inference_latency.py` | 对指定的 /search 测固定查询序列的延迟 | `--base-url --n --label --out-dir --warmup --timeout` | 联网（请求 `--base-url`，带评测标记）、写文件 | 在用 |
 | `scripts/probe_latency.py` | 进程内的 /search，用本机的库、索引和模型 | `--test-set --warmup --iterations --k --rerank --label` | 读库、本地模型 | 在用 |
 | `scripts/profile_offline_search.py` | 只分析固定的合成内核 | `--trace` | 只用合成的内存库，不碰真实库和模型 | 在用 |
+| `eval/n4_program_scope.py` | 用固定题目评「问的是哪个项目」的判定（`schemas/program_scope.py`），下面两个脚本共用 | 模块 | 只读仓库里的题目 | 在用 |
+| `scripts/eval_n4_program_scope.py` | 跑上面的判定，跟改前的报告逐条比 | `--before --out-dir`（都要给；输出目录必须在仓库外） | 写文件 | 在用 |
+| `scripts/eval_unlisted_program.py` | 离线核对「本站没有这个项目」的提示 | `--blind --redundant` | 只读仓库里的题目 | 在用 |
 
 ## 6. 历史
 
