@@ -117,7 +117,8 @@ HTTP API (FastAPI)  · Public:  https://api.neu-compass.me
   GET  /course/{id}  Course Pydantic dump
   POST /coop       只收进待审队列,不直接公开
   GET  /coop       列策展的种子,和审核后同一 (公司, 岗位, 学期) 凑到两个投稿人的投稿;细节按贡献解锁
-  POST /chat       NDJSON stream: meta → tokens → done
+  POST /chat       完整回答按 meta → tokens → done 输出 NDJSON
+                   模型截断回答时止于最后一个 token，不发 error 或 done
   POST /auth/callback  Google OAuth code → JWT verify → upsert_login
   GET  /health, /ready
 

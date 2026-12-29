@@ -277,6 +277,10 @@ class BM25Corpus:
     def count(self) -> int:
         return len(self._course_ids)
 
+    @property
+    def course_ids(self) -> frozenset[str]:
+        return frozenset(self._course_ids)
+
 
 @profiled('fusion')
 def reciprocal_rank_fusion(

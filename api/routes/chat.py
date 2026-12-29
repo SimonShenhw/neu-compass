@@ -21,11 +21,14 @@ Wire format: NDJSON. One JSON object per line, chunks of:
   {"type": "error", "error_type": "upstream_error|no_answer|internal_error|daily_limit", "detail": "..."}
                                        (only on stream failure, or daily_limit instead of tokens when
                                         a site, guest or account allowance is exhausted)
-  {"type": "done", "feedback": {...}}  (optional receipt, omitted on timeout)
+  {"type": "done", "feedback": {...}}  (optional receipt, last when present)
+  An answer the model cut short, or one that meets the guard deadline, ends after the last token
+  without error or done.
 
 线路格式：NDJSON。每行一个 JSON 对象，依次是：meta（携带 matched_via 与
 results，供前端先渲染证据）、零到多个 token（逐字输出的文本片段）、
-可选的 error（流失败或每日名额用尽，detail 不带异常原文）、以及正常结束时最后出现的 done。超时不补 done。
+可选的 error（流失败或每日名额用尽，detail 不带异常原文）、以及正常结束时最后出现的 done。
+模型回答被截断、或者到了门禁的时限时，流在最后一个 token 后结束，不发 error 或 done。
 done.feedback 仅在服务端启用、本请求明确允许保存、完整非空回答及关联存储
 都成功时出现；凭证不放入 meta。默认不新增完整回答保存，原查询日志仍记录。
 
@@ -194,7 +197,8 @@ def _log_chat_timing(
         "the site, guest or personal UTC-day allowance is exhausted. `detail` is server-defined text, never the "
         "exception; the server log line carries the same `x-request-id`.\n"
         "4. `{\"type\": \"done\", \"feedback\": {answer_id, answer_sha256, feedback_token}}` "
-        "— last unless interrupted (including the guard deadline). Feedback is optional and issued only after a "
+        "— last when present. An answer the model cut short, or one that meets the guard deadline, "
+        "ends after the last token without error or done. Feedback is optional and issued only after a "
         "complete, non-empty answer and successful private storage. Never in meta. "
         "Receipt authorizes only this answer's latest vote via `POST /feedback`.\n\n"
         "Context, exact aliases, and program shortcuts apply explicit filters "
@@ -471,10 +475,20 @@ def chat(
         except GeminiError as e:
             fields = error_log_fields(e)  # Never raises; error_kind is always a str here.
             log.warning("chat.stream_failed", tokens_sent=tokens_sent, **fields)
-            no_answer = fields["error_kind"] in _NO_ANSWER_KINDS
-            failure_type = "no_answer" if no_answer else "upstream_error"
             failed_stage = "first_token" if tokens_sent == 0 else "answer"
-            yield _stream_error_event(failure_type)
+            if fields["error_kind"] == "incomplete_stream":
+                # EOF alone tells the web reader to keep the partial answer and warn the student.
+                # 中文:网页读到流结束却没收到 error 或 done 时会保留部分回答并提示学生。
+                failure_type = "incomplete_stream"
+            else:
+                no_answer = fields["error_kind"] in _NO_ANSWER_KINDS
+                if no_answer:
+                    # Whitespace may already have gone out, but there was no first answer token.
+                    # 中文:空白可能已发出,但回答没有首字。
+                    first_token_at = None
+                    failed_stage = "first_token"
+                failure_type = "no_answer" if no_answer else "upstream_error"
+                yield _stream_error_event(failure_type)
         except Exception as e:  # defensive — never crash the stream / 防御性：绝不能让流崩溃
             # Frames instead of log.exception: a rendered traceback ends with the message.
             # 中文：记录调用位置而不是 log.exception：渲染出的 traceback 末尾就是消息原文。
@@ -496,6 +510,8 @@ def chat(
                 feedback_receipt = _store_completed_answer(conn, query_log_id, answer, effective)
         _log_chat_timing(started, retrieval_ms, first_token_at, failed_stage, failure_type,
                          getattr(stream, "log_fields", None))
+        if failure_type == "incomplete_stream":
+            return
         done: dict[str, Any] = {"type": "done"}
         if feedback_receipt is not None:
             done['feedback'] = feedback_receipt

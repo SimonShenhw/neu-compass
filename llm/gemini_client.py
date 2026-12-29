@@ -90,9 +90,12 @@ class GeminiError(Exception):
     只用 `kind` 和 error_log_fields():那段文字可能带着网址、请求或响应正文。
     """
 
-    def __init__(self, message: str, *, kind: str = "error") -> None:
+    def __init__(
+        self, message: str, *, kind: str = "error", finish_reason: str | None = None,
+    ) -> None:
         super().__init__(message)
         self.kind = kind
+        self.finish_reason = finish_reason
 
 
 # A status name such as RESOURCE_EXHAUSTED. google.genai puts the HTTP reason phrase ("Bad Gateway")
@@ -129,6 +132,9 @@ def error_log_fields(exc: BaseException) -> dict[str, Any]:
     if isinstance(exc, GeminiError):
         kind = _attr(exc, "kind")
         fields["error_kind"] = kind if isinstance(kind, str) else "error"
+        finish = _attr(exc, "finish_reason")
+        if isinstance(finish, str) and _UPSTREAM_REASON.fullmatch(finish):
+            fields["finish_reason"] = finish
     cause = exc.__cause__
     if cause is not None:
         fields["cause_type"] = type(cause).__name__
@@ -619,13 +625,14 @@ def generate_text_stream(
     streams after a few seconds.
 
     GeminiError surfaces if the SDK raises during stream init OR if the
-    response never produces text (safety block, empty completion). Per-chunk
+    response has no non-whitespace text (safety block, empty completion). Per-chunk
     errors mid-stream propagate as GeminiError too — the partial output up
     to that point is what the caller already received. The SDK sends the
     request only on the first iteration, so any failure before the first
     text has kind "stream_init_failed": from the call, or while iterating
     before any chunk carried text. "stream_interrupted" means some text had
-    already been yielded.
+    already been yielded. "incomplete_stream" means the SDK ended normally but the model
+    did not finish its answer.
 
     中文:随 Gemini 产出逐块 yield 文本。
     供 /chat 把回答逐 token 流式送给前端。
@@ -634,12 +641,13 @@ def generate_text_stream(
     settings.gemini_answer_thinking(GEMINI_ANSWER_THINKING)定,每次调用都发。
     两个都在调用时读取。
     调用方必须及时消费这个迭代器 —— Gemini 会在闲置几秒后断开流。
-    如果 SDK 在流初始化时抛错,或响应从未产出任何文本(安全拦截、空
+    如果 SDK 在流初始化时抛错,或响应从未产出非空白文本(安全拦截、空
     completion),都会抛出 GeminiError。流中途逐块出现的错误也会作为
     GeminiError 向外传播 —— 调用方在那之前已经收到的部分输出不受影响。
     SDK 要到第一次迭代才发请求,所以在第一段文字之前的任何失败,kind 都是
     "stream_init_failed":来自调用,或在还没有 chunk 带文字时的迭代中。
-    "stream_interrupted" 表示已经 yield 过一些文字。
+    "stream_interrupted" 表示已经 yield 过一些文字。"incomplete_stream" 表示 SDK 正常结束迭代,
+    但模型没有答完。
     """
     log_fields: dict[str, Any] = {}
     chunks = _text_chunks(prompt, client, model_name, temperature, max_output_tokens, log_fields)
@@ -648,6 +656,8 @@ def generate_text_stream(
 
 def _text_chunks(prompt: str, client: _ClientLike | None, model_name: str | None, temperature: float,
                  max_output_tokens: int, log_fields: dict[str, Any]) -> Iterator[str]:
+    from google.genai.types import FinishReason
+
     from config import settings  # noqa: PLC0415
 
     if client is None:
@@ -671,13 +681,34 @@ def _text_chunks(prompt: str, client: _ClientLike | None, model_name: str | None
         ) from e
 
     saw_any_text = False
+    saw_nonblank = False
+    finish_reason = None
     try:
         for chunk in stream:
             _note_model(chunk, log_fields)
             text = getattr(chunk, "text", None)
+            # .text uses candidate zero. None means still generating. A later chunk can
+            # carry the reason with or without text, followed by usage alone.
+            # 中文:.text 取首个候选。None 表示仍在生成。后续块可能只报原因,也可能同时
+            # 带字,之后还可能有只报用量的块。
+            candidates = _attr(chunk, "candidates")
+            if isinstance(candidates, list) and candidates:
+                with contextlib.suppress(Exception):
+                    reason = candidates[0].finish_reason
+                    if reason is None and text and finish_reason is None:
+                        finish_reason = "MISSING_FINISH_REASON"
+                    elif isinstance(reason, str) and reason:
+                        # The SDK also creates enum values for unknown strings. Never log them.
+                        # 中文:SDK 也会把未知字符串转成枚举。不能把它们写进日志。
+                        known = FinishReason.__members__.get(reason)
+                        finish_reason = known.name if known else "FINISH_REASON_UNSPECIFIED"
             if text:
+                # Forward whitespace immediately. Only at EOF can we tell if it was all we got.
+                # 中文:空白也立即发出。直到流结束才能确定是否只有空白。
                 saw_any_text = True
-                yield str(text)
+                text = str(text)
+                saw_nonblank = saw_nonblank or not text.isspace()
+                yield text
     except Exception as e:
         # A reader who went away ends in the `finally` below. 中文：读的人走了，直接到下面的 finally。
         if saw_any_text:
@@ -693,10 +724,17 @@ def _text_chunks(prompt: str, client: _ClientLike | None, model_name: str | None
         with contextlib.suppress(Exception):
             stream.close()
 
-    if not saw_any_text:
+    if not saw_nonblank:
         raise GeminiError(
             "Gemini stream produced no text chunks (safety block or empty completion)",
             kind="empty_stream",
+            finish_reason=finish_reason,
+        )
+    if finish_reason not in (None, "STOP", "FINISH_REASON_UNSPECIFIED"):
+        raise GeminiError(
+            "Gemini did not finish the answer",
+            kind="incomplete_stream",
+            finish_reason=finish_reason,
         )
 
 

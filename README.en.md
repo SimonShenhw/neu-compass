@@ -40,7 +40,8 @@ HTTP API (FastAPI)
   POST /coop             into a private review queue, not published
   GET  /coop             curated seeds, and reviewed posts once two contributors share the same
                          (company, role, term) after review; details unlock as you contribute
-  POST /chat             NDJSON stream: meta → tokens → done
+  POST /chat             Complete NDJSON answers follow meta → tokens → done.
+                         Truncated model answers end at the last token, without error or done.
   POST /auth/callback    Google OAuth code → JWT verify → upsert_login
   GET  /health, /ready
 

@@ -215,6 +215,53 @@ def test_ready_serves_the_configured_warm_models(startup, tmp_path, backend, ena
                 assert model.options["providers"] == (providers if enabled else providers[1:])
 
 
+@pytest.mark.parametrize(("remove", "add"), [(1, 1), (0, 4), (1, 0), (0, 0)])
+def test_startup_compares_course_ids_once_without_changing_ready(startup, empty_db, remove, add):
+    from api import main
+
+    app, settings, _ = startup
+    settings.inference_backend = "pytorch"
+    errors = []
+    main.configure_logging().error = lambda event, **kw: errors.append((event, kw))
+    if remove:
+        empty_db.execute("UPDATE courses SET status='pending' WHERE course_id='c-aai-6600'")
+    empty_db.executemany(
+        "INSERT INTO courses (course_id, primary_code, primary_name, metadata, generated_json,"
+        " raw_text, status) VALUES (?, ?, 'Test', '{}', '{}', 'extra course', 'indexed')",
+        [(f"extra-{i}", f"CS {1010 + i}") for i in range(add)],
+    )
+    with TestClient(app) as client:
+        for _ in range(2):
+            response = client.get("/ready")
+            assert response.status_code == 200
+            assert response.json() == {
+                "status": "ready", "courses_indexed": 3, "bm25_corpus": 3 - remove + add,
+            }
+    if remove or add:
+        assert errors == [("api.startup.course_id_mismatch", {
+            "index_only": remove, "db_only": add,
+            "index_only_sample": ["c-aai-6600"] if remove else [],
+            "db_only_sample": [f"extra-{i}" for i in range(min(3, add))],
+        })]
+    else:
+        assert not errors
+
+
+def test_startup_with_empty_index_stays_warming_without_mismatch(startup, tmp_path):
+    from api import main
+
+    app, settings, _ = startup
+    settings.inference_backend = "pytorch"
+    errors = []
+    main.configure_logging().error = lambda event, **kw: errors.append(event)
+    main.FaissIndex().save(tmp_path, model_name=settings.embedding_model, atomic=False)
+    with TestClient(app) as client:
+        response = client.get("/ready")
+        assert response.status_code == 503
+        assert response.json() == {"status": "warming", "courses_indexed": 0, "bm25_corpus": 3}
+    assert not errors
+
+
 def test_an_index_without_a_manifest_warns_but_still_serves(startup, tmp_path):
     app, settings, warnings = startup
     _export(settings, tmp_path, "openvino", None)
