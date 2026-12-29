@@ -13,12 +13,12 @@ from structlog.testing import capture_logs
 
 from api.dependencies import (
     get_chat_stream_fn,
-    get_current_user_id,
     get_hyde_rescue_fn,
     get_model_budget,
 )
 from api.main import create_app
 from api.session_cookie import COOKIE_NAME
+from api.session_tokens import issue_session_token
 from config import settings
 from tests.conftest import build_test_app
 
@@ -27,20 +27,25 @@ JSON = {"Content-Type": "application/json"}
 REFUSED = {"detail": "Request body is too large.", "error_type": "payload_too_large", "status_code": 413}
 
 
+@pytest.fixture
+def signed_in(monkeypatch):
+    """An upload checks the session before the body. 中文：投稿先看登录，再看正文。"""
+    monkeypatch.setattr(settings, "session_secret", "synthetic")
+    return {**JSON, "Authorization": "Bearer " + issue_session_token("u", "u@husky.neu.edu")}
+
+
 @pytest.mark.parametrize("path, limit", [
     ("/search", LIMIT), ("/chat", LIMIT), ("/chat/", LIMIT), ("/coop", 512 * 1024),
     ("/auth/callback", 128 * 1024), ("/feedback", 128 * 1024), ("/programs/cs-ms/plans/any/draft", 128 * 1024),
 ])
-def test_one_byte_over_is_refused_but_exact_limit_reaches_validation(api_client, path, limit):
+def test_one_byte_over_is_refused_but_exact_limit_reaches_validation(api_client, signed_in, path, limit):
     # An empty object lacks required fields on each route. Pad with legal JSON whitespace.
     # 中文：这些接口都要求必填字段，用合法的 JSON 空白把空对象补到上限。
-    # An upload checks the session before the body. 中文：投稿先看登录，再看正文。
-    api_client.app.dependency_overrides[get_current_user_id] = lambda: "u"
     body = b"{}".ljust(limit)
-    response = api_client.post(path, content=body + b" ", headers=JSON)
+    response = api_client.post(path, content=body + b" ", headers=signed_in)
     assert response.status_code == 413 and response.json() == REFUSED
     assert response.headers["cache-control"] == "no-store"
-    at_limit = api_client.post(path, content=body, headers=JSON)
+    at_limit = api_client.post(path, content=body, headers=signed_in)
     assert at_limit.status_code == 422 and at_limit.json()["error_type"] == "invalid_input"
 
 
@@ -59,13 +64,12 @@ def test_full_chat_history(api_client, char, escaped):
     assert events[-1] == "done" and "error" not in events
 
 
-def test_full_coop_fields(api_client, empty_db):
+def test_full_coop_fields(api_client, empty_db, signed_in):
     empty_db.execute("INSERT INTO users (user_id, email, domain) VALUES ('u', 'u@husky.neu.edu', 'husky.neu.edu')")
     empty_db.commit()
-    api_client.app.dependency_overrides[get_current_user_id] = lambda: "u"
     fields = {key: "😀" * 10_000 for key in ("interview_summary", "technical_questions", "salary_range_usd")}
     body = json.dumps({"company": "Example", "role": "Engineer", **fields}, ensure_ascii=True).encode()
-    response = api_client.post("/coop", content=body, headers=JSON)
+    response = api_client.post("/coop", content=body, headers=signed_in)
     assert response.status_code == 201 and response.json()["accepted"]
 
 

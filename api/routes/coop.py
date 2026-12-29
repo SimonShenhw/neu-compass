@@ -29,8 +29,7 @@ class _UploadRoute(APIRoute):
         async def authenticated(request: Request):
             # FastAPI parses JSON before resolving Depends, even for a required session.
             # 中文：FastAPI 解析 JSON 早于依赖注入，所以必须在路由处理器之前验证会话。
-            override = request.app.dependency_overrides.get(get_current_user_id)
-            x_user_id = override() if override else get_current_user_id(request)
+            x_user_id = get_current_user_id(request)
             if not x_user_id:
                 raise HTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,

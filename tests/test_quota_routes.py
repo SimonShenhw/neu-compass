@@ -29,8 +29,7 @@ def configured(monkeypatch, tmp_path):
             monkeypatch.setenv(name.upper(), str(value))
         parsed = Settings(_env_file=None)
         for name in options:
-            if hasattr(parsed, name):
-                monkeypatch.setattr(settings, name, getattr(parsed, name))
+            monkeypatch.setattr(settings, name, getattr(parsed, name))
 
     return configure
 
@@ -88,13 +87,14 @@ def test_rescue_and_answer_share_user_without_guard(configured, empty_db, tmp_pa
         assert paid == ["rescue"]
         assert answer(bearer(subject)) == {
             "type": "error", "error_type": "daily_limit",
-            "detail": "你今天的回答次数用完了（每人每天最多 1 次），课程照常列出。波士顿时间晚上 7 点恢复（夏令时晚上 8 点）。",
+            "detail": "你今天的名额用完了（每人每天 1 次，有的问题要用两次），检索到的课程照常列出。波士顿时间晚上 7 点恢复（夏令时晚上 8 点）。",
         }
         assert response.headers["cache-control"] == "private, no-store"
         assert answer({})["text"] == "answer"
         assert answer({"Authorization": "bad"}) == {
             "type": "error", "error_type": "daily_limit",
-            "detail": "今天免登录的回答次数用完了，课程照常列出。登录以后还能问。",
+            "detail": "今天免登录的回答次数用完了，检索到的课程照常列出。登录以后还能问；"
+                      "要是页面上还显示着你的名字，先刷新网页再登录。",
         }
         for who in ["second", "third"]:
             assert answer(bearer(who))["text"] == "answer"
@@ -242,7 +242,7 @@ def test_same_chat_verifies_once_and_accounts_for_both_calls(configured, empty_d
         assert result.headers["cache-control"] == "private, no-store"
         assert dependencies.get_model_budget().used() == 2
         refused = client.post("/chat", json={"query": "CS 5800"}, headers=headers)
-        assert "每人每天最多 2 次" in json.loads(refused.text.splitlines()[1])["detail"]
+        assert "每人每天 2 次，有的问题要用两次" in json.loads(refused.text.splitlines()[1])["detail"]
         guest = client.post("/chat", json={"query": "CS 5800"})
         assert json.loads(guest.text.splitlines()[1])["text"] == "answer"
         assert paid == ["rescue", "chat", "chat"]

@@ -9,7 +9,7 @@
 // - A failure is an ApiError: the status, the API's error_type and Retry-After, and for a 422 the names of the
 //   fields it refused. Never the API's `detail` text, which is English and can name internals; apiErrorMessage gives
 //   the Chinese line instead (R0 0.6). Nothing is logged, so no course code in a path reaches the console (R0 14.1).
-import { guestQuotaMessage, scopeConfirmation } from '../models/chatFailure';
+import { scopeConfirmation } from '../models/chatFailure';
 import type { ScopeConfirmation } from './chat';
 import type { paths } from './schema';
 
@@ -266,8 +266,6 @@ export const GENERIC_FAILURE = '请求未完成，请稍后手动重试。';
 // here; a page that has its own words for a status or error_type says them instead.
 export function apiErrorMessage(error: unknown): string {
   if (!(error instanceof ApiError)) return GENERIC_FAILURE;
-  const guest = guestQuotaMessage(error);
-  if (guest) return guest;
   const later = error.retryAfter ? `${error.retryAfter} 秒后` : '稍后';
   if (error.status === 429) return `请求过于频繁，请${later}手动重试。`;
   if (error.status === 503)

@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from api.dependencies import get_db_conn, get_oauth_exchange_fn, get_user_repo
+from api.google_oauth import OAuthError
 from api.main import create_app
 from api.routes import auth
 
@@ -59,6 +60,17 @@ async def test_class_can_log_in_while_health_responds():
 
 
 @pytest.mark.asyncio
+async def test_a_refused_code_gives_its_slot_back(monkeypatch):
+    monkeypatch.setattr(auth, "EXCHANGE_WAIT_SECONDS", .1)
+
+    def refuse(*args, **kwargs):
+        raise OAuthError(reason="token_exchange_rejected")
+
+    async with fake_client(refuse) as client:
+        assert [(await login(client)).status_code for _ in range(5)] == [401] * 5
+
+
+@pytest.mark.asyncio
 async def test_fifth_times_out_without_calling_google(monkeypatch):
     monkeypatch.setattr(auth, "EXCHANGE_WAIT_SECONDS", .04, raising=False)
     calls, lock, resume = 0, threading.Lock(), threading.Event()
@@ -78,8 +90,10 @@ async def test_fifth_times_out_without_calling_google(monkeypatch):
         try:
             await asyncio.wait_for(full.wait(), 1)
             pending = asyncio.create_task(login(client))
-            await asyncio.sleep(.02)
-            assert anyio.to_thread.current_default_thread_limiter().borrowed_tokens == 4
+            threads = anyio.to_thread.current_default_thread_limiter()
+            async with asyncio.timeout(1):  # Its dependencies borrow one for a moment. 中文：依赖会短暂借一个线程。
+                while calls != 4 or threads.borrowed_tokens != 4:
+                    await asyncio.sleep(.001)
             denied = await asyncio.wait_for(pending, .5)
             assert calls == 4 and denied.status_code == 503
             assert denied.json()["error_type"] == "service_busy"

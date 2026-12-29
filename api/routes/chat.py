@@ -129,9 +129,12 @@ _NO_ANSWER_KINDS = frozenset({"empty_stream", "empty_response"})
 
 def _daily_detail(reason, budget) -> str:
     if reason is Exhausted.GUEST:
-        return "今天免登录的回答次数用完了，课程照常列出。登录以后还能问。"
+        # The page asks who is signed in only when it loads, so an expired login still shows a name there.
+        # 中文：网页只在加载时问现在是谁，登录过期以后名字还在。
+        return ("今天免登录的回答次数用完了，检索到的课程照常列出。登录以后还能问；"
+                "要是页面上还显示着你的名字，先刷新网页再登录。")
     if reason is Exhausted.USER:
-        return (f"你今天的回答次数用完了（每人每天最多 {budget.user_limit} 次），课程照常列出。"
+        return (f"你今天的名额用完了（每人每天 {budget.user_limit} 次，有的问题要用两次），检索到的课程照常列出。"
                 "波士顿时间晚上 7 点恢复（夏令时晚上 8 点）。")
     return STREAM_ERROR_DETAIL["daily_limit"]
 
@@ -188,7 +191,7 @@ def _log_chat_timing(
         "model chunks or fixed no-plan text.\n"
         "3. `{\"type\": \"error\", \"error_type\": \"upstream_error|no_answer|internal_error|daily_limit\", "
         "\"detail\": \"...\"}` — only on stream failure, or `daily_limit` instead of tokens when "
-        "the site, guest or personal UTC-day allowance is exhausted. `detail` is fixed text, never the "
+        "the site, guest or personal UTC-day allowance is exhausted. `detail` is server-defined text, never the "
         "exception; the server log line carries the same `x-request-id`.\n"
         "4. `{\"type\": \"done\", \"feedback\": {answer_id, answer_sha256, feedback_token}}` "
         "— last unless interrupted (including the guard deadline). Feedback is optional and issued only after a "

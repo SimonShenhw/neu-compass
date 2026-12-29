@@ -598,13 +598,14 @@ One JSON object per line. Order of object types:
    - `no_answer`: Gemini returned no text (a safety block or an empty
      completion), so asking the same way again rarely helps;
    - `internal_error`: anything else;
-   - `daily_limit` follows meta instead of answer tokens. Retrieval results remain available. A HyDE rescue on
+   - `daily_limit` follows meta instead of answer tokens. Courses already found are still listed; a question whose
+     rescue was skipped may have none. A HyDE rescue on
      either route and the chat answer use the same caller's UTC-day allowance, even with request admission off.
      Without a place the rescue keeps the initial rejection. No answer model call is made when refused.
      The site limit takes precedence. The three `detail` values are
      - Site — 今天的回答次数已经用完，这次没有生成回答；检索到的课程照常列出。次数在 UTC 零点恢复，也就是波士顿时间晚上 8 点（冬令时晚上 7 点）。
-     - Guest — 今天免登录的回答次数用完了，课程照常列出。登录以后还能问。
-     - Account — 你今天的回答次数用完了（每人每天最多 30 次），课程照常列出。波士顿时间晚上 7 点恢复（夏令时晚上 8 点）。
+     - Guest — 今天免登录的回答次数用完了，检索到的课程照常列出。登录以后还能问；要是页面上还显示着你的名字，先刷新网页再登录。
+     - Account — 你今天的名额用完了（每人每天 30 次，有的问题要用两次），检索到的课程照常列出。波士顿时间晚上 7 点恢复（夏令时晚上 8 点）。
        The number comes from `MODEL_DAILY_USER_LIMIT`.
 
    `detail` is server-defined text that the UI appends to the partial

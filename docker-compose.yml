@@ -113,8 +113,8 @@ services:
       # since the switch; the beta, which stayed two weeks after it, went in R8 (plan, section 3). Set here, not in
       # .env: compose's environment wins over env_file, so this is what runs.
       WEB_ORIGINS: '["https://compass.neu-compass.me"]'
-      # P5: search and chat share these limits. Keep eight site tokens and one slot available to members.
-      # 中文：搜索和提问合计，游客不能用掉全站最后八个令牌和最后一个并发位。
+      # P5: search and chat share these limits. Guests leave the site's last eight tokens to members and hold at most
+      # three of the four slots at once. 中文：搜索和提问合计。游客不能用掉全站最后八个令牌，四个位子最多同时占三个。
       REQUEST_GUARD_ENABLED: "true"
       REQUEST_GUARD_CAPACITY: "20"
       REQUEST_GUARD_REFILL_PER_SECOND: "0.5"
