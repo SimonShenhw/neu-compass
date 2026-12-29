@@ -2,16 +2,16 @@
 
 > **目的**: rotate `GOOGLE_OAUTH_CLIENT_SECRET`(Google OAuth 2.0 client secret),把当前在 chat / 截图里 leak 过的 secret 作废。
 > **场景**: PLAN v2.3 §3.8 — Week 7 部署期间 secret 截图在 chat 暴露过(虽然概率低,视为已暴露)。
-> **预估时间**: 5 分钟(Console 操作 + 重启 uvicorn)。
-> **要求**: 你能登录 Google Cloud Console 的 owner / admin 账号 + 有 WSL2 + .env 写权限。
+> **时间**：预留构建、部署、登录验收和回退的维护窗口。
+> **权限**：能管理对应的 Google OAuth 客户端、更新可信发布工作树的配置并部署到目标 NAS。
 
 ---
 
 ## 0. 安全前提(必读)
 
-- **rotate 不影响已登录用户**:OAuth client_secret 只在 token exchange (`POST /auth/callback`) 时用,**access token / id token 一旦签发就跟 secret 解绑**。已登录 session 不会失效。
-- **rotate 影响"换 token"和"刷新 token"**:用旧 secret 跑 token exchange 会立即 401。生产实测窗口期(从 Console 改完到 .env 改完 + uvicorn 重启)期间任何**新登录**会失败 → 选低峰期或维护窗口操作。
-- **新 secret 在 Console 上是 plaintext**,只能复制一次 — 复制后立即写 .env,不要先存到任何地方(剪贴板算最低暴露)。
+- 轮换前核对 Google 项目、客户端 ID 和回调地址。仅更换 OAuth 客户端密钥，保持 `SESSION_SECRET` 不变，已有会话可继续使用。旧密钥停用后，仍用旧值换取令牌的新登录会失败。
+- 在发布 PC 核对 `scripts/deploy.ps1` 固定的 `ProjectRoot` 和 `WslProject` 都指向获准的发布版本。确认 WSL、SSH、目标目录写权限和 Docker 权限可用。核对目标主机、部署目录和完整配置差异，确保其余设置不变。
+- 脚本会打包工作树，另传整份 `.env`，默认重建所有服务镜像。web 构建失败也会阻止 API 更新。先确认构建条件，备好可回退的镜像和兼容配置，再进入维护窗口轮换。
 
 ---
 
@@ -21,105 +21,49 @@
 
 1. 打开 [https://console.cloud.google.com/](https://console.cloud.google.com/) → 切到 NEU-Compass project
 2. 左侧 **APIs & Services** → **Credentials**
-3. 找到 OAuth 2.0 Client IDs 里你的 client(name: 应该是 "neu-compass" 或类似)→ 点进去
-4. 顶部右上找 **"Reset Secret"** 按钮(2026 UI 在 client 详情页顶部 action bar)
-   - 旧 UI 路径: 详情页 → "Add Secret" → 新建后再 "Disable" 旧的
-5. 弹窗 confirm "Reset" → 显示新 secret(一次性,复制立即用)
-6. **保留浏览器页面打开**,不要关 — 万一 .env 写错可以 fallback
+3. 按已核对的客户端 ID 打开对应条目，确认旧密钥的标识。
+4. 如可并存，先新增密钥，按 1.2–1.3 部署并按 2.2 验证新登录，然后立即停用旧项，再完成第 2 节验收。
+5. 如只能重置，先确认已进入维护窗口。重置后立即写入新值并部署，期间新登录可能中断。
 
-> **生产在 NAS 容器里(Week 10 起)**:1.3 重启 WSL 里的 uvicorn 只管本地。改完 PC 上的 `.env` 后跑 `scripts/deploy.ps1`,它会上传 `.env` 并用新值重建 API 容器(不要加 `-SkipCode`,那样不传 `.env`)。
+### 1.2 写入发布配置
 
-### 1.2 写入 WSL .env
+用受控编辑器把新值直接写入发布工作树 `.env` 的 `GOOGLE_OAUTH_CLIENT_SECRET`。不要把密钥放进命令参数、命令历史、日志、截图或聊天。不要打印配置内容。
 
-```bash
-wsl -d Ubuntu-24.04
-cd /mnt/h/neu-compass
+### 1.3 更新 NAS 上的 API
+
+在发布 PC 的 PowerShell 中运行。下例使用已核对的目标变量。若目标目录与默认值不同，同时指定 `-NasPath`。
+
+```powershell
+.\scripts\deploy.ps1 -NasHost $NasHost -NasUser $NasUser
 ```
 
-编辑 `.env` 文件(不要 `cat` 出来 — 会写到 shell history):
+也可预设 `NEU_NAS_HOST` 和 `NEU_NAS_USER` 后省略对应参数。不要加 `-SkipCode`，它会跳过配置上传。不要加 `-SyncData`。核对部署完成、API 容器已用新配置重建且 `/ready` 返回 200。本地重启 uvicorn 不会更新生产服务。
 
-```bash
-# 用 nvim / vim 之类的避免 shell history 暴露
-nvim .env
-```
+### 1.4 网页
 
-把这行替换:
-```
-GOOGLE_OAUTH_CLIENT_SECRET=<旧值>
-```
-为:
-```
-GOOGLE_OAUTH_CLIENT_SECRET=<新值,从 Console 粘贴>
-```
+R8 已删除 Streamlit。网页不持有 OAuth 客户端密钥。
 
-保存退出。**不要 `git diff .env`** — `.env` 在 `.gitignore` 里,但 `git diff` 会把新 secret 渲到终端 buffer。
+### 1.5 隧道
 
-### 1.3 重启 uvicorn(WSL terminal 1)
-
-```bash
-# 找到 uvicorn 进程
-ps -ef | grep uvicorn
-kill <pid>
-
-# 或如果是用 trap 的 wrapper:
-# pkill -f "uvicorn api.main:app"
-
-# 重起
-uv run uvicorn api.main:app --host 0.0.0.0 --port 8000
-# 等 ~70s lifespan 预热(bge-m3 + reranker 加载)
-# 看到 "Application startup complete" + /ready 返回 200 才算真起来
-```
-
-### 1.4 (R8 起没有这一步)
-
-以前这里要重启 Streamlit:它自己也持有一份 `config.settings`,只重启 uvicorn 会出现 invalid_grant(Week 7 §9.5)。R8 删了 Streamlit,登录全在 API 里,重启 API 就够了。
-
-### 1.5 (可选)cloudflared 重启 — 通常**不需要**
-
-cloudflared 不读 `.env`,只做 L7 反向代理。除非:
-- 你之前 hardcode 过 secret 进 `~/.cloudflared/config.yml`(不应该)
-- 跨 WSL 边界的 mirrored 网络在重启进程时丢连接(实测 mirrored 模式重连 ~2s)
+仅轮换 OAuth 客户端密钥无需重启隧道。
 
 ---
 
 ## 2. 验证
 
-### 2.1 旧 secret 应该 401
+### 2.1 核对旧项已停用
 
-```bash
-# 模拟旧 secret 调 Google token endpoint(不通过我们的 API,直接打 Google)
-# 注意: 这里用 dummy code,只是看 Google 接受/拒绝 secret
-curl -i -X POST https://oauth2.googleapis.com/token \
-  -d "client_id=$GOOGLE_OAUTH_CLIENT_ID" \
-  -d "client_secret=<旧 secret>" \
-  -d "code=fake" \
-  -d "grant_type=authorization_code" \
-  -d "redirect_uri=https://compass.neu-compass.me/"
-
-# 期望: HTTP 401 with {"error": "invalid_client"}
-# 这表示 Google 已经把旧 secret 作废
-```
+在对应项目和客户端 ID 下，按旧密钥标识核对禁用或撤销记录。只记录状态和时间。客户端 ID 为空或错误也可能导致请求被拒，单凭 401 无法确认旧密钥失效。另做受控验证时先确认客户端身份，确保密钥不进入参数、历史或日志。
 
 ### 2.2 新 secret 完整 round-trip
 
-```bash
-# 浏览器打开 https://compass.neu-compass.me/
-# 点 "用 NEU 邮箱登录"
-# 用 husky.neu.edu 邮箱登
-# 应该 round-trip 成功,sidebar 显示名字(没有名字就显示邮箱)
-```
+用没有现成会话的浏览器打开生产站点，点击「用 NEU 邮箱登录」，用获准的学校账号完成授权。确认回到站点，侧栏显示名字或邮箱。旧项停用后再做一次全新登录。
 
-后端 log 看:
-```bash
-# WSL terminal 1 uvicorn 输出里应该看到:
-# {"event": "auth.callback.success", "domain": "husky.neu.edu", "contribution_count": 0, ...}
-# (T 批起这一行不记账号 ID,只有学校域名和贡献数)
-```
+按本次登录时间核对 NAS 上 API 容器日志的 `auth.callback.success`。本地 uvicorn 看不到生产回调。
 
 ### 2.3 失败回滚
 
-如果新 secret 不工作 → Console 页面还在 §1.1 第 6 步打开 → 可以再点一次 Reset 拿第二份新 secret 重来。
-**不要回滚到旧 secret** — 它已经在 Console 上 disabled,任何旧值都失效。
+保持维护窗口，检查客户端 ID、目标配置和容器重建结果。必要时回退到已验证的镜像并保留有效的新密钥，再做第 2 节验收。不要恢复已暴露的旧密钥。
 
 ---
 
@@ -136,10 +80,10 @@ curl -i -X POST https://oauth2.googleapis.com/token \
 - `docs/postmortem_week7.md` 已经覆盖部署期间的 8 类踩坑;secret leak 不在其中(单独事项)
 - 在私人 incident log 里记一笔(项目级 incident.md 不入 git):
   ```
-  2026-05-05 secret rotation
+  <轮换日期> secret rotation
   - Cause: client_secret 截图在团队 chat 暴露过(.env 操作截图)
-  - Action: rotate via Console + restart uvicorn + streamlit
-  - Verify: 旧 secret 401, 新 secret round-trip 通
+  - 操作：记录客户端密钥轮换和 NAS 部署结果，不记密钥值。
+  - 验证：记录旧项停用状态、新登录结果和 API 回调结果。
   - Followup: 后续部署文档不再贴 .env 截图,改文字 redact (xxxxx)
   ```
 

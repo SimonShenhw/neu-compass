@@ -199,9 +199,9 @@ async def validation_error_handler(
 
 def oauth_rejection_response(exc: OAuthError) -> JSONResponse:
     """The 401 for a login that Google or the claim checks refused: the fixed English detail plus `reason`, one of
-    OAuthError's seven stable reasons, so the web front end can say why without reading the detail (R2b). The detail
+    OAuthError's eight stable reasons, so the web front end can say why without reading the detail (R2b). The detail
     already names the reason, so `reason` tells the browser nothing new.
-    中文：Google 或身份检查拒绝登录时的 401：固定的英文 detail，加上 `reason`（OAuthError 的七种稳定原因之一），新前端
+    中文：Google 或身份检查拒绝登录时的 401：固定的英文 detail，加上 `reason`（OAuthError 的八种稳定原因之一），新前端
     不用读 detail 就能说清原因（R2b）。detail 本来就说出了原因，`reason` 没有多告诉浏览器什么。"""
     body = ErrorResponse(detail=exc.safe_detail, error_type="unauthorized", status_code=401).model_dump()
     body["reason"] = exc.reason

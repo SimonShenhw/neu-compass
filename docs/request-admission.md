@@ -28,7 +28,7 @@ health／ready、只读浏览、认证、Co-op、反馈、其他路径／方法�
 3. 接受才扣 1 token、占 1 名额；无论随后是 200、422、业务错误，都消耗这次已接受请求的 token，结束后不返还。拒绝请求会补充经过时间的 token，但不额外扣额度。
 4. 名额持有到 `await app(...)` 返回／抛异常，包括所有 stream body 和 app 清理；不在 HTTP headers 或首 token 时提前释放。异常、send 失败、断连处理返回或 coroutine 取消均在 finally 释放，释放不依赖时钟。
 
-计时使用单调 clock、闲置 refill 上限 capacity；时钟倒退／不有限／异常时失败关闭，503 service_unavailable，不放行、不展示异常文本。拒绝响应固定 `detail / error_type / status_code` JSON，`Cache-Control: no-store`、有界整数 Retry-After；不读 body、不调用 route/dependencies、DB 或模型。既有 RequestLogMiddleware 在外层，因此拒绝仍有 x-request-id／访问日志；这**不等于**禁用所有既有日志。
+计时使用单调 clock、闲置 refill 上限 capacity；时钟倒退／不有限／异常时失败关闭，503 service_unavailable，不放行、不展示异常文本。拒绝响应固定 `detail / error_type / status_code` JSON，`Cache-Control: no-store`、有界整数 Retry-After；门禁本身不读 body。到达门禁时，外层已经读完请求体。门禁拒绝后不调用 route/dependencies、DB 或模型。既有 RequestLogMiddleware 在外层，因此拒绝仍有 x-request-id／访问日志；这**不等于**禁用所有既有日志。
 
 Rate token 只数请求，不数 query 长度、k、实际 Gemini 次数或费用；单请求仍可触发原检索／救援路径。HTTP /ready 200 也不代表当前空闲。慢请求在 max_inflight 内可以长时间占名额，没有强制超时／取消计算或新排队机制。
 
@@ -63,5 +63,5 @@ stream 中途 timeout／连接失败仍走 error event，保留已产出内容�
 - 每个 app／worker 有独立桶，重启重置 burst；多 worker、多个 NAS／UI 实例无共享额度。同步 worker／GPU／LLM 在 ASGI 被取消后可能继续执行，本 gate 仅约束 ASGI 生命周期，**不证明计算任务已终止或所有实际模型调用都在名额内**。
 - 所有学生共用全局桶，单一使用者仍可挤占资源；匿名／认证／代理可信边界、按身份公平配额和分布式保护未实现。启用前须明确代理拓扑、worker 数、目标吞吐／队列／长流策略，不依靠伪造 header。
 - 拒绝不会产生 query_log，future live eval 碰到门禁必须按 [probe 契约](live-probe-contract.md) 中止并报告真实分母，不自动豁免 eval／关门禁、凑成功样本或据此调模型。
-- 请求体上限（1 MiB，`api/body_limit.py`）和前端 NDJSON 行长上限后来已加；NDJSON 事件预算、真实客户端断连后底层计算回收及生产配置／并发压力仍待验证，付费／真实后端／static-shape 实验仍须另行授权；不重试已否决的 512→256。
+- [请求体上限](api_contract.md#safe-error-exits-safe-02)按去掉末尾斜杠的路径分档。`/search` 和 `/chat` 为 1 MiB，`/coop` 为 512 KiB，其余为 128 KiB。前端已限制 NDJSON 行长。NDJSON 事件预算、真实客户端断连后底层计算回收及生产配置／并发压力仍待验证，付费／真实后端／static-shape 实验仍须另行授权；不重试已否决的 512→256。
 - 06C-1 凭证风险处置、真实账号、留存／备份／分发仍待本人确认。没有部署、真实容量／SLA 或 organic 结论，机器通过不代替上线审批。

@@ -37,12 +37,12 @@
 
 ### Boundary / adversarial
 
-| 类别 | hit rate | 备注 |
+| 类别 | 结果 | 备注 |
 |---|---:|---|
 | Boundary (alias / slang / no-space code) | **6/6 = 1.000** | "Algo" / "5800" / "AAI6600" 全命中 |
 | Adversarial rejection at T=0.05 | **4/4 = 1.000** | "CS 0001" / 乱码 / 无关 query 全拒 (ADR-0016) |
-| Real-query R@5 with rejection layer | 0.632 | T=0.05 (vs no-rejection baseline 0.621,+0.011 噪声范围) |
-| False rejection on real queries | 4/38 | q013/q018/q022/q029,本身 R@5=0 不是损失 |
+| 真题封顶 R@5 | 0.621 → 0.555（下降 0.066） | 不拒答 → T=0.05。此时前五命中率为 0.632（24/38），没有不拒答时的命中率存档 |
+| 真题误拒 | 4/38 | T=0.05 误拒 q013、q018、q022、q029。总分少了 2.5 分，每题最多 1 分，至少三题原本有命中。原定 T=0.4 误拒 10/38（约 26%），封顶 R@5 从 0.621 降到 0.529 |
 
 ### BM25 调优
 
@@ -57,7 +57,7 @@
 
 | 指标 | 数字 | 备注 |
 |---|---:|---|
-| Catalog 课程数 (NEU graduate) | **6469** | 232 dept,scrape_neu_catalog.py 全量 |
+| NEU 目录全部课程 | **6,469 门** | 课号 5000 及以上 3,708 门，5000 以下 2,761 门。共 232 个院系，`scrape_neu_catalog.py` 全量采集 |
 | Co-op seed records | **30 条** | 12 quant / 8 big_tech / 5 biotech / 5 startup,完美匹配 PLAN 目标分布 |
 | FAISS index size | ~26 MB | IndexIDMap + 1024 dim float32 |
 | SQLite db size (含 enrichment) | ~80 MB | 6469 课 + 30 coop + aliases + reviews |
@@ -134,11 +134,10 @@
 
 简历 / cover letter 用的"single-line claim + 出处":
 
-> "Hybrid retrieval (BM25 + dense + cross-encoder reranker, Z-score blended at α=0.4) over **6469 NEU graduate courses** delivers **R@5 = 0.621 / MRR = 0.575** at **p50 ~47ms** — see [ADR-0015](adr/0015-z-score-blending.md), [docs/portfolio_metrics.md](portfolio_metrics.md)."
+> "Hybrid search across 6,469 Northeastern University courses combined BM25, dense retrieval and cross-encoder reranking (Z-score blend, α=0.4) to achieve 0.621 capped Recall@5, 0.575 MRR and 47 ms median latency without query rejection." [ADR-0015](adr/0015-z-score-blending.md) · [Benchmark](../eval/blend_sweep_results.json)
 
-> "Adversarial query rejection layer at sigmoid T=0.05 (data-calibrated from PLAN spec 0.4) achieves **4/4 adversarial rejection** with no real-query recall loss (vs. spec threshold's -26% recall) — see [ADR-0016](adr/0016-reranker-reject-threshold.md)."
+> "A 0.05 threshold blocked all 4 adversarial queries and falsely rejected 4 of 38 real queries (versus 10 at 0.4), reducing capped Recall@5 from 0.621 without rejection to 0.555." [ADR-0016](adr/0016-reranker-reject-threshold.md) · [T=0.05](../eval/rejection_smoke_T0.05.json) · [T=0.4](../eval/rejection_smoke.json)
 
-> "Production stack: FastAPI (canonical) + Streamlit (debug) on Cloudflare Tunnel,
-> WSL2 + RTX 5090, **631 tests in ~12 s, zero flake**. See [docs/system_architecture.md](system_architecture.md) + [docs/postmortem_week7.md](postmortem_week7.md)."
+> "In May 2026, the FastAPI stack with a Streamlit debug interface and Cloudflare Tunnel ran on WSL2 with an RTX 5090 and completed 631 tests in about 12 seconds with no observed flaky tests." [Architecture](system_architecture.md) · [Week 7 postmortem](postmortem_week7.md)
 
 每条都可点击进 source ADR / 实测脚本 / postmortem。

@@ -55,15 +55,14 @@ A/B 测试候选池大小 —— 对该候选池做交叉编码器前向计算�
 机器上的 p50 延迟瓶颈。"""
 
 RERANKER_REJECT_THRESHOLD = 0.05
-"""Raw bge-reranker sigmoid below which the query has no good match.
-Calibrated by ADR-0016 ROC sweep (was 0.4 in PLAN v2.2 §3.4 spec);
-empirical data on test_set v0.2 showed 0.4 false-rejected ~26% of real
-queries. T=0.05 catches all 4 adversarial AND keeps real R@5 baseline.
+"""Initial cutoff for the maximum raw sigmoid in threshold mode (ADR-0016).
+On test_set v0.2, T=0.05 rejected all 4 adversarial queries and 4 of 38 real
+queries. Capped R@5 fell from 0.621 to 0.555. At T=0.4, 10/38 real queries
+were rejected (26%) and capped R@5 was 0.529.
 
-低于此 bge-reranker 原始 sigmoid 值即判定查询无良好匹配。由 ADR-0016 的
-ROC 扫描校准得出（PLAN v2.2 §3.4 规格原为 0.4）；test_set v0.2 的实测数据
-显示 0.4 会误拒约 26% 的真实查询。T=0.05 既能拦下全部 4 条对抗查询，又能
-保住真实查询的 R@5 基线。"""
+threshold 模式下，原始 sigmoid 最大值低于此值时初判拒答（ADR-0016）。
+test_set v0.2 上，T=0.05 拦下 4/4 道对抗题，误拒 4/38 道真题，封顶 R@5
+从 0.621 降至 0.555。T=0.4 误拒 10/38 道真题（约 26%），封顶 R@5 为 0.529。"""
 
 BLEND_ALPHA = 0.4
 """Z-score blend weight on RRF leg. 0.0 = pure reranker, 1.0 = pure RRF.

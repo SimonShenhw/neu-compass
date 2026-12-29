@@ -91,7 +91,7 @@ flowchart TD
 
 **Decision points**:
 - **Alias hit early-exit** (~3 ms): "AAI 6600" / "5800" / "Algo" 等代码或 slang 命中 → 跳过整个 hybrid。Boundary R@5 = 6/6 实测。
-- **Rerank reject T=0.05** (ADR-0016): max sigmoid < 0.05 视为"无好答案",显式返回 rejected。4/4 adversarial 命中,误拒 4/38 真 query 都是本身 R@5=0 的 query。
+- **重排拒答 T=0.05**（ADR-0016）：最大 sigmoid 低于 0.05 时初判拒答。v0.2 拦下 4/4 道对抗题，误拒 4/38 道真题。真题封顶 R@5 从 0.621 降到 0.555，少 0.066。总分少了 2.5 分，每题最多 1 分，至少三道误拒题原本有命中。
 - **Z-blend α=0.4** (ADR-0015): R@5 0.621 / MRR 0.575,两个 baseline 都比单一 RRF / 单一 reranker 好,只是不到双 Pareto。
 
 ---

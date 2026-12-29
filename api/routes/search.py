@@ -13,9 +13,11 @@ Pipeline (PLAN v2.2 §1.2 query path + §3.4 rejection + §3.5 blending):
      SQLite layer (Retriever._sqlite_filter) so pending courses can't leak
      (ADR-0013).
   3. Cross-encoder rerank + Z-score blend (ADR-0015) when reranker is loaded:
-     - Single bge-reranker-v2-m3 pass over the candidate pool.
-     - Reject if `max(raw_sigmoid) < RERANKER_REJECT_THRESHOLD`.
-     - Otherwise α-blend RRF + reranker, sort, truncate to req.k.
+     - Score the candidate pool once per pass with bge-reranker-v2-m3.
+     - In threshold mode (default), initially reject if `max(raw_sigmoid) < 0.05`.
+       In calibrated mode, use the answerability gate instead.
+     - An eligible rejection can be reversed by a successful HyDE rescue.
+       Blend RRF and reranker scores for accepted results and keep up to req.k.
 
 流水线（PLAN v2.2 §1.2 查询路径 + §3.4 拒答 + §3.5 融合）：
   1. query_normalizer：正则 → 经 v_course_lookup 调用 AliasRepository.resolve
@@ -24,9 +26,11 @@ Pipeline (PLAN v2.2 §1.2 query path + §3.4 rejection + §3.5 blending):
   2. HybridRetriever：BM25 + 向量，经 RRF 融合。硬过滤在 SQLite 层生效
      （Retriever._sqlite_filter），待审核课程不会泄漏（ADR-0013）。
   3. 加载了 reranker 时，交叉编码器重排 + Z-score 融合（ADR-0015）：
-     - 对候选池做一次 bge-reranker-v2-m3 前向计算。
-     - 若 `max(raw_sigmoid) < RERANKER_REJECT_THRESHOLD` 则拒答。
-     - 否则用 α 混合 RRF 与 reranker 分数，排序后截断到 req.k。
+     - 每轮用 bge-reranker-v2-m3 给候选池打一次分。
+     - 默认 threshold 模式下，`max(raw_sigmoid) < 0.05` 时初判拒答。
+       calibrated 模式改用可答概率门控。
+     - 符合条件的初判拒答可由 HyDE 救援。救援成功就撤销拒答。
+       对通过的结果融合 RRF 与重排分数，最多返回 req.k 条。
 
 The alias path is keyed by exact text after light regex extraction. The
 hybrid path handles natural-language and 中英 mix. Together they cover
@@ -116,11 +120,15 @@ def _elapsed_ms(started: float) -> float:
         "vector via Reciprocal Rank Fusion (RRF, k=60). Hard filters apply "
         "at SQLite layer; only `status='indexed'` rows surface (ADR-0013).\n"
         "3. **Rerank + Z-score blend + reject** (PLAN v2.2 §3.4 + §3.5) — "
-        "single bge-reranker-v2-m3 pass over the candidate pool. "
-        "If `max(raw_sigmoid) < 0.05` (ADR-0016): "
-        "`matched_via='rejected'`, empty results, populated "
-        "`rejection_reason`. Otherwise α=0.4 Z-score blend "
-        "(ADR-0015) reorders the top-5 and returns `matched_via='hybrid'`.\n\n"
+        "With the reranker loaded, `REJECTION_MODE=threshold` (default) initially "
+        "rejects when `max(raw_sigmoid) < 0.05` (ADR-0016). Production Compose uses "
+        "the answerability gate (`REJECTION_MODE=calibrated`, ADR-0018) and "
+        "`HYDE_RESCUE=true` (ADR-0019). A successful HyDE rescue reverses an "
+        "eligible rejection. A final rejection returns "
+        "`matched_via='rejected'`, empty results and a `rejection_reason`. "
+        "Accepted results use the α=0.4 Z-score blend (ADR-0015) and return "
+        "`matched_via='hybrid'`. Without a reranker, hybrid retrieval skips "
+        "both blending and rejection.\n\n"
         "**Latency budget**: alias path ~3ms, hybrid+rerank ~50ms p50 "
         "post-warmup."
     ),

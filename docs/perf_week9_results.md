@@ -24,7 +24,7 @@
 
 **Hardware**: RTX 5090 (32 GB VRAM, Blackwell sm_120) + WSL2 Ubuntu 24.04 + cu130 + torch 2.11
 **Workload**: `scripts/probe_inference_latency.py` 跑 50 个 mixed query (alias / 中英 NL / boundary / adversarial),warmup 3 后取后 47 个 sample。
-**Index**: 6469 NEU graduate courses,FAISS IndexFlatIP,BM25 in-memory。
+**索引**：NEU 目录全部 6,469 门课，课号 5000 及以上 3,708 门，5000 以下 2,761 门。使用 FAISS IndexFlatIP 和内存 BM25。
 **Quality 验证**: 每个 backend 跑完后比较 `matched_via` 分布,确保 retrieval semantics 一致。
 
 跨 backend `matched_via` 分布(47 sample 后):

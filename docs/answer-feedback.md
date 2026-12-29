@@ -37,14 +37,14 @@
 
 ## UI 与旧历史
 
-- 前端（`web/src/features/search-answer/AnswerFeedback.tsx`）对每轮实际显示的回答文本计算 hash；只有 meta 后的正常 done 与严格 receipt 匹配才保留。中断、错误、旧 done、坏 receipt 或文本不匹配不会挪用上一轮目标。
-- 显示按钮前核对原文 hash，只给这一轮的回答绑定。旧历史、用户消息或后来改过的回答没有按钮；不会按邻近 user 消息猜查询 ID。
+- 前端收到 `done` 时，把 `event.feedback` 原样放入本轮消息。即使未勾选保存、凭证有误或文本不匹配，凭证也可能留在本轮内存中。
+- `web/src/features/search-answer/AnswerFeedback.tsx` 只在反馈开启、本轮允许保存且正常完成时核验凭证结构和回答原文摘要。核验通过才显示本轮的投票按钮。没有有效凭证的旧消息不能投票，也不会借用其他轮次的凭证。
 - 历史里的 👍／👎 仅在**显式点击**时调用接口。重新渲染不提交；已保存选项禁用，可点击另一项修改。只有响应身份／选项都与本次点击一致才标成功，错误／坏 JSON／另一目标响应保留原状态并给固定提示。
 - 登出或换账号同时移除消息与临时 receipt/meta/error（现在的前端没有清空对话的按钮）；不会把此凭证放入 `recentHistory` 发给 LLM，也不改现有 OAuth 功能。
 
-06C-1 在提问框始终告知提问原文仍写原查询日志；反馈功能启用时（`GET /config`）展示默认不勾选的会话保存选择，解释即使不投票也保存、TTL 不等于删除。每次请求明确传 bool；服务端仍独立核对。取消只停后续保存，登出或换账号也清 UI 勾选状态，不删除服务器数据；功能关闭时不显示投票控件，也不接受未允许请求的意外 receipt。API/UI 需成套发布／回退，不能为了旧 API 接受而删字段重试；详见 [联合发布验收准备](joint-release-acceptance.md)。
+提问框提示提问原文会写入查询日志。`GET /config` 显示反馈开启且 `GET /privacy` 的保存告知可读时，网页才提供默认不勾选的保存选项。勾选后即使不投票也会保存，凭证过期不等于删除。每次请求显式传布尔值，确认重发时再次核对许可，服务端独立检查。未获许可的请求即使意外收到凭证，也不显示投票按钮，凭证不进模型历史。取消勾选只停后续保存，不删除服务器数据。API/UI 需成套发布／回退，不能为了旧 API 接受而删字段重试。详见 [联合发布验收准备](joint-release-acceptance.md)。
 
-前端组件测试（`web/src/features/search-answer/SearchConversation.test.tsx`）检查点击和失败后的提示（原来的 Streamlit AppTest 随 `app/` 在 R8 删除）；另有隔离 FastAPI 流→消息→HTTP 客户端→反馈存储回路。它们不是外部浏览器、真实 Google 登录或 NAS 端到端验收。
+前端组件测试（`web/src/features/search-answer/SearchConversation.test.tsx`）检查投票操作和失败提示。后端测试（`tests/test_answer_feedback.py`）用 TestClient 直接从聊天流取凭证并投票。R8 删除了 Streamlit AppTest，也删除了把 FastAPI 流送进页面消息、模拟点击再查库的整条回路测试。现有两层测试不覆盖真实浏览器、Google 登录或 NAS 端到端验收。
 
 ## 来源分离与隐私
 

@@ -21,7 +21,7 @@
 | **`/search` p50 — NAS Iris Xe + optimum-intel OpenVINO IR** ⭐ | **~2310 ms** (10 query smoke,reranker on) |
 | **`/search` p50 — NAS pool=10 + int8 reranker (ADR-0017, live-API n=42)** ⭐ | **849 ms** (p95 1167,R@5 无损,api RSS 4.9→3.5GB) |
 | **Eval R@5 / MRR — 校准拒绝门控 (ADR-0018, live-API 生产路径)** ⭐ | **0.568 / 0.544** (误拒 4→1,adversarial 4/4 保持,延迟持平) |
-| **Eval R@5 / MRR — test_set v0.3 (n=104) + 门控 v4 + HyDE rescue (ADR-0019)** ⭐ | **0.762 / 0.721** (误拒 **0**/92,adversarial 11/12,p50 893ms) |
+| **Eval R@5 / MRR — test_set v0.3 (n=104) + 门控 v4 + HyDE rescue (ADR-0019)** ⭐ | **0.762 / 0.721** (误拒 **0**/92,adversarial 10/12,p50 893ms) |
 | **Eval R@5 / MRR — + 词汇层 ADR-0020 (doc2query+中文BM25+缩写词表)** ⭐ | **0.778 / 0.723** (中文类 0.92,q093 CRM 歧义修复 top1 正解,p95 1.2s) |
 | **Eval R@5 / MRR — + 凸组合融合 ADR-0022 (w=0.7, α=0.4 重确认)** ⭐ | **0.789 / 0.745** (中文类 **1.000**,误拒 0/92,p50 844ms) |
 | **Eval R@5 / MRR — test_set v0.3.1 (n=116 +code_switched) + 瘦身镜像 (ADR-0023)** ⭐ | **0.799 / 0.743** (中英混合类 0.917 已覆盖,镜像 9GB→**2.59GB**) |
