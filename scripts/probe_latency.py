@@ -33,8 +33,9 @@ def _build_app(*, rerank):
 
     app = create_app(run_startup=False)
     app.state.ready = False
-    app.state.faiss_index = FaissIndex.load(settings.faiss_index_path)
-    app.state.embedder = BGEM3Embedder()
+    app.state.faiss_index = FaissIndex.load(
+        settings.faiss_index_path, expected_model=settings.embedding_model, verify_checksums=True)
+    app.state.embedder = BGEM3Embedder(model_name=settings.embedding_model)
     app.state.embedder.encode(['warmup'])
     conn = connect(settings.sqlite_path)
     try:

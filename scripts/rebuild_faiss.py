@@ -65,6 +65,11 @@ class EmbeddingMismatchError(ValueError):
     """The encoder disagrees with the manifest. 中文：编码器与清单不一致。"""
 
 
+# The versions before the runtime labels never passed --model-name on to the encoder, only to the manifest.
+# 中文：没有设备标签的老版本，--model-name 只写进清单，没有传给编码器，向量都是这个型号编的。
+UNLABELED_MODEL = "BAAI/bge-m3"
+
+
 def _embedding_runtime(embedder: EmbedderProtocol) -> dict[str, str]:
     # Test encoders may implement encode alone. Never label them as PyTorch by default.
     # 中文：测试编码器可能只有 encode，不能默认当成 PyTorch。
@@ -111,6 +116,13 @@ def _load_for_incremental(
         "中文：去掉 --incremental 重建，保持原来的状态筛选。"
     )
     if not reason and runtime.keys().isdisjoint(manifest):
+        if model_name != UNLABELED_MODEL:
+            raise EmbeddingMismatchError(
+                f"The versions that wrote no runtime labels always encoded with {UNLABELED_MODEL}, whatever "
+                f"--model-name said, so this index does not hold vectors of {model_name}.\n"
+                f"中文：没记设备的老版本一律用 {UNLABELED_MODEL} 编，不管 --model-name 写的是什么，"
+                f"所以这份索引里不是 {model_name} 的向量。\n{rebuild_hint}"
+            )
         if trust_unlabeled_index:
             return existing, None
         raise EmbeddingMismatchError(

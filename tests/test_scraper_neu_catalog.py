@@ -331,6 +331,41 @@ def test_catalog_reports_all_failures_then_resumes(tmp_path, monkeypatch, capsys
     assert {p.stem for p in tmp_path.glob("*.jsonl")} == {"cs", "aai", "ds", "math"}
 
 
+def test_a_page_without_courses_is_a_failure_unless_known_to_be_empty(tmp_path, monkeypatch, capsys):
+    from scripts import scrape_neu_catalog as script
+
+    closed = set()
+    transport = httpx.MockTransport(lambda request: httpx.Response(
+        200, text="Back soon" if closed & {request.url.path.split("/")[-2], "every page"} else _fixture("dept_aai.html")))
+    monkeypatch.setattr(script, "create_client", lambda: httpx.Client(transport=transport))
+    monkeypatch.setattr(script, "list_dept_slugs", lambda **kw: ["cs", "hsty", "math"])
+    argv = ["scrape", "--out", str(tmp_path), "--rate-limit-sec", "0"]
+    monkeypatch.setattr(sys, "argv", argv)
+    closed = {"cs", "hsty"}
+    assert script.main() == 1
+    summary = capsys.readouterr().err.strip().splitlines()[-1]
+    assert "cs" in summary and "hsty" not in summary and "math" not in summary
+    assert {p.name: p.stat().st_size > 0 for p in tmp_path.iterdir()} == {"hsty.jsonl": False, "math.jsonl": True}
+    closed = {"hsty"}
+    assert script.main() == 0
+    saved = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+    assert saved["cs.jsonl"]
+    argv.append("--overwrite")
+    closed = {"every page"}
+    assert script.main() == 1
+    assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == saved
+
+
+def test_an_index_page_without_departments_is_a_failure(tmp_path, monkeypatch, capsys):
+    from scripts import scrape_neu_catalog as script
+
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, text="Back soon"))
+    monkeypatch.setattr(script, "create_client", lambda: httpx.Client(transport=transport))
+    monkeypatch.setattr(sys, "argv", ["scrape", "--out", str(tmp_path)])
+    assert script.main() == 1
+    assert "原命令" in capsys.readouterr().err
+
+
 def test_catalog_oversized_index_fails_before_departments(tmp_path, monkeypatch, capsys):
     from scripts import scrape_neu_catalog as script
 

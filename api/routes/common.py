@@ -207,13 +207,18 @@ def rerank_with_gate_and_rescue(
                 rescue_fn=rescue_fn, hard_filters=hard_filters,
                 pool_size=pool_size, blend_alpha=blend_alpha, top_k=top_k,
             )
-        except ModelBudgetExhausted:
-            # The model was not asked, so this is no verdict: an evaluation run must stop here, not count a miss.
-            # 中文：没问过模型，不算判断：评测碰到要停下，不能记成一次没找到。
-            return RetrievalDecision([], True, "model_daily_limit", False, meta)
+        except RescueSkippedError as skipped:
+            # An evaluation run must stop on these reasons, not count a miss.
+            # 中文：评测碰到这几种原因要停下，不能记成一次没找到。
+            return RetrievalDecision([], True, str(skipped), False, meta)
     if rescued is not None:
         return RetrievalDecision(rescued, False, None, True, meta)
     return RetrievalDecision([], True, str(meta["reason"]), False, meta)
+
+
+class RescueSkippedError(Exception):
+    """The question got no second look, so its rejection is no verdict. The message is the reason to report.
+    中文：这个问句没能再看一遍，拒答不算判断。消息就是要报的原因。"""
 
 
 def attempt_hyde_rescue(
@@ -249,14 +254,13 @@ def attempt_hyde_rescue(
         查询重新打分，因此返回的排序依旧反映用户实际问的是什么。
 
     Rejection is disabled on the retry on purpose: the LLM verdict replaced
-    the evidence gate as the answerability judgment. Any failure (LLM error,
-    empty retrieval) degrades to None — never breaks the original response.
+    the evidence gate as the answerability judgment. An empty retrieval gives
+    None too. A failure, or no model call left today, raises RescueSkippedError:
+    the caller keeps the rejection and reports the reason.
 
     重试时故意关闭拒答：LLM 的判决已经取代证据门成为"能不能回答"的判断
-    依据。任何失败（LLM 出错、检索为空）都会降级为 None —— 绝不会打断
-    原本的响应。
-    The one exception is ModelBudgetExhausted, for the caller to say why.
-    唯一的例外是 ModelBudgetExhausted，由调用方写明原因。
+    依据。检索为空也返回 None。出了错，或者当天的模型次数用完，抛
+    RescueSkippedError：调用方保留拒答，写明原因。
     """
     from rag.rejection import query_has_code_pattern  # noqa: PLC0415
     from rag.reranker import rerank_blend_with_rejection  # noqa: PLC0415
@@ -274,13 +278,11 @@ def attempt_hyde_rescue(
 
     # ONE try over the whole rescue (LLM + retry retrieval + rerank): the
     # caller already has a valid rejected response in hand — a transient
-    # inference/DB error during this OPTIONAL second chance must degrade to
-    # None, never 500 the request. (Previously only the LLM call was
-    # guarded, contradicting this function's documented contract.)
+    # inference/DB error during this OPTIONAL second chance must leave that
+    # response standing, never 500 the request.
     # 中文：整个救援过程（LLM + 重试检索 + 重排）只包一层 try：调用方手上
     # 已经有一个合法的拒答响应 —— 这次可选的"第二次机会"里若发生瞬时性
-    # 推理/DB 错误，必须降级为 None，绝不能让请求 500。（此前只对 LLM 调用
-    # 加了保护，与本函数文档承诺的契约相矛盾。）
+    # 推理/DB 错误，那个响应必须照样给出去，绝不能让请求 500。
     try:
         expansion = rescue_fn(query)
         if expansion is None:
@@ -305,7 +307,7 @@ def attempt_hyde_rescue(
         # Today's model places are used up (batch T): the original rejection stands, and this is not a verdict.
         # 中文：今天的模型名额用完了（T 批）：保留原来的拒答；这不是模型的判断。
         log.info("rescue.skipped", reason="model_daily_limit")
-        raise
+        raise RescueSkippedError("model_daily_limit") from None
     except Exception as e:  # noqa: BLE001 — rescue must never 500 a request / 救援绝不能让请求 500
         # Types, kind and status only: a GeminiError message carries upstream text. Other errors
         # (database, reranker) also record where they were raised.
@@ -313,7 +315,7 @@ def attempt_hyde_rescue(
         # reranker）另外记录发生的位置。
         where = {} if isinstance(e, GeminiError) else {"frames": error_frames(e)}
         log.warning("rescue.failed", **error_log_fields(e), **where)
-        return None
+        raise RescueSkippedError("rescue_failed") from None
     if not blended:
         return None
     log.info("rescue.accepted", **query_fields(query), count=len(blended))

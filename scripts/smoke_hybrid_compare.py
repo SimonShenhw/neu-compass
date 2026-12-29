@@ -42,8 +42,8 @@ TESTS: list[tuple[str, str | None]] = [
 
 def main() -> int:
     print("=> loading components")
-    index = FaissIndex.load(settings.faiss_index_path)
-    emb = BGEM3Embedder()
+    index = FaissIndex.load(settings.faiss_index_path, expected_model=settings.embedding_model, verify_checksums=True)
+    emb = BGEM3Embedder(model_name=settings.embedding_model)
     emb.encode(["warmup"])
     conn = connect(settings.sqlite_path)
     course_repo = CourseRepository(conn)

@@ -247,9 +247,9 @@ Search JSON and chat `meta` omit unused extensions. In particular, the schema pe
 for `scope`, `plan_context`, `scope.program_id` and `scope.missing_plan_for`, but the server
 omits these fields when unused. Empty scope lists and empty notices are omitted too. Search
 always sends `rejection_reason` even though the schema allows omission. Its value is null
-unless results were rejected. Chat sends that field only on rejection. `model_daily_limit` there
-means that no model call was left to give the question its second look: no verdict on the question,
-and an evaluation run stops on it.
+unless results were rejected. Chat sends that field only on rejection. `model_daily_limit` and
+`rescue_failed` there mean that the question did not get its second look, because no model call was
+left today or because the look failed: no verdict on the question, and an evaluation run stops on them.
 Both the search response and each hit use `matched_via="program"` for plan or legacy
 curriculum hits and `"department"` for a nonempty reference list. Chat uses the same tags in meta.
 

@@ -103,7 +103,7 @@ def cli() -> int:
     from rag.retriever import Retriever  # noqa: PLC0415
 
     print(f"=> loading FAISS from {faiss_path}")
-    index = FaissIndex.load(faiss_path)
+    index = FaissIndex.load(faiss_path, expected_model=settings.embedding_model, verify_checksums=True)
     print(f"   index: {index.count} vectors")
 
     conn = connect(db_path)
@@ -112,7 +112,7 @@ def cli() -> int:
             return 2
 
         print("=> warming bge-m3 (~70s on first run)")
-        embedder = BGEM3Embedder()
+        embedder = BGEM3Embedder(model_name=settings.embedding_model)
         embedder.encode(["warmup"])
         print("=> embedder ready")
 

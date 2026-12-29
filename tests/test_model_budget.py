@@ -227,7 +227,7 @@ def test_a_rescue_without_a_place_logs_why_and_tells_its_caller(empty_db):
     def no_place(query):
         raise mb.ModelBudgetExhausted
 
-    with capture_logs() as logs, pytest.raises(mb.ModelBudgetExhausted):
+    with capture_logs() as logs, pytest.raises(common.RescueSkippedError, match="^model_daily_limit$"):
         common.attempt_hyde_rescue(query="synthetic vague question about learning", rescue_fn=no_place,
                                    hybrid=None, reranker=None, conn=empty_db, hard_filters={},
                                    pool_size=10, blend_alpha=0.4, top_k=10)
@@ -242,9 +242,13 @@ def test_a_rejection_that_got_no_rescue_gives_that_as_its_reason(api_client, mon
     def no_place(query):
         raise mb.ModelBudgetExhausted
 
+    def broken(query):
+        raise TimeoutError("synthetic")
+
     monkeypatch.setattr(settings, "rejection_mode", "threshold")
     overrides = api_client.app.dependency_overrides
-    for rescue, reason in ((no_place, "model_daily_limit"), (lambda query: None, "max_reranker_sigmoid")):
+    for rescue, reason in ((no_place, "model_daily_limit"), (broken, "rescue_failed"),
+                           (lambda query: None, "max_reranker_sigmoid")):
         overrides[get_hyde_rescue_fn] = lambda rescue=rescue: rescue
         body = api_client.post("/search", json={"query": "nohits at all"}).json()
         assert body["matched_via"] == "rejected" and body["rejection_reason"].startswith(reason)

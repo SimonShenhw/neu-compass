@@ -310,6 +310,21 @@ def test_incremental_reembeds_courses_whose_raw_text_changed(seeded_db: Path, tm
     assert top_id == "c-1" and top_score == pytest.approx(1.0, abs=1e-5)
 
 
+def test_incremental_adds_every_new_course(seeded_db: Path, tmp_path: Path) -> None:
+    out = tmp_path / "index"
+    rebuild(db_path=seeded_db, index_path=out, embedder=_DeterministicEmbedder())
+    new = [f"n-{number}" for number in range(70)]  # More than two batches of 32.
+    with sqlite3.connect(str(seeded_db)) as conn:
+        conn.row_factory = sqlite3.Row
+        repo = CourseRepository(conn)
+        for number, course_id in enumerate(new):
+            repo.insert(Course(course_id=course_id, primary_code=f"NEW {1000 + number}", primary_name="New"),
+                        raw_text=f"new body {number}")
+            repo.mark_indexed(course_id)
+    rebuild(db_path=seeded_db, index_path=out, embedder=_DeterministicEmbedder(), incremental=True)
+    assert FaissIndex.load(out).course_ids == {"c-1", "c-2", *new}
+
+
 def test_incremental_unchanged_text_embeds_nothing(seeded_db: Path, tmp_path: Path) -> None:
     out_dir = tmp_path / "faiss_idx"
     rebuild(db_path=seeded_db, index_path=out_dir, embedder=_DeterministicEmbedder())
@@ -437,6 +452,23 @@ def test_cli_unlabeled_requires_opt_in(legacy_index, capsys):
     error = capsys.readouterr().err
     assert "老版本" in error and "--trust-unlabeled-index" in error
     assert "--incremental" in error and "--all" not in error
+
+
+def test_cli_trust_needs_the_model_old_versions_really_used(legacy_index, capsys):
+    # They encoded with the default whatever --model-name said, and wrote down the name they were given.
+    # 中文：老版本不管 --model-name 写什么，都用默认型号编，记下来的却是给它的那个名字。
+    from scripts import rebuild_faiss as script
+
+    out, encoded = legacy_index
+    manifest = {**FaissIndex.get_manifest(out), "embedding_model": "other/encoder"}
+    (out / FaissIndex.MANIFEST_FILE).write_text(json.dumps(manifest), encoding="utf-8")
+    before = _snapshot(out)
+    sys.argv[sys.argv.index("BAAI/bge-m3")] = "other/encoder"
+    sys.argv.extend(["--all", "--trust-unlabeled-index"])
+    assert script.cli() == 2
+    assert not encoded and _snapshot(out) == before
+    error = capsys.readouterr().err
+    assert "BAAI/bge-m3" in error and "--incremental" in error
 
 
 @pytest.mark.parametrize("labels", [

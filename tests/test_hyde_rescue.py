@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from structlog.testing import capture_logs
 
-from api.routes.common import attempt_hyde_rescue
+from api.routes.common import RescueSkippedError, attempt_hyde_rescue
 from llm.gemini_client import GeminiError
 from rag.hyde import RESCUE_PROMPT_TEMPLATE, rescue_expand
 from rag.retriever import SearchHit
@@ -145,32 +145,31 @@ def test_rescue_declined_returns_none() -> None:
     assert out is None
 
 
-def test_rescue_llm_exception_degrades_to_none() -> None:
+def test_a_failed_rescue_tells_its_caller_so() -> None:
     def boom(q: str) -> str | None:
         raise RuntimeError("gemini down")
 
-    out = attempt_hyde_rescue(
-        query="x", conn=_conn_with_courses(),
-        hybrid=_FakeHybrid([_hit()]), reranker=_FakeReranker(),
-        rescue_fn=boom,
-        hard_filters=None, pool_size=10, blend_alpha=0.4, top_k=5,
-    )
-    assert out is None
+    with pytest.raises(RescueSkippedError, match="^rescue_failed$"):
+        attempt_hyde_rescue(
+            query="x", conn=_conn_with_courses(),
+            hybrid=_FakeHybrid([_hit()]), reranker=_FakeReranker(),
+            rescue_fn=boom,
+            hard_filters=None, pool_size=10, blend_alpha=0.4, top_k=5,
+        )
 
 
 def _rescue_failure_log(error: Exception) -> list[dict]:
     def boom(q: str) -> str | None:
         raise error
 
-    with capture_logs() as entries:
-        out = attempt_hyde_rescue(
+    with capture_logs() as entries, pytest.raises(RescueSkippedError) as skipped:
+        attempt_hyde_rescue(
             query="x", conn=_conn_with_courses(),
             hybrid=_FakeHybrid([_hit()]), reranker=_FakeReranker(),
             rescue_fn=boom,
             hard_filters=None, pool_size=10, blend_alpha=0.4, top_k=5,
         )
-    assert out is None
-    assert "placeholder-credential-123" not in repr(entries)
+    assert "placeholder-credential-123" not in repr(entries) + str(skipped.value)
     return [entry for entry in entries if entry["event"] == "rescue.failed"]
 
 

@@ -130,6 +130,14 @@ def test_run_eval_aggregate() -> None:
     assert report.mrr == 0.75
 
 
+def test_a_real_question_left_empty_is_no_correct_rejection() -> None:
+    report = run_eval({"queries": [
+        {"query_id": "real", "query": "real", "expected_course_ids": ["c-1"]},
+        {"query_id": "fake", "query": "fake", "expected_course_ids": []},
+    ]}, lambda query: [])
+    assert (report.correct_rejections, report.negative_queries) == (1, 1)
+
+
 def test_run_eval_records_per_query_results() -> None:
     test_set = {"queries": [
         {"query_id": "q1", "query": "x",
@@ -271,7 +279,7 @@ def measure(tmp_path, monkeypatch):
     """Runs a CLI on a real database file and returns its JSON report. Retrieval always gives c-1
     to c-7 in that order; a query is (text, expected ids, sigmoids of c-1 to c-7).
     中文：在真数据库文件上跑命令行，返回它写的 JSON。检索固定按 c-1 到 c-7 返回，重排分由问句写明。"""
-    courses = [Course(course_id=c, primary_code=f"DS 700{c[-1]}", primary_name=c) for c in IDS]
+    courses = [Course(course_id=c, primary_code=f"DS 700{c[-1]}", primary_name=f"name of {c}") for c in IDS]
     db = tmp_path / "courses.sqlite"
     index_dir = tmp_path / "index"
     monkeypatch.setattr(settings, "sqlite_path", str(db))
@@ -290,7 +298,7 @@ def measure(tmp_path, monkeypatch):
     index.add(FixtureEmbedder().encode(indexed), indexed)
     index.save(index_dir)
     hits, sigmoids = [SearchHit(course, score) for course, score in zip(courses, RRF)], {}
-    monkeypatch.setattr("rag.embedder.BGEM3Embedder", FixtureEmbedder)
+    monkeypatch.setattr("rag.embedder.BGEM3Embedder", lambda **kwargs: FixtureEmbedder())
     monkeypatch.setattr("rag.hybrid.HybridRetriever", lambda **kwargs: SimpleNamespace(
         search=lambda query, *, k: hits[:k]))
     monkeypatch.setattr("rag.reranker.CrossEncoderReranker", lambda: SimpleNamespace(
@@ -340,6 +348,46 @@ def test_db_override_with_stale_index_stops_before_models(
     assert cli() == 2
     assert "db_only=0, index_only=7" in capsys.readouterr().err
     assert not report.exists()
+
+
+@pytest.mark.parametrize("cli, options", [
+    (run_eval_cli, ["--mode", "hybrid"]), (sweep_blend_alpha.cli, []), (sweep_reject_threshold.cli, []),
+])
+def test_questions_are_encoded_with_the_model_the_index_was_built_with(measure, tmp_path, monkeypatch, cli, options):
+    models = []
+    monkeypatch.setattr("rag.embedder.BGEM3Embedder",
+                        lambda model_name="unset": models.append(model_name) or FixtureEmbedder())
+    monkeypatch.setattr(settings, "embedding_model", "other/encoder")
+    questions = [("q", ["c-7"], RISING)]
+    with pytest.raises(ValueError, match="other/encoder"):  # The index still holds the old model's vectors.
+        measure(cli, questions, *options)
+    assert models == []
+    index = FaissIndex.load(tmp_path / "index")
+    index.save(tmp_path / "index", model_name="other/encoder")
+    measure(cli, questions, *options)
+    assert models == ["other/encoder"]
+    id_map = tmp_path / "index" / FaissIndex.ID_MAP_FILE  # A rebuild cut off between two files.
+    id_map.write_bytes(id_map.read_bytes() + b" ")
+    with pytest.raises(ValueError, match="Checksum"):
+        measure(cli, questions, *options)
+
+
+@pytest.mark.parametrize("options, found", [
+    (["--blend-alpha", "1"], IDS[:5]), (["--blend-alpha", "0"], IDS[:1:-1]),
+    (["--reject-threshold", "0.7"], IDS[:1:-1]), (["--reject-threshold", "0.71"], []),
+])
+def test_the_blend_and_the_cut_off_are_the_ones_asked_for(measure, options, found) -> None:
+    if "--reject-threshold" in options:
+        options = [*options, "--blend-alpha", "0"]
+    report = measure(run_eval_cli, [("q", ["c-7"], RISING)], "--mode", "hybrid", "--with-rejection", *options)
+    assert report["per_query"][0]["retrieved"] == found
+
+
+@pytest.mark.parametrize("alpha, recall", [("1", 0), ("0", 1)])
+def test_the_threshold_sweep_ranks_with_the_blend_asked_for(measure, alpha, recall) -> None:
+    report = measure(sweep_reject_threshold.cli, [("q", ["c-7"], RISING)],
+                     "--thresholds", "0.1", "--blend-alpha", alpha)
+    assert report["results"][0]["real_recall_at_5"] == recall
 
 
 def test_the_default_options_measure_what_search_does_in_production(measure) -> None:

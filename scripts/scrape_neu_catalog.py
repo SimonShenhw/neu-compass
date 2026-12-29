@@ -35,6 +35,9 @@ from scrapers._base import create_client  # noqa: E402
 from scrapers.neu_catalog import fetch_dept, list_dept_slugs  # noqa: E402
 
 DEFAULT_OUT_DIR = Path(settings.sqlite_path).resolve().parent / "raw" / "neu_catalog"
+# Departments whose page really lists no course (2026-05-03). On any other page that means a notice in its place.
+# 中文：这几个院系的页面真的一门课都没有（2026-05-03 抓的）。别的页面没有课，多半是换成了通知页。
+NO_COURSES = frozenset({"abrb", "abrd", "abrh", "abrs", "abru", "eslg", "hsty", "smfa"})
 
 
 def main() -> int:
@@ -65,6 +68,8 @@ def main() -> int:
             print("=> fetching dept index ...")
             try:
                 slugs = list_dept_slugs(client=client)
+                if not slugs:
+                    raise ValueError("no departments on the index page")
             except Exception as exc:
                 print(f"ERROR fetching department index: {exc!r}", file=sys.stderr)
                 print("网络中断时，等连接恢复后重跑原命令。", file=sys.stderr)
@@ -84,13 +89,13 @@ def main() -> int:
                 continue
             try:
                 entries = fetch_dept(slug, client=client)
+                if not entries and slug not in NO_COURSES:
+                    raise ValueError("no courses on the page")
             except Exception as e:
                 failed.append(slug)
                 print(f"  [{i}/{len(slugs)}] {slug}: ERROR {e!r}")
                 continue
-            with out_path.open("w", encoding="utf-8") as f:
-                for entry in entries:
-                    f.write(entry.model_dump_json() + "\n")
+            out_path.write_text("".join(entry.model_dump_json() + "\n" for entry in entries), encoding="utf-8")
             total_courses += len(entries)
             print(f"  [{i}/{len(slugs)}] {slug}: {len(entries):>3} courses → {out_path.name}")
 

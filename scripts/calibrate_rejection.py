@@ -243,7 +243,7 @@ def collect_features(args) -> list[dict]:
         print("ERROR: reranker disabled — gate calibration is meaningless")
         sys.exit(1)
 
-    index = FaissIndex.load(settings.faiss_index_path)
+    index = FaissIndex.load(settings.faiss_index_path, expected_model=settings.embedding_model, verify_checksums=True)
     conn = connect(settings.sqlite_path)
     try:
         alias_repo = AliasRepository(conn)

@@ -362,22 +362,23 @@ def cli() -> int:
                 q, alias_repo=alias_repo,
             )
         elif args.mode in ("vector_only", "hybrid", "hybrid_with_alias"):
+            from config import settings  # noqa: PLC0415
             from rag.embedder import BGEM3Embedder  # noqa: PLC0415
             from rag.hybrid import BM25Corpus, HybridRetriever  # noqa: PLC0415
             from rag.index import FaissIndex  # noqa: PLC0415
             from rag.retriever import Retriever, SearchHit  # noqa: PLC0415
 
             if faiss_path is None:
-                from config import settings as _s  # noqa: PLC0415
-                faiss_path = _s.faiss_index_path
+                faiss_path = settings.faiss_index_path
 
             print(f"=> loading FAISS from {faiss_path}")
-            index = FaissIndex.load(faiss_path)
+            index = FaissIndex.load(
+                faiss_path, expected_model=settings.embedding_model, verify_checksums=True)
             if not check_index_ids(conn, index.course_ids, args.allow_index_mismatch):
                 return 2
             print(f"   index: {index.count} vectors")
             print("=> warming bge-m3 (first encode triggers ~70s model load) ...")
-            embedder = BGEM3Embedder()
+            embedder = BGEM3Embedder(model_name=settings.embedding_model)
             embedder.encode(["warmup"])
             print("=> embedder ready")
 

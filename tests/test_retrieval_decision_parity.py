@@ -154,7 +154,7 @@ def test_threshold_path_characterization(decision_client, route, scenario):
         ids, via = [], "empty"
     elif scenario != "hybrid":
         state.reranker.scores = [0.0] * 3
-        ids, via, reason = [], "rejected", REASON
+        ids, via, reason = [], "rejected", "rescue_failed" if scenario == "rescue_error" else REASON
         if scenario.startswith("rescue_") or scenario == "code_guard":
             state.enable_rescue()
             state.rescue_mode = scenario.removeprefix("rescue_")
