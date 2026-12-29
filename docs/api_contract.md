@@ -113,6 +113,31 @@ real traffic. The first user request after a cold start otherwise hangs ~70s.
 
 ---
 
+## Request admission for search and chat
+
+Both public POST routes use the same quotas. With identity tiers enabled, a verified session selects the account.
+A non-empty Authorization header takes precedence over the cookie. Missing, invalid or expired credentials and
+verification failures use the shared guest allowance without a 401. No user lookup is needed. Forwarding, user ID
+and evaluation headers have no effect on admission. The existing body size and CSRF checks still run first.
+
+The guard checks the guest or account tier before the site tier. A refusal spends no tokens or slots.
+Within a tier the in-flight limit takes precedence. The JSON body carries `detail`, `error_type` and `status_code`.
+
+| HTTP | Guest tier | Account or site tier | Retry-After |
+|---|---|---|---|
+| 429 | `guest_rate_limited` | `rate_limited` | Seconds until refill, rounded up |
+| 503 | `guest_busy` | `service_busy` | 1 second |
+
+Guests must leave at least the site capacity minus the guest capacity (minimum zero) in the site bucket.
+Insufficient reserve gives 429 `guest_rate_limited`. The guest wait is the longer of the time to one guest token
+and the time to one site token above the reserve. Without a guest policy there is no reserve.
+A failed guard clock gives 503 `service_unavailable`.
+
+The guard deadline starts at admission. Before response start it gives **504** `request_timeout`.
+After response start it stops output without a final event. A chat stream ending without `done` or `error`
+is incomplete even when HTTP ends cleanly. Timed-out work may still be running.
+See [request admission](request-admission.md) for settings and limits.
+
 ## POST /search
 
 The server resolves the question's scope before looking up courses. Ordinary course searches
@@ -466,7 +491,9 @@ without that header, the API's session cookie (R2a).
 
 ### Error responses
 
-- **401** when nobody is signed in, the session token is invalid or expired, or the user no longer exists.
+- **401** before JSON parsing or field validation if the session is missing, invalid or expired. This also applies
+  to malformed JSON. A bad explicit credential retains its own 401 detail. A valid session reaches normal 422
+  validation. The upload also returns 401 if the account no longer exists. Size and CSRF checks still precede it.
 - **403** when a request that relies on the session cookie lacks an allowed origin or `X-NEU-Compass: 1` (see
   *Session cookie, CSRF and CORS*).
 - **422** when validation fails (extra fields, invalid `industry`, `duration_months` out of range, etc.).
@@ -571,10 +598,16 @@ One JSON object per line. Order of object types:
    - `no_answer`: Gemini returned no text (a safety block or an empty
      completion), so asking the same way again rarely helps;
    - `internal_error`: anything else;
-   - `daily_limit` (batch T): today's Gemini calls are used up (`MODEL_DAILY_CALL_LIMIT`, per UTC day). It comes
-     right after meta, instead of any token; retrieval still ran and the courses are in meta. No model call is made.
+   - `daily_limit` follows meta instead of answer tokens. Retrieval results remain available. A HyDE rescue on
+     either route and the chat answer use the same caller's UTC-day allowance, even with request admission off.
+     Without a place the rescue keeps the initial rejection. No answer model call is made when refused.
+     The site limit takes precedence. The three `detail` values are
+     - Site — 今天的回答次数已经用完，这次没有生成回答；检索到的课程照常列出。次数在 UTC 零点恢复，也就是波士顿时间晚上 8 点（冬令时晚上 7 点）。
+     - Guest — 今天免登录的回答次数用完了，课程照常列出。登录以后还能问。
+     - Account — 你今天的回答次数用完了（每人每天最多 30 次），课程照常列出。波士顿时间晚上 7 点恢复（夏令时晚上 8 点）。
+       The number comes from `MODEL_DAILY_USER_LIMIT`.
 
-   `detail` is fixed text per `error_type` that the UI appends to the partial
+   `detail` is server-defined text that the UI appends to the partial
    answer; it never carries the exception message, which can hold upstream URLs
    or request/response bodies. The server log line (`chat.stream_failed` /
    `chat.stream_unhandled`) carries the same `request_id` as the response's
@@ -584,7 +617,7 @@ One JSON object per line. Order of object types:
    - how many model tokens had been sent (the server paragraph also leaves first-token timing unchanged);
    - for an unexpected error, where it was raised (file:line function).
 
-4. **Always last — done**:
+4. **Last unless interrupted — done**:
    ```json
    {"type": "done"}
    ```
@@ -603,14 +636,16 @@ Plain JSON, NOT NDJSON — the stream never starts:
 - **422** on invalid request body.
 - **404** for an unknown `program_id`.
 - **409** follows the [shared confirmation and page plan contracts](#question-scope-shared-by-search-and-chat).
-- **503** while the service warms up; **429** and **503** from the request guard.
+- **503** during warmup. The [request guard](#request-admission-for-search-and-chat) can return **429**, **503**
+  or **504** before response start.
 
 ---
 
 ## POST /auth/callback
 
 Exchanges an OAuth `code` (returned by Google's redirect) for a verified
-identity and persists the user row.
+identity and persists the user row. The code must contain 1–2,048 characters. Up to four Google exchanges run
+at once. Waiting for a place is asynchronous and lasts at most five seconds.
 
 ### Request
 
@@ -672,7 +707,9 @@ the browser into an account of its choosing.
   anywhere else gets the same body from the global handler.
 - **403**: the cookie mode, not from an allowed web origin with
   `X-NEU-Compass: 1` (the fixed CSRF body under *Session cookie, CSRF and CORS*).
-- **422**: a malformed body, or the cookie mode's `redirect_uri` is not the
+- **503** `service_busy` with `Retry-After: 1` if no exchange slot becomes available in five seconds.
+  No call to Google was made.
+- **422**: a malformed body, an out-of-range code length, or the cookie mode's `redirect_uri` is not the
   request's own `Origin` followed by `/`.
 
 ---
@@ -867,7 +904,8 @@ and no newer file came; on a course page, not before the last of the course's ow
 For the new web front end, which calls `api.<zone>` from `compass.<zone>` (the same site, two origins):
 
 - **Identity:** a non-empty `Authorization` header first, exactly as before (a bad one, or one of another
-  kind such as `Basic …`, is a 401, and the cookie is not looked at); an empty header counts as none. Without it, the cookie
+  kind such as `Basic …`, is a 401 except on the public search/chat quota path, and the cookie is not looked at).
+  An empty header counts as none. Without it, the cookie
   `__Host-nc_api_session` from the cookie mode of `/auth/callback`. A cookie that no longer works (bad, expired,
   account gone) counts as anonymous on public routes; `GET /auth/me` answers 401 and expires it. The 401 `detail`
   texts for a missing or failed session predate the cookie and are kept for existing clients: `Unknown user.`,
@@ -876,7 +914,8 @@ For the new web front end, which calls `api.<zone>` from `compass.<zone>` (the s
   `Authentication required: log in and send Authorization: Bearer <session_token> (ADR-0021)`. Cookie callers get
   them too, so the web front end goes by the status and must not show them.
 - **JSON only as JSON:** a JSON body is read only with a JSON `Content-Type` (FastAPI's `strict_content_type`,
-  written out in `create_app`); without one, or as `text/plain` or a form, the route answers 422 and reads nothing.
+  written out in `create_app`). Without one, or as `text/plain` or a form, validation returns 422 if reached.
+  Co-op checks the session first.
   A page on another origin can send a JSON `Content-Type` only after a CORS preflight, which only `WEB_ORIGINS`
   pass. This is the first barrier against cross-site writes that ride on the cookie; the origin checks below are
   the second.
@@ -892,12 +931,13 @@ For the new web front end, which calls `api.<zone>` from `compass.<zone>` (the s
   origins get credentials, methods GET/POST/OPTIONS, request headers `Content-Type` and `X-NEU-Compass`, exposed
   `x-request-id` and `Retry-After`, preflight cache 600 s.
 - **Caching:** every route that reads identity (`GET /coop`, `GET /auth/me`, `POST /coop`,
-  `POST /auth/delete-account`) sends `Cache-Control: private, no-store`, the guest's answer and the 401s too
+  `POST /auth/delete-account`, and `POST /search` and `POST /chat` with identity quotas) sends
+  `Cache-Control: private, no-store`, the guest's answer and the 401s too
   (`api/private_cache.py`): RFC 9111 keeps shared caches off answers to `Authorization`, but not to `Cookie`.
   Other answers keep the headers they had before (most have no `Cache-Control`). Starlette adds `Vary: Origin` only
   to answers for an allowed origin, so `api.<zone>` must not get a cache rule.
-- **Layers**, from the outside in: CORS, request log, body limit, CSRF, request guard, private cache, routes.
-  With CORS outermost, the front end can read the body limit's 413, the CSRF 403, the guard's 429/503 and the
+- **Layers**, from the outside in: CORS, request log, body limit, CSRF, private cache, request guard, routes.
+  With CORS outermost, the front end can read the body limit's 413, the CSRF 403, the guard's 429/503/504 and the
   request log's 500.
 
 ### Safe error exits (SAFE-02)
@@ -905,7 +945,8 @@ For the new web front end, which calls `api.<zone>` from `compass.<zone>` (the s
 The `{detail, error_type, status_code}` shape and existing HTTP status codes remain; an OAuth refusal's 401 also
 has `reason` (R2b, below), and so does the draft check's 409 (R4b, above).
 Uncaught 500 uses `internal_error`; other HTTP 5xx use `server_error` unless explicitly
-mapped (502 `upstream_error`, 503 `service_unavailable`); 429 is `rate_limited`.
+mapped (502 `upstream_error`, 503 `service_unavailable`). The default 429 is `rate_limited`.
+The request guard and Google exchange queue use the specific errors listed above.
 On every route (a CORS preflight is answered before it), a body over the route's limit gets **413**
 `{"detail": "Request body is too large.", "error_type": "payload_too_large", "status_code": 413}` with
 `Cache-Control: no-store`, as soon as the declared length or the bytes received exceed the limit: 1 MiB (1,048,576

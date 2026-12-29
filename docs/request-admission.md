@@ -1,67 +1,89 @@
-# 请求门禁与前端失败提示
+# 提问名额与失败提示
 
-07C 是**默认关闭、单进程**的 search/chat 总量保护，不是生产容量调优、按用户限流、账单预算或反滥用体系。本批仅模拟时钟／ASGI／HTTP／Streamlit AppTest／内存库验证，未改运行 `.env`、重启 NAS 或发现场请求。修改和验证历史统一记录在 [开发修改日志](development-change-log.md)。
+`POST /search` 和 `POST /chat`（含尾斜杠）合计使用两类名额。请求门禁在解析 JSON 之前限制突发、
+持续速率和同时处理的请求数。每日上限只在即将调用 Gemini 时计数。搜索和回答都可能触发 HyDE 救援，
+所以一次提问可能占零次、一次或两次模型名额。
 
-## 保护范围
+## 内测配置
 
-`REQUEST_GUARD_ENABLED=false` 时 factory 不创建 guard，不加门禁 middleware，不读门禁时钟；正常 API 请求／响应不增加字段，原行为保留。单独模块 `api.admission` 仅标准库，导入不加载配置、DB 或模型。
+| 层级 | 最多攒 | 每秒补 | 同时处理 | 每 UTC 日模型调用 |
+|---|---:|---:|---:|---:|
+| 全站 | 20 | 0.5 | 4 | 200 |
+| 没登录的合计 | 12 | 0.334 | 3 | 60 |
+| 登录的每人 | 6 | 0.1 | 2 | 30 |
 
-明确启用才对 **POST /search、POST /chat**（含尾斜杠路径）应用共享 token bucket＋ASGI 生命周期名额。两接口合用同一份额度；`X-Eval-Run`、Bearer、X-User-Id、X-Forwarded-For、CF-Connecting-IP 都不创建桶或豁免。不把请求头当身份，也不保存 IP、token、query、payload 或逐条时间戳。
+上表是 `docker-compose.yml` 的值。登录和游客的消耗都计入全站总数。代码默认关闭门禁和每日上限。
+修改部署配置后重启 API 生效。
 
-health／ready、只读浏览、认证、Co-op、反馈、其他路径／方法及非 HTTP ASGI 消息不受此门禁；这不是“所有接口已限流”。名额检查与扣减用进程内锁，O(1) 状态（tokens／last clock／active），没有队列、周期清理、外部存储、后台任务或持久化日志。即使同时多个线程调用也不超配；release 可重复调用，只释放一次。
+- `REQUEST_GUARD_ENABLED` 默认 `false`。启用时，全站的 `REQUEST_GUARD_CAPACITY`、
+  `REQUEST_GUARD_REFILL_PER_SECOND`、`REQUEST_GUARD_MAX_INFLIGHT` 默认分别为 8、1、2。
+  容量范围 1–10000，补充速度 0.01–1000，并发 1–100。
+- 在这三个变量的 `REQUEST_GUARD_` 之后加 `GUEST_` 或 `USER_` 即为各自一组，范围相同。
+  每组默认全不设，互相独立。组内缺项会在启动时列出缺失的变量。未配置游客组时不预留令牌。
+- `REQUEST_GUARD_MAX_SECONDS` 从取得位子开始计时，默认 0 不限，内测为 120 秒。
+- `MODEL_DAILY_CALL_LIMIT`、`MODEL_DAILY_GUEST_LIMIT`、`MODEL_DAILY_USER_LIMIT` 分别限制全站、
+  游客合计和每个账号。各自默认 0 表示不限，独立于请求门禁开关。
 
-配置在 `.env.example` 仅作示例，**没有改运行 .env**：
+## 身份与缓存
 
-| 字段 | 默认示例 | 范围／含义 |
-|---|---|---|
-| REQUEST_GUARD_ENABLED | false | 开关；启用须重启 API，先审容量／路径／调用者共享影响 |
-| REQUEST_GUARD_CAPACITY | 8 | 1–10000，初始 burst token 容量 |
-| REQUEST_GUARD_REFILL_PER_SECOND | 1.0 | 0.01–1000，有限 tokens/sec，非“每用户请求数” |
-| REQUEST_GUARD_MAX_INFLIGHT | 2 | 1–100，两个接口合计同时占用的 ASGI 生命周期 |
+按账号分配时先读非空 `Authorization`，否则读会话 cookie，按现有会话规则验签和检查过期时间。
+不查用户表。显式凭证无效不会再尝试 cookie。无凭证、坏签名、过期或校验抛错都用游客额度，
+这两个公开接口不会因此回 401。同一请求只认一次身份，门禁、救援和回答沿用相同结果。
+IP、代理头、`X-User-Id`、`X-Eval-Run` 都不能换额度。评测流量也计数。
 
-这些默认数字未经过 NAS 实测，不是性能最优值。数字布尔值、越界、NaN／Infinity 拒绝；pydantic-settings 仍支持合法环境字符串。`create_app(run_startup=False, admission_guard=...)` 允许测试显式注入 fake clock／policy，不启动模型或持久化配置。
+请求体大小检查和 cookie 写请求的 CSRF 检查仍然在前，拒绝时不占位。读取身份后响应带
+`Cache-Control: private, no-store`，包括游客和门禁拒绝。健康检查、只读浏览、认证、投稿、
+反馈等都不占提问名额。Google 回调另有四个并发位，最多异步排队五秒。
 
-## 准入和失败
+## 请求门禁
 
-1. 只有目标方法／路径读取时钟与额度；没有等待队列。并发已满先返回 **503 service_busy**，Retry-After=1，不扣 token。
-2. 有并发名额但 token <1 时返回 **429 rate_limited**，Retry-After 为 `ceil((1−tokens)/refill_rate)` 正整数。不透支，不给拒绝请求补用户查询日志。
-3. 接受才扣 1 token、占 1 名额；无论随后是 200、422、业务错误，都消耗这次已接受请求的 token，结束后不返还。拒绝请求会补充经过时间的 token，但不额外扣额度。
-4. 名额持有到 `await app(...)` 返回／抛异常，包括所有 stream body 和 app 清理；不在 HTTP headers 或首 token 时提前释放。异常、send 失败、断连处理返回或 coroutine 取消均在 finally 释放，释放不依赖时钟。
+在同一把锁里按单调时钟计算可用量。先查游客或个人，再查全站。每一级先看并发，再看速率。
+不排队。两级都通过才各扣一枚令牌、各占一个位子。之后即使正文错误返回 422 也消耗令牌。
+拒绝不会消耗任何一级的令牌或位子，也不会写入 `query_log`。访问日志仍有状态码和请求编号。
 
-计时使用单调 clock、闲置 refill 上限 capacity；时钟倒退／不有限／异常时失败关闭，503 service_unavailable，不放行、不展示异常文本。拒绝响应固定 `detail / error_type / status_code` JSON，`Cache-Control: no-store`、有界整数 Retry-After；不读 body、不调用 route/dependencies、DB 或模型。既有 RequestLogMiddleware 在外层，因此拒绝仍有 x-request-id／访问日志；这**不等于**禁用所有既有日志。
+游客还必须在扣完后给登录者留下至少 `max(0, 全站容量 − 游客容量)` 枚全站令牌。
+内测要有至少 9 枚全站令牌才接收游客，扣完至少剩 8 枚。登录者只需全站有 1 枚。
+单个游客的重试再密，也抢不到预留部分。按每秒 5 次游客尝试、20 个登录者每人每分钟一次且均匀错开、
+即时归还并发位的假钟测试，一小时 1,200 次登录提问全部通过。只有游客时，一小时仍能通过 1,214 次。
+这是速率模拟，实际请求还受并发和模型上限约束。
 
-Rate token 只数请求，不数 query 长度、k、实际 Gemini 次数或费用；单请求仍可触发原检索／救援路径。HTTP /ready 200 也不代表当前空闲。慢请求在 max_inflight 内可以长时间占名额，没有强制超时／取消计算或新排队机制。
+| 原因 | HTTP | 游客层 | 个人或全站 | Retry-After（秒） |
+|---|---|---|---|---|
+| 位子满 | 503 | `guest_busy` | `service_busy` | 1 |
+| 令牌不够 | 429 | `guest_rate_limited` | `rate_limited` | 缺口除以补速，向上取整 |
 
-## 前端行为
+预留不足也用 `guest_rate_limited`。游客的等待时间取两项中的较大值，一项等游客桶补到 1，
+另一项等全站桶补到预留数加 1。时钟失效时拒绝并回 503 `service_unavailable`。
+拒绝体包含 `detail`、`error_type`、`status_code`。网页只接受 1–3600 的整秒提示，
+未知时写「稍后」，游客还会看到登录建议。不会自动重发。
 
-ApiError 保留 status_code／detail 的旧调用方式，新增有界 error_type 和 retry_after_seconds。408／429／503／504 使用固定提示，不展示 API／代理原文或原 transport exception；其他状态的既有 detail 兼容保留，**不宣称所有错误原文都已屏蔽**。429／service_busy 区分“频繁”和“忙”；timeout 明确处理可能还在进行，不提示“已撤销”或可安全马上重复提交。
+## 持有时间与流结束
 
-Retry-After 只解析 0–3600 的 ASCII delta-seconds；HTTP-date、越界、符号／小数／坏值当未知，提示稍后。它是提示，不是成功／容量预测，也没有 sleep、倒计时或自动补发。HTTP client 明确不自动 follow redirect，Co-op／feedback／OAuth／chat 写请求均不自动重试。页面 rerun 不重复发送上一条 chat；既有 deep-link 的人工 refresh 行为不在本批改变。
+- 正常持有到 ASGI 调用结束，包括发流和清理。完成、异常、断连、取消都归还两级位子。重复释放只算一次。
+- 超时会释放位子并记一条 `admission.request_timeout`，不写问题或账号。尚未开始响应则回
+  504 `request_timeout`。已经开始响应就停止发送，不补错误帧或 `done`。
+- 外层请求日志中间件可能用空的结束帧正常结束 HTTP 流。网页在没有 `done` 或 `error` 的 EOF
+  报 `incomplete_stream`，读失败也提示回答不完整。客户端不读时，外层连接可以仍在等待。
+- 同步线程要等正在执行的调用返回才能完成取消。回答使用 SDK 的 120 秒 HTTP 超时，HyDE 为 12 秒。
+  这些超时不能保证整个流的总耗时。归还位子不代表同步计算已停止，也不会撤销已经发生的写入。
+- 速率桶只在进程内。请求触发清理，最多每分钟扫描一次，只有已补满且无人使用的个人桶可以删除。
+  `api.admission` 仅依赖标准库，导入时不读配置、数据库或模型。
 
-stream 中途 timeout／连接失败仍走 error event，保留已产出内容、固定“仅部分回答／未结束／手动重试”提示，无异常原文。正常 EOF 若未见 done/error，也补 incomplete_stream 错误；malformed JSON 或非对象行仍跳过，未知 event 不当完成。收到 done/error 后结束，不把后面的 event 接成新回答。不是全量 NDJSON schema／最大行长验证。
+## 每日模型次数
 
-实际 stream_assistant 会清旧 feedback、遇 error 停止，不绑定未完成回答的反馈凭证；页面保留文字与警告，不伪造完整回答／成功评价。已见 done 的完整回答保留原逻辑；下层服务器可能已经保存完整回答但客户端没收到 done，本批不删除服务器数据或回滚写入，也不将“没收到”称为“未执行”。
+先查全站，随后查游客或个人。两个上限都允许才计数。即将发起调用就占用，失败也计入。
+离线脚本直接调用模型不经过这里。没有名额时救援保留原检索结果，记录 `rescue.skipped`。
+回答在 `meta` 后发 `daily_limit` 错误事件，仍列出课程。三种提示见 [接口契约](api_contract.md#post-chat)。
+全站耗尽优先，避免提示登录就能继续问。第一次拒绝全站超额调用时记 `model_budget.exhausted`。
 
-## 试用期的数值和每日模型上限（T 批，2026-10-21）
+UTC 换日时所有计数一起归零。数据库同目录的 `model_budget.json` 以原子替换保存 `day`、`calls`，
+启用分级后还保存 `guest_calls`。旧文件没有游客数时从 0 开始。周统计仅在当天有该键时显示
+`guest_model_calls_today`。个人计数只留在内存，不写入文件和日志。读失败从零计数，写失败仍在内存限制。
 
-用户 10-21 定（政策 P5）：打开限流，并且模型调用每天最多 200 次。
-- **限流（compose）：** `REQUEST_GUARD_ENABLED=true`，容量 20，每秒补 0.5，同时最多 4 个。
-  - 这组数没有在 NAS 上量过，是这样估的：同时 4 个，大约是两个聊天流加两个搜索；聊天是流式的，一次几秒，大部分时间在等 Gemini。每秒补 0.5，就是全站每分钟持续 30 个；10–20 个同学在高峰时一人一分钟问一次，也才 20 个。
-  - 被挡下的请求不写 query_log，所以每周统计里看不到。要看就得数 API 日志里的 429／503。
-- **每日模型上限（`MODEL_DAILY_CALL_LIMIT=200`，`api/model_budget.py`）：** 这和上面的限流是两回事。限流数的是请求，这里数的是真正调了几次 Gemini。
-  - 回答生成算一次；HyDE 救援只有过了课号规则、真去调模型才算；经过 API 的评测流量也算。
-  - 名额在调用之前就占掉：还没到 Google 就失败的调用（比如客户端没配好）也用掉一个。
-  - `scripts/` 里的离线脚本（评测、校准、生成测试集和文档、评价富化）通过 `llm` 直接调 Gemini，不经过 API，不占名额，也不受这个上限管。
-  - 按 UTC 日期计数，存在数据库同目录的 `model_budget.json`，重启不归零。文件是原子替换的，但没有 fsync；文件坏了（比如断电）当天就从 0 重数。
-  - 名额用完以后，`/chat` 在 meta 后面发固定的 `daily_limit` 错误事件，不调模型，检索结果照常列出；`/search` 跳过救援，按门控原来的结果返回，日志记 `rescue.skipped`。提示里写了恢复时间：UTC 零点，也就是波士顿时间晚上 8 点（冬令时晚上 7 点）。
-  - 每天第一次用完时记一条 `model_budget.exhausted`。
-  - 只有一个 API 进程，所以用进程锁；这不是多进程或按用户的配额。
-  - 名额全站共用。按上面的限流（容量 20，每秒补 0.5），匿名的 `/chat` 请求（或够格救援的 `/search`）连着发，最快大约三分钟就能用完一天的 200 次：够格救援的 `/chat` 一次占两个名额（救援一个、回答一个），100 个请求是一开始的 20 个加上 80 ÷ 0.5 秒；一次只占一个名额的，大约六分钟；之后到 UTC 零点之前，所有人都只拿到 `daily_limit`。这是不按人分配的上限本来就有的代价；要防，得先有按身份的配额（见下面「不变的边界」）。
+## 保护边界
 
-## 不变的边界与后续
+游客之间仍会互相挤占。游客额度被刷满，其他游客就问不了。登录者的预留令牌不会被游客拿走，
+但游客可同时占三个处理位，只给登录者剩一个。登录者之间仍要竞争，集中突发也会触发全站限制。
+持有多个账号的人轮流使用仍能用完全站名额。门禁拒绝不计入每周查询量，统计拒绝请看 API 日志。
 
-- 每个 app／worker 有独立桶，重启重置 burst；多 worker、多个 NAS／UI 实例无共享额度。同步 worker／GPU／LLM 在 ASGI 被取消后可能继续执行，本 gate 仅约束 ASGI 生命周期，**不证明计算任务已终止或所有实际模型调用都在名额内**。
-- 所有学生共用全局桶，单一使用者仍可挤占资源；匿名／认证／代理可信边界、按身份公平配额和分布式保护未实现。启用前须明确代理拓扑、worker 数、目标吞吐／队列／长流策略，不依靠伪造 header。
-- 拒绝不会产生 query_log，future live eval 碰到门禁必须按 [probe 契约](live-probe-contract.md) 中止并报告真实分母，不自动豁免 eval／关门禁、凑成功样本或据此调模型。
-- 请求体大小、NDJSON 行长／事件预算、真实客户端断连后底层计算回收及生产配置／并发压力仍待验证。下一入口是这些本地边界，付费／真实后端／static-shape 实验仍须另行授权；不重试已否决的 512→256。
-- 06C-1 凭证风险处置、真实账号、留存／备份／分发仍待本人确认。没有部署、真实容量／SLA 或 organic 结论，机器通过不代替上线审批。
+拿乱写的 code 灌登录回调，只会占满问 Google 的四个位子和后面的队，真要登录的人这时会等到 503，别的接口不受影响。

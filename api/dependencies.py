@@ -137,7 +137,9 @@ def get_chat_stream_fn() -> Callable[[str], _Iter[str]]:
 # skip the rescue entirely. Tests override with a fake to avoid Gemini.
 # 中文（ADR-0019）：HyDE 救援扩写。功能关闭时返回 None —— 路由会完全跳过
 # 救援逻辑。测试用假函数覆盖以避免调用 Gemini。
-def get_hyde_rescue_fn() -> Callable[[str], str | None] | None:
+def get_hyde_rescue_fn(request: Request = None) -> Callable[[str], str | None] | None:
+    split = settings.model_daily_guest_limit or settings.model_daily_user_limit
+    user_id = quota_user(request.scope) if split and request is not None else None
     if not settings.hyde_rescue:
         return None
     from rag.hyde import rescue_expand  # noqa: PLC0415
@@ -149,7 +151,7 @@ def get_hyde_rescue_fn() -> Callable[[str], str | None] | None:
     # Only reached when the course-code guard let the query through, so a place is taken only for a real call.
     # 中文：只有通过了课号规则才会走到这里，所以只为真正的调用占名额。
     def budgeted_rescue(query: str) -> str | None:
-        if not budget.acquire():
+        if not budget.acquire(user_id):
             from api.model_budget import ModelBudgetExhausted  # noqa: PLC0415
 
             raise ModelBudgetExhausted
@@ -158,29 +160,43 @@ def get_hyde_rescue_fn() -> Callable[[str], str | None] | None:
     return budgeted_rescue
 
 
-# Daily cap on Gemini calls (batch T, P5). None when MODEL_DAILY_CALL_LIMIT is 0. One object per process, so
-# every request counts against the same file. 中文：Gemini 调用的每日上限（T 批，P5）；MODEL_DAILY_CALL_LIMIT 为 0
-# 时返回 None。每个进程一个对象，所有请求都记在同一个文件上。
+# One counter for both model call sites, even when request admission is disabled.
+# 中文：两个调用点共用一个计数器，关闭请求门禁也一样。
 def get_model_budget() -> Any:
-    limit = settings.model_daily_call_limit
-    if not limit:
+    limits = settings.model_daily_call_limit, settings.model_daily_guest_limit, settings.model_daily_user_limit
+    if not any(limits):
         return None
     from api.model_budget import FILENAME  # noqa: PLC0415
 
-    return _model_budget(str(Path(settings.sqlite_path).expanduser().resolve().parent / FILENAME), limit)
+    return _model_budget(str(Path(settings.sqlite_path).expanduser().resolve().parent / FILENAME), *limits)
 
 
-_BUDGETS: dict[tuple[str, int], Any] = {}
-_BUDGETS_LOCK = threading.Lock()  # Two first requests must not build two counters. 中文：别让两个首个请求建出两个计数器。
+_BUDGETS: dict[tuple[str, int, int, int], Any] = {}
+_BUDGETS_LOCK = threading.Lock()
 
 
-def _model_budget(path: str, limit: int) -> Any:
+def _model_budget(path: str, limit: int, guest_limit: int = 0, user_limit: int = 0) -> Any:
     from api.model_budget import ModelBudget  # noqa: PLC0415
 
+    key = path, limit, guest_limit, user_limit
     with _BUDGETS_LOCK:
-        if (path, limit) not in _BUDGETS:
-            _BUDGETS[(path, limit)] = ModelBudget(Path(path), limit)
-        return _BUDGETS[(path, limit)]
+        if key not in _BUDGETS:
+            _BUDGETS[key] = ModelBudget(Path(path), limit, guest_limit=guest_limit, user_limit=user_limit)
+        return _BUDGETS[key]
+
+
+def quota_user(scope) -> str | None:
+    # Reuse the same verified identity if a token expires between admission, rescue and the answer.
+    # 中文：令牌可能在途中到期，准入、救援和回答必须认同一个人。
+    state = scope.setdefault("state", {})
+    if "quota_user" not in state:
+        try:
+            state["quota_user"] = get_current_user_id(Request(scope))
+        except Exception:
+            # These routes are public even if verification fails. Never log credentials.
+            # 中文：公开问答验签失败仍可匿名使用，不记录凭证。
+            state["quota_user"] = None
+    return state["quota_user"]
 
 
 # === Session auth (ADR-0021) ===
@@ -329,6 +345,7 @@ __all__ = [
     "get_hybrid_retriever",
     "get_hyde_rescue_fn",
     "get_model_budget",
+    "quota_user",
     "get_oauth_exchange_fn",
     "get_program_repo",
     "get_program_policy_reader",

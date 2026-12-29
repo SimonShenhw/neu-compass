@@ -23,6 +23,7 @@ from pydantic import BaseModel, field_validator
 
 from structlog.testing import capture_logs
 
+from api.dependencies import get_current_user_id
 from api.exceptions import ChatConflict, register_exception_handlers
 from api.google_oauth import OAuthError
 from db.repository import CourseNotFound
@@ -311,6 +312,7 @@ def test_all_of_a_forms_wrong_fields_are_still_named(api_client) -> None:
     """The Co-op form marks its fields from this text; it has nine. 中文：投稿表单照这段话标出填错的栏，一共九栏。"""
     fields = ("company", "role", "coop_term", "industry", "duration_months", "related_courses",
               "interview_summary", "technical_questions", "salary_range_usd")
+    api_client.app.dependency_overrides[get_current_user_id] = lambda: "u"  # Checked first. 中文：先看登录。
     r = api_client.post("/coop", json={field: {"not": "text"} for field in fields})
     assert r.status_code == 422
     assert [part.split(":")[0] for part in r.json()["detail"].split("; ")] == list(fields)

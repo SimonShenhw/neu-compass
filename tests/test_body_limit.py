@@ -34,6 +34,8 @@ REFUSED = {"detail": "Request body is too large.", "error_type": "payload_too_la
 def test_one_byte_over_is_refused_but_exact_limit_reaches_validation(api_client, path, limit):
     # An empty object lacks required fields on each route. Pad with legal JSON whitespace.
     # 中文：这些接口都要求必填字段，用合法的 JSON 空白把空对象补到上限。
+    # An upload checks the session before the body. 中文：投稿先看登录，再看正文。
+    api_client.app.dependency_overrides[get_current_user_id] = lambda: "u"
     body = b"{}".ljust(limit)
     response = api_client.post(path, content=body + b" ", headers=JSON)
     assert response.status_code == 413 and response.json() == REFUSED

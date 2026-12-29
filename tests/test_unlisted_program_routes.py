@@ -149,7 +149,7 @@ def _events(world, *, capture=False):
 
 
 def test_daily_limit_keeps_only_code(world):
-    world.client.app.dependency_overrides[get_model_budget] = lambda: SimpleNamespace(acquire=lambda: False)
+    world.client.app.dependency_overrides[get_model_budget] = lambda: SimpleNamespace(acquire=lambda user_id: False)
     frames = _events(world)
     assert [f["type"] for f in frames] == ["meta", "error", "done"]
     assert frames[0]["notices"] == [CODE] and frames[1]["error_type"] == "daily_limit"

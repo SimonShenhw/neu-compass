@@ -13,9 +13,10 @@ from api.privacy_text import BACKUP_COPIES, DELETE_WHAT, capture_notice, privacy
 CONTACT = "synthetic.student@northeastern.edu"
 
 
-def page_text(days=90, feedback=True, contact=CONTACT):
+def page_text(days=90, feedback=True, contact=CONTACT, daily=0, burst=None):
     settings = SimpleNamespace(query_log_retention_days=days, answer_feedback_enabled=feedback,
-                               privacy_contact_email=contact)
+                               privacy_contact_email=contact, model_daily_user_limit=daily,
+                               request_guard_user_capacity=burst)
     return "\n".join(f"{heading}: {sentence}" for heading, sentences in privacy_sections(settings) for sentence in sentences)
 
 
@@ -40,6 +41,12 @@ def test_the_page_says_what_a_redacted_row_keeps_and_who_else_sees_what():
     # A24 L1 (pinned in test_api_auth_route.py) and the recheck's NIT-R3. 中文：A24 L1 和复核的 NIT-R3。
     assert "登录只记学校域名和贡献数，不记是谁。" in text and "以及第一次和最近一次登录的时间" in text
     assert "贡献数和登录时间" in DELETE_WHAT
+
+
+def test_the_page_says_when_questions_are_counted_per_account():
+    line = "本站会按账号数次数，用来分名额；数字只放在内存里，不写进数据库和日志"
+    assert line in page_text(daily=30) and line in page_text(burst=6)
+    assert "按账号" not in page_text()
 
 
 def test_the_page_says_how_google_treats_the_paid_api():

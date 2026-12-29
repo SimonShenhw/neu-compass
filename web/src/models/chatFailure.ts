@@ -217,7 +217,27 @@ const conflicts = new Map([
     '「项目」里选的项目和问题里的专业前缀不一致，这个问题还没有回答。请把「项目」改回「不指定」，或者改写问题。',
   ],
 ]);
+export function guestQuotaMessage({
+  status,
+  errorType,
+  retryAfter,
+}: Pick<ChatFailure, 'status' | 'errorType' | 'retryAfter'>): string | null {
+  if (
+    (status === 429 && errorType === 'guest_rate_limited') ||
+    (status === 503 && errorType === 'guest_busy')
+  ) {
+    const delay =
+      retryAfter && Number.isFinite(retryAfter)
+        ? ` ${retryAfter} 秒后`
+        : '稍后';
+    return `没登录的人合用一份名额，这会儿满了。请${delay}再试，或者登录后再问。`;
+  }
+  return null;
+}
+
 export function chatFailureMessage(failure: ChatFailure): string {
+  const guest = guestQuotaMessage(failure);
+  if (guest) return guest;
   const { status, reason, errorType, retryAfter, invalidFields } = failure;
   if (status === 409)
     return (

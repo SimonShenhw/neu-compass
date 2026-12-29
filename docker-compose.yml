@@ -100,6 +100,10 @@ services:
       QUERY_LOG_RETENTION_DAYS: "90"
       # P5: Gemini calls per UTC day (chat answers + HyDE rescues); then /chat streams a fixed notice.
       MODEL_DAILY_CALL_LIMIT: "200"
+      # Guests share one allowance. Each signed-in student has a separate allowance within the site total.
+      # 中文：游客合用一份，登录后每人一份，两者都占全站总数。
+      MODEL_DAILY_GUEST_LIMIT: "60"
+      MODEL_DAILY_USER_LIMIT: "30"
       # P6: 👍/👎 with a per-session opt-in that starts unticked.
       ANSWER_FEEDBACK_ENABLED: "true"
       # P4: GET /privacy (R2a) shows the address on the web's 数据与隐私 page.
@@ -109,12 +113,21 @@ services:
       # since the switch; the beta, which stayed two weeks after it, went in R8 (plan, section 3). Set here, not in
       # .env: compose's environment wins over env_file, so this is what runs.
       WEB_ORIGINS: '["https://compass.neu-compass.me"]'
-      # P5: one process-wide budget for POST /search and /chat (not per user, not a cost quota). Not measured on
-      # the NAS: 4 at once ≈ two chat streams + two searches; burst 20; 0.5/s ≈ 30 a minute site-wide.
+      # P5: search and chat share these limits. Keep eight site tokens and one slot available to members.
+      # 中文：搜索和提问合计，游客不能用掉全站最后八个令牌和最后一个并发位。
       REQUEST_GUARD_ENABLED: "true"
       REQUEST_GUARD_CAPACITY: "20"
       REQUEST_GUARD_REFILL_PER_SECOND: "0.5"
       REQUEST_GUARD_MAX_INFLIGHT: "4"
+      REQUEST_GUARD_GUEST_CAPACITY: "12"
+      REQUEST_GUARD_GUEST_REFILL_PER_SECOND: "0.334"
+      REQUEST_GUARD_GUEST_MAX_INFLIGHT: "3"
+      REQUEST_GUARD_USER_CAPACITY: "6"
+      REQUEST_GUARD_USER_REFILL_PER_SECOND: "0.1"
+      REQUEST_GUARD_USER_MAX_INFLIGHT: "2"
+      # Bound the slot lifetime even if the reader stops consuming the stream.
+      # 中文：即使客户端不再读流，也要按时还位子。
+      REQUEST_GUARD_MAX_SECONDS: "120"
     volumes:
       - ./runtime-data:/data
     devices:
