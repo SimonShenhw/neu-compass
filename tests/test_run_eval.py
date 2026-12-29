@@ -9,6 +9,7 @@ from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from api.routes.common import BLEND_ALPHA, RERANKER_REJECT_THRESHOLD
@@ -270,15 +271,24 @@ def measure(tmp_path, monkeypatch):
     to c-7 in that order; a query is (text, expected ids, sigmoids of c-1 to c-7).
     中文：在真数据库文件上跑命令行，返回它写的 JSON。检索固定按 c-1 到 c-7 返回，重排分由问句写明。"""
     courses = [Course(course_id=c, primary_code=f"DS 700{c[-1]}", primary_name=c) for c in IDS]
-    with closing(sqlite3.connect(tmp_path / "courses.db")) as conn:
+    db = tmp_path / "courses.sqlite"
+    index_dir = tmp_path / "index"
+    monkeypatch.setattr(settings, "sqlite_path", str(db))
+    monkeypatch.setattr(settings, "faiss_index_path", str(index_dir))
+    with closing(sqlite3.connect(db)) as conn:
         conn.row_factory = sqlite3.Row
         conn.executescript(INIT_SQL_PATH.read_text(encoding="utf-8"))
         seed_minimal_corpus(conn)  # "Algo" is an alias of c-cs-5800. 中文：Algo 是它的别名。
+        repo = CourseRepository(conn)
         for course in courses:
-            CourseRepository(conn).insert(course, raw_text=course.course_id)
+            repo.insert(course, raw_text=course.course_id)
+            repo.mark_indexed(course.course_id)
+        indexed = [course.course_id for course in repo.list_by_status("indexed")]
         conn.commit()
+    index = FaissIndex()
+    index.add(FixtureEmbedder().encode(indexed), indexed)
+    index.save(index_dir)
     hits, sigmoids = [SearchHit(course, score) for course, score in zip(courses, RRF)], {}
-    monkeypatch.setattr("rag.index.FaissIndex.load", lambda path: SimpleNamespace(count=7))
     monkeypatch.setattr("rag.embedder.BGEM3Embedder", FixtureEmbedder)
     monkeypatch.setattr("rag.hybrid.HybridRetriever", lambda **kwargs: SimpleNamespace(
         search=lambda query, *, k: hits[:k]))
@@ -290,12 +300,45 @@ def measure(tmp_path, monkeypatch):
         (tmp_path / "set.json").write_text(json.dumps({"queries": [
             {"query_id": q, "query": q, "expected_course_ids": ids} for q, ids, _ in queries]}))
         monkeypatch.chdir(tmp_path)
-        monkeypatch.setattr("sys.argv", ["cli", "--test-set", "set.json", "--db-path", "courses.db",
+        monkeypatch.setattr("sys.argv", ["cli", "--test-set", "set.json",
                                          "--out-json", "out.json", *options])
         assert cli() == 0
         return json.loads(Path("out.json").read_text(encoding="utf-8"))
 
     return run
+
+
+@pytest.mark.usefixtures("measure")
+@pytest.mark.parametrize("cli, options", [
+    (run_eval_cli, ["--mode", "hybrid_with_alias", "--with-rejection"]),
+    (sweep_blend_alpha.cli, []),
+    (sweep_reject_threshold.cli, []),
+])
+def test_db_override_with_stale_index_stops_before_models(
+    cli, options, empty_db, tmp_path, monkeypatch, capsys,
+) -> None:
+    # Only the three seed courses remain in the replacement DB.
+    seed_minimal_corpus(empty_db)
+    empty_db.commit()
+    replacement = tmp_path / "replacement.sqlite"
+    with closing(sqlite3.connect(replacement)) as conn:
+        empty_db.backup(conn)
+    queries = tmp_path / "queries.json"
+    queries.write_text('{"queries": []}', encoding="utf-8")
+    report = tmp_path / "report.json"
+    monkeypatch.setattr(sys, "argv", [
+        "cli", "--db-path", str(replacement), "--test-set", str(queries),
+        "--out-json", str(report), *options,
+    ])
+
+    def unexpected_model(*args, **kwargs):
+        pytest.fail("model loaded before checking the replacement database")
+
+    monkeypatch.setattr("rag.embedder.BGEM3Embedder", unexpected_model)
+    monkeypatch.setattr("rag.reranker.CrossEncoderReranker", unexpected_model)
+    assert cli() == 2
+    assert "db_only=0, index_only=7" in capsys.readouterr().err
+    assert not report.exists()
 
 
 def test_the_default_options_measure_what_search_does_in_production(measure) -> None:
@@ -327,6 +370,8 @@ def test_the_threshold_sweep_counts_kept_questions_the_way_the_site_does(measure
     # On the line is answered; a rejected one still counts. 中文：踩线的放行，拒掉的仍在分母里。
     assert [(row["real_recall_at_5"], row["real_false_rejections"], row["adv_rejections"])
             for row in report["results"]] == [(0.75, 0, 0), (0.75, 0, 1), (0.5, 1, 1)]
+    assert [row["adv_rejection_rate"] for row in report["results"]] == [0, 1, 1]
+    assert [row["real_kept_rate"] for row in report["results"]] == [1, 1, 0.75]
 
 
 @pytest.mark.parametrize("extra, kind", [(0, "soft_fallback"), (2, "pareto")])
@@ -339,6 +384,62 @@ def test_the_blend_sweep_never_buys_rank_with_lost_courses(measure, extra, kind)
     report = measure(sweep_blend_alpha.cli, queries, "--alphas", "1.0,0.0")
     assert [row["recall_at_5"] for row in report["results"]] == [0.3333, 0.6667]
     assert (report["decision"]["kind"], report["decision"]["winner"]["alpha"]) == (kind, 0.0)
+
+
+def test_blend_compromise_uses_best_mrr_and_only_positives_for_recall(measure) -> None:
+    # c-5 ranks fifth and third. Both settings miss the second positive.
+    report = measure(sweep_blend_alpha.cli, [
+        ("found", ["c-5"], RISING), ("miss", ["c-cs-5800"], RISING), ("negative", [], RISING),
+    ], "--alphas", "1.0,0.0")
+    assert [r["category_recall_at_5"]["uncategorized"] for r in report["results"]] == [0.5, 0.5]
+    assert [r["mrr"] for r in report["results"]] == [0.1, 0.1667]
+    assert report["decision"]["kind"] == "compromise"
+    assert report["decision"]["winner"]["alpha"] == 0.0
+
+
+@pytest.mark.parametrize("labels", [[0, 1], [1, 0]])
+def test_auc_gives_half_credit_for_a_tie(labels) -> None:
+    assert calibrate_rejection.auc(np.array([0.5, 0.5]), np.array(labels)) == 0.5
+
+
+def test_auc_is_invariant_to_shuffling_tied_groups() -> None:
+    scores = np.array([0.1, 0.5, 0.5, 0.5, 0.9, 0.9])
+    labels = np.array([0, 1, 0, 1, 1, 0])
+    # Four wins and three ties among nine positive-negative pairs.
+    rng = np.random.default_rng(42)
+    for _ in range(20):
+        order = rng.permutation(len(scores))
+        assert calibrate_rejection.auc(scores[order], labels[order]) == 5.5 / 9
+
+
+def test_auc_without_ties_matches_original_ranks_exactly() -> None:
+    rng = np.random.default_rng(42)
+    for n in (2, 3, 10, 101):
+        scores = rng.permutation(n)
+        labels = np.arange(n) % 2
+        ranks = np.empty(n, dtype=np.float64)
+        ranks[np.argsort(scores)] = np.arange(1, n + 1)
+        pos = labels == 1
+        count = int(pos.sum())
+        previous = (ranks[pos].sum() - count * (count + 1) / 2) / (count * (n - count))
+        assert calibrate_rejection.auc(scores, labels) == previous
+
+
+@pytest.mark.parametrize("labels", [[], [0, 0], [1, 1]])
+def test_auc_without_both_classes_is_undefined(labels) -> None:
+    assert np.isnan(calibrate_rejection.auc(np.zeros(len(labels)), np.array(labels)))
+
+
+def test_calibration_reproduces_archived_auc_from_rows(tmp_path, monkeypatch) -> None:
+    archive = Path(__file__).resolve().parents[1] / "eval" / "rejection_calibration.json"
+    saved = json.loads(archive.read_text(encoding="utf-8"))
+    monkeypatch.setattr(calibrate_rejection, "collect_features", lambda args: saved["rows"])
+    output = tmp_path / "recomputed.json"
+    monkeypatch.setattr(sys, "argv", ["cli", "--out", str(output)])
+    assert calibrate_rejection.cli() == 0
+    report = json.loads(output.read_text(encoding="utf-8"))
+    for key in ("n_fit", "auc_max_sigmoid_only", "auc_full_gate"):
+        assert report[key] == saved[key]
 
 
 def test_the_calibration_table_is_what_the_pasted_gate_would_do(tmp_path, monkeypatch) -> None:
@@ -358,8 +459,12 @@ def test_the_calibration_table_is_what_the_pasted_gate_would_do(tmp_path, monkey
         chances[row["label"]].append(gate.probability(RejectionFeatures(
             row["max_sigmoid"], row["bm25_top"], row["vec_top"], row["code_miss"], row["cjk"])))
     assert sum(chances[1] + chances[0]) == pytest.approx(24, abs=0.5)  # 24 answerable. 中文：24 题能答。
+    assert [line["threshold"] for line in report["threshold_grid"]] == [0.3, 0.4, 0.5, 0.6, 0.7]
     for line in report["threshold_grid"]:
         assert [line["false_reject_answerable"], line["caught_unanswerable"]] == [
             f"{sum(p < line['threshold'] for p in side)}/{len(side)}" for side in chances.values()]
-    wins = [good > bad for good in chances[1] for bad in chances[0]]
+    baseline = {label: [r["max_sigmoid"] for r in rows if r["label"] == label] for label in (1, 0)}
+    pairs = [(good > bad) + 0.5 * (good == bad) for good in baseline[1] for bad in baseline[0]]
+    assert report["auc_max_sigmoid_only"] == round(sum(pairs) / len(pairs), 4)
+    wins = [(good > bad) + 0.5 * (good == bad) for good in chances[1] for bad in chances[0]]
     assert report["auc_full_gate"] == pytest.approx(sum(wins) / len(wins), abs=0.01)

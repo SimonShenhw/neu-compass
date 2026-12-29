@@ -177,4 +177,6 @@ def test_the_cli_scores_each_file_on_its_own(tmp_path, monkeypatch, capsys) -> N
     assert cli() == 0
     out = capsys.readouterr().out
     assert "A=100%" in out and "B=100%" not in out
+    fields = len(_course().model_dump().keys() - IGNORE_FIELDS)
+    assert f"B={(fields - 1) / fields:.0%}" in out
     assert "1 differing field(s)" in out and "reference: A ✓  B ✗" in out
