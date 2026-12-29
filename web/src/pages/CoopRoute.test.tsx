@@ -99,6 +99,35 @@ it('a member’s list is kept under who they are and their count, and goes at lo
   expect(screen.queryByDisplayValue('私有合成草稿')).not.toBeInTheDocument();
 });
 
+it('a late upload receipt cannot sign the student back in after logout', async () => {
+  const upload = held();
+  const api = fakeApi(({ path, method }) => {
+    if (path === '/auth/me') return json(identity(0));
+    if (path === '/auth/logout') return new Response(null, { status: 204 });
+    if (method === 'POST') return upload.response;
+    return json(guest.body);
+  });
+  const client = livePage('/coop', seededQueryClient({ viewer: member(0) }));
+  await fillRequired();
+  await submit();
+  await waitFor(() => expect(api.count('POST', '/coop')).toBe(1));
+  await userEvent.click(
+    within(sidebar()).getByRole('button', { name: '退出登录' }),
+  );
+  await within(sidebar()).findByText('已退出登录。');
+  await act(async () => {
+    upload.answer(json({ ...pending.body, contribution_count: 1 }, 201));
+    await upload.response;
+  });
+  expect(client.getQueryData(meQuery.queryKey)).toEqual({ kind: 'guest' });
+  expect(screen.getByRole('region', { name: '查看权限' })).toHaveTextContent(
+    '你现在是游客',
+  );
+  expect(
+    screen.queryByRole('form', { name: '分享你的 Co-op 经验' }),
+  ).not.toBeInTheDocument();
+});
+
 it('nothing is asked before /auth/me says who is looking', async () => {
   const me = held();
   const api = fakeApi(({ path }) =>
@@ -516,6 +545,24 @@ it('an upload the API refuses with 401 keeps the member, the draft and the form,
   expect(client.getQueryData(meQuery.queryKey)).toEqual(member(0));
   expect(api.count('POST', '/coop')).toBe(1);
   expect(api.count('POST', '/auth/logout')).toBe(0);
+});
+
+it('keeps the draft and level if the upload receipt lacks a contribution count', async () => {
+  const api = fakeApi(({ path, method }) => {
+    if (path === '/auth/me') return json(identity(2));
+    if (method === 'POST')
+      return json({ ...pending.body, contribution_count: undefined }, 201);
+    return json(member2.body);
+  });
+  livePage('/coop', seededQueryClient({ viewer: member(2) }));
+  await fillRequired();
+  await submit();
+  expect(
+    await screen.findByRole('status', { name: '投稿结果' }),
+  ).toHaveTextContent('投稿暂时提交不了，请稍后再试。你填的内容还在。');
+  expect(within(form()).getByLabelText(/^公司/)).toHaveValue('  Example Co.  ');
+  expect(sidebar()).toHaveTextContent('贡献数：2');
+  expect(api.count('POST', '/coop')).toBe(1);
 });
 
 it('a refused field is marked from the API’s answer, whose words never reach the page', async () => {

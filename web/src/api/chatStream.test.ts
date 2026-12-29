@@ -449,6 +449,18 @@ describe('before the stream starts', () => {
     }
   });
 
+  it('reports a disconnect if the confirmation body breaks off', async () => {
+    const body = pipe();
+    const fetch = answerWith(body, { status: 409 });
+    body.push('{"error_type":"conflict",');
+    body.fail(new TypeError('connection lost'));
+    await expect(collect(streamChat(REQUEST))).rejects.toMatchObject({
+      status: 503,
+      errorType: 'transport_error',
+    });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it('no connection is 503 transport_error', async () => {
     vi.stubGlobal(
       'fetch',
