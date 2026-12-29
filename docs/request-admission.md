@@ -78,7 +78,7 @@ IP、代理头、`X-User-Id`、`X-Eval-Run` 都不能换额度。评测流量也
 先查全站，随后查游客或个人。两个上限都允许才计数。即将发起调用就占用，失败也计入。
 离线脚本直接调用模型不经过这里。没有名额时救援保留原检索结果，记录 `rescue.skipped`。
 回答在 `meta` 后发 `daily_limit` 错误事件。检索到的课程照常列出，救援被跳过的问题可能一门也没有。三种提示见 [接口契约](api_contract.md#post-chat)。
-全站耗尽优先，避免提示登录就能继续问。每天第一次因全站用完而拒绝时，
+全站耗尽优先，避免提示登录就能继续问。每个进程每天第一次因全站用完而拒绝时，
 记一条 `model_budget.exhausted`。游客或个人用完不另记，回答那条 `chat.timing` 的 `error_type` 是 `daily_limit`。
 
 UTC 换日时所有计数一起归零。数据库同目录的 `model_budget.json` 以原子替换保存 `day`、`calls`，

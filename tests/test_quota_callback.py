@@ -21,7 +21,9 @@ def fake_client(exchange):
     app.dependency_overrides[get_user_repo] = lambda: SimpleNamespace(
         upsert_login=lambda **fields: SimpleNamespace(**fields, contribution_count=0))
     app.dependency_overrides[get_oauth_exchange_fn] = lambda: exchange
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://example.test")
+    client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://example.test")
+    client.slots = app.state.exchange_slots
+    return client
 
 
 def login(client):
@@ -90,10 +92,10 @@ async def test_fifth_times_out_without_calling_google(monkeypatch):
         try:
             await asyncio.wait_for(full.wait(), 1)
             pending = asyncio.create_task(login(client))
-            threads = anyio.to_thread.current_default_thread_limiter()
-            async with asyncio.timeout(1):  # Its dependencies borrow one for a moment. 中文：依赖会短暂借一个线程。
-                while calls != 4 or threads.borrowed_tokens != 4:
+            async with asyncio.timeout(1):  # Until the fifth stands in the queue. 中文：等第五个真的排上队。
+                while not client.slots._waiters:
                     await asyncio.sleep(.001)
+            assert anyio.to_thread.current_default_thread_limiter().borrowed_tokens == 4
             denied = await asyncio.wait_for(pending, .5)
             assert calls == 4 and denied.status_code == 503
             assert denied.json()["error_type"] == "service_busy"

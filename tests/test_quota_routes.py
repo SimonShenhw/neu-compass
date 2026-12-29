@@ -93,7 +93,7 @@ def test_rescue_and_answer_share_user_without_guard(configured, empty_db, tmp_pa
         assert answer({})["text"] == "answer"
         assert answer({"Authorization": "bad"}) == {
             "type": "error", "error_type": "daily_limit",
-            "detail": "今天免登录的回答次数用完了，检索到的课程照常列出。登录以后还能问；"
+            "detail": "今天免登录的回答次数用完了，检索到的课程照常列出。登录的人每人另有名额；"
                       "要是页面上还显示着你的名字，先刷新网页再登录。",
         }
         for who in ["second", "third"]:

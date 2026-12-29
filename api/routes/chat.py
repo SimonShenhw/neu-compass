@@ -131,7 +131,7 @@ def _daily_detail(reason, budget) -> str:
     if reason is Exhausted.GUEST:
         # The page asks who is signed in only when it loads, so an expired login still shows a name there.
         # 中文：网页只在加载时问现在是谁，登录过期以后名字还在。
-        return ("今天免登录的回答次数用完了，检索到的课程照常列出。登录以后还能问；"
+        return ("今天免登录的回答次数用完了，检索到的课程照常列出。登录的人每人另有名额；"
                 "要是页面上还显示着你的名字，先刷新网页再登录。")
     if reason is Exhausted.USER:
         return (f"你今天的名额用完了（每人每天 {budget.user_limit} 次，有的问题要用两次），检索到的课程照常列出。"
