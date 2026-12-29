@@ -46,6 +46,25 @@ def test_expand_skips_sense_already_in_query() -> None:
     assert out.count("crisis resource management") == 1
 
 
+def test_expand_repeated_acronym_appends_its_meaning_once() -> None:
+    """Keep both mentions and append the full name once. 中文：保留两处缩写，全称只补一次。"""
+    out = expand_query("NLP vs applied NLP", glossary=_GLOSSARY)
+    assert out == "NLP vs applied NLP natural language processing"
+
+
+def test_expand_acronym_touching_chinese_text() -> None:
+    """Students write no spaces around it. 中文：学生打字时，缩写两边一般不加空格。"""
+    out = expand_query("有没有NLP的课", glossary=_GLOSSARY)
+    assert out == "有没有NLP的课 natural language processing"
+
+
+def test_expand_leaves_ordinary_words_alone() -> None:
+    """The catalog's glossary has a DATA entry; "data" in a question is just the word.
+    中文：目录的词表里真有 DATA 这一条，可问句里的 data 只是个普通词。"""
+    glossary = {"DATA": ("digital, analytics, technology, and automation",)}
+    assert expand_query("intro data mining course", glossary=glossary) == "intro data mining course"
+
+
 def test_expand_no_glossary_is_identity() -> None:
     assert expand_query("CRM teams", glossary={}) == "CRM teams"
 
@@ -117,6 +136,10 @@ def test_bm25_from_db_includes_expansion_column(empty_db: sqlite3.Connection) ->
     assert [c for c, _ in corpus.search("interview prep", k=3)] == ["c-1"]
     # ...and the zh keywords are reachable via CJK bigrams.
     assert [c for c, _ in corpus.search("动态规划", k=3)] == ["c-1"]
+    # The last word of the text and the first of the expansion stay two words.
+    # 中文：正文最后一个词和扩展的第一个词不能粘成一个。
+    for word in ("paths", "dynamic"):
+        assert [c for c, _ in corpus.search(word, k=3)] == ["c-1"]
 
 
 def test_bm25_from_db_tolerates_missing_expansion_column() -> None:

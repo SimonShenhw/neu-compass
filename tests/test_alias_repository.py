@@ -319,6 +319,21 @@ def test_resolve_chinese_alias(repo: AliasRepository, course_seed: str) -> None:
     assert repo.resolve("算法课") == ["uuid-cs5800"]
 
 
+@pytest.mark.parametrize("text", ["CS 5800", "CS5800", "cs5800"])
+def test_cross_listing_is_seen_from_both_courses_however_the_code_is_written(
+    text: str, repo: AliasRepository, course_seed: str, empty_db: sqlite3.Connection,
+) -> None:
+    """Only DS 5000 names the other course; a student who took either has taken both.
+    中文：只有 DS 5000 那边写了对方，修过哪一门都算修过另一门。"""
+    CourseRepository(empty_db).insert(Course(
+        course_id="uuid-ds5000", primary_code="DS 5000", primary_name="Algorithms for DS",
+    ))
+    repo.add(_alias("uuid-ds5000", text, AliasType.CROSS_LISTED))
+    assert repo.cross_listed_codes([course_seed, "uuid-ds5000"]) == {
+        course_seed: {"DS 5000"}, "uuid-ds5000": {"CS 5800"},
+    }
+
+
 # === FK cascade ===
 
 def test_aliases_cascade_on_course_delete(

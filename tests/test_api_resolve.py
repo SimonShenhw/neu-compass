@@ -54,6 +54,20 @@ def test_resolve_approved_slang_alias(api_client: TestClient) -> None:
     assert _matches(api_client, "Algo")[0]["course_id"] == "c-cs-5800"
 
 
+def test_resolve_keeps_the_order_the_link_names_its_courses(api_client: TestClient) -> None:
+    """The course page opens the first match. 中文：课程页打开的是第一门，顺序乱了就开错课。"""
+    found = [m["primary_code"] for m in _matches(api_client, "DS-5220 AAI-6600")]
+    assert found == ["DS 5220", "AAI 6600"]
+    schedule = ClassSchedule.model_validate(SCHEDULE)
+    api_client.app.dependency_overrides[get_class_schedule] = lambda: schedule
+    body = api_client.get("/resolve/course", params={"ref": "CS-9998 CS-9999"}).json()
+    assert body["scheduled"]["code"] == "CS 9999"
+    # Both are in the schedule. Link order decides. 中文：两门都在课表里，按链接顺序选。
+    for ref, first in [("CS-9999 INFO-7374", "CS 9999"), ("INFO-7374 CS-9999", "INFO 7374")]:
+        body = api_client.get("/resolve/course", params={"ref": ref}).json()
+        assert body["scheduled"]["code"] == first
+
+
 # === Non-matches are 200 + empty, never 404 ===
 
 

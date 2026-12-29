@@ -47,8 +47,18 @@ from rag.profiling import profiled
 # 不加这个,Python 3 会把 CJK 字符也当作词字符,于是 '那aai' 里 '那' 和
 # 'a' 之间没有边界,导致正则在 '那aai 6640这门课能给我说说吗' 这类中英
 # 混排的自然语言查询里漏掉 'aai 6640'。(双语 NEU 用户经常踩到这个坑。)
-_FULL_CODE_RE = re.compile(r"\b([A-Za-z]{2,4})\s?(\d{4}[A-Za-z]?)\b", re.ASCII)
+CODE_SEPARATOR = r"\s*(?:[-_+‐‑‒–—−]+\s*)?"
+_FULL_CODE_RE = re.compile(r"\b([A-Za-z]{2,4})" + CODE_SEPARATOR + r"(\d{4}[A-Za-z]?)\b", re.ASCII)
 _NUMERIC_CODE_RE = re.compile(r"\b(\d{4})\b", re.ASCII)
+_PROSE_NUMBER_RE = re.compile(r"\b(is|take|for|and|or|vs)\s+(\d{4})\b", re.ASCII | re.IGNORECASE)
+_WIDTH_MAP = {n: n - 0xFEE0 for n in range(0xFF01, 0xFF5F)}
+_WIDTH_MAP[0x3000] = 0x20
+
+
+def fold_code_width(text: str) -> str:
+    """Fold fullwidth ASCII for code lookup only. 中文：仅在识别课号时将全角字符转为半角。"""
+    return text.translate(_WIDTH_MAP)
+
 
 # Cap candidate-text length so we don't try to resolve "the entire essay" against aliases.
 # 中文:限制候选文本长度,避免把"整篇作文"都拿去和别名做匹配。
@@ -95,6 +105,7 @@ def normalize_query_to_course_ids(
     query: str,
     *,
     alias_repo: AliasRepository,
+    allow_prose: bool = True,
 ) -> list[str]:
     """Extract course mentions from a user query and resolve via aliases.
 
@@ -108,16 +119,17 @@ def normalize_query_to_course_ids(
     if not query or not query.strip():
         return []
 
-    candidates = _extract_candidates(query)
+    resolved = {cand: alias_repo.resolve(cand) for cand in _extract_candidates(query)}
+    # In prose, "is 5800" may name IS 5800. Only retry the number after a miss.
+    # 中文：问句里的 is 5800 也可能指 IS 5800，完整号落空后才补查数字。
+    if allow_prose:
+        for word, number in _PROSE_NUMBER_RE.findall(fold_code_width(query)):
+            if word.isupper() or 1900 <= int(number) <= 2099:
+                continue
+            if resolved.get(f"{word.upper()} {number}") == [] and number not in resolved:
+                resolved[number] = alias_repo.resolve(number)
 
-    seen: set[str] = set()
-    result: list[str] = []
-    for cand in candidates:
-        for cid in alias_repo.resolve(cand):
-            if cid not in seen:
-                seen.add(cid)
-                result.append(cid)
-    return result
+    return list(dict.fromkeys(cid for ids in resolved.values() for cid in ids))
 
 
 def _extract_candidates(query: str) -> list[str]:
@@ -142,12 +154,15 @@ def _extract_candidates(query: str) -> list[str]:
 
 def course_code_candidates(query: str) -> list[str]:
     """Full codes and uncovered numbers, in lookup order. 中文：按解析顺序返回完整课号和裸数字。"""
+    query = fold_code_width(query)
     candidates: list[str] = []
     seen: set[str] = set()
+    covered: set[int] = set()
 
     # 1. Full course code patterns
     # 中文:1. 完整课程代码模式
     for m in _FULL_CODE_RE.finditer(query):
+        covered.add(m.start(2))
         normalized = f"{m.group(1).upper()} {m.group(2).upper()}"
         if normalized not in seen:
             seen.add(normalized)
@@ -157,9 +172,7 @@ def course_code_candidates(query: str) -> list[str]:
     # 中文:2. 裸 4 位数字(如果已被完整代码匹配覆盖,则跳过)
     for m in _NUMERIC_CODE_RE.finditer(query):
         num = m.group(0)
-        # Skip if this number was already part of a full-code match
-        # 中文:如果这个数字已经是某个完整代码匹配的一部分,就跳过
-        if any(num in c for c in candidates):
+        if m.start() in covered:
             continue
         if num not in seen:
             seen.add(num)
@@ -220,7 +233,7 @@ def resolve_course_ref(
     # 中文:第 1 层 —— 别名层。先试去分隔符的形式;原始形式作为兜底,
     # 用于那些本身就含连字符的别名。
     for candidate in _ref_candidates(cleaned):
-        ids = normalize_query_to_course_ids(candidate, alias_repo=alias_repo)
+        ids = normalize_query_to_course_ids(candidate, alias_repo=alias_repo, allow_prose=False)
         if ids:
             return ids
     return []
@@ -240,10 +253,12 @@ def _ref_candidates(cleaned: str) -> list[str]:
 
 
 __all__ = [
+    "CODE_SEPARATOR",
     "MAX_COURSE_REF_LEN",
     "MAX_WHOLE_QUERY_LEN",
     "asks_for_alternatives",
     "course_code_candidates",
+    "fold_code_width",
     "normalize_query_to_course_ids",
     "ref_course_codes",
     "resolve_course_ref",

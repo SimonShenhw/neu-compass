@@ -35,6 +35,8 @@ from __future__ import annotations
 
 import re
 
+from rag.rejection import query_has_code_pattern
+
 # Course-code-shaped token = the query names its own course; never treat
 # as a follow-up even if a referent word also appears ("AAI 6620 和这门课
 # 比怎么样" names a NEW course — let retrieval handle it; history still
@@ -93,7 +95,7 @@ def is_followup_query(query: str) -> bool:
     """
     if not query or not query.strip():
         return False
-    if _CODE_RE.search(query):
+    if _CODE_RE.search(query) or query_has_code_pattern(query):
         return False
     return bool(_REFERENT_RE.search(query))
 
