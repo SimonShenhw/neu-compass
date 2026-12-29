@@ -123,6 +123,20 @@ def test_get_course_resolves_program_context_and_prereqs(
     assert body["prerequisites"][0]["primary_name"]  # resolved, non-empty
 
 
+def test_each_prerequisite_keeps_its_own_name_and_requirement(api_client, empty_db):
+    repo = ProgramRepository(empty_db)
+    for key, kind in [("c-aai-6600", "recommended"), ("c-ds-5220", "required")]:
+        repo.upsert_prerequisite(CoursePrerequisite(
+            course_id="c-cs-5800", prereq_course_id=key, requirement=kind,
+        ))
+    empty_db.commit()
+    edges = api_client.get("/course/c-cs-5800").json()["prerequisites"]
+    assert {p["primary_code"]: (p["primary_name"], p["requirement"]) for p in edges} == {
+        "AAI 6600": ("Applied AI", "recommended"),
+        "DS 5220": ("Supervised ML", "required"),
+    }
+
+
 def test_get_course_prereq_codes_include_only_approved_cross_listings(
     api_client: TestClient, empty_db: sqlite3.Connection,
 ) -> None:

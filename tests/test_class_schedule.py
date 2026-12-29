@@ -285,6 +285,9 @@ WEEKLY = {"days": "MR", "begin": "11:45", "end": "13:25", "dates": None}
 
 @pytest.mark.parametrize(("meetings", "expected", "dates"), [
     pytest.param([meets("MR", "1145", "1325")], [WEEKLY], None, id="weekly, all term"),
+    pytest.param([meets("W", "1305", "1355")],
+                 [{"days": "W", "begin": "13:05", "end": "13:55", "dates": None}], None,
+                 id="a recitation starts and ends in the same hour"),
     pytest.param([one_day("S", day) for day in SATURDAYS],
                  [{"days": "S", "begin": "09:00", "end": "17:00", "dates": 8}], ("2027-01-16", "2027-04-24"),
                  id="eight single days are one meeting"),
@@ -661,6 +664,20 @@ def test_courses_with_past_classes_only_do_not_hide_a_short_reading(command):
     assert command()[0] == 1
 
 
+@pytest.mark.parametrize("current", ["202730", "202735"])
+def test_more_registrations_for_one_thesis_cannot_mask_lost_spring_courses(command, current):
+    store(command, courses(10))
+    assert command()[0] == 0
+    before = command.out.read_bytes()
+    store(command, courses(7), "2026-12-21")
+    # Both codes cover spring. Ten registrations now cover eight courses.
+    # 中文：两个代码都属于春季，更新后的十个班只有八门课。
+    thesis = row("CS7990", meets(), term="202735", scheduleTypeDescription="Individual Instruction")
+    store(command, [thesis] * 3)
+    assert command(current)[0] == 1
+    assert command.out.read_bytes() == before
+
+
 def test_a_new_term_may_have_fewer_courses(command):
     store(command, courses(10, "202710"), "2026-09-01")
     assert command("202710")[0] == 0
@@ -775,6 +792,30 @@ def test_a_file_repaired_without_a_new_time_or_size_is_read_again(tmp_path):
     assert reader.read() is not None
 
 
+def test_a_same_size_replacement_on_a_coarse_clock_shows_the_new_term(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    path, fresh = tmp_path / "schedule", tmp_path / "next"
+    path.write_text(schedule_text(2027))
+    fresh.write_text(schedule_text(2028))
+    stat = Path.stat
+
+    def coarse_time(self, *args, **kwargs):
+        info = stat(self, *args, **kwargs)
+        if self != path:
+            return info
+        # The clock misses the change, but these are distinct files.
+        # 中文：两份文件在时钟同一刻写完，文件编号不同。
+        return SimpleNamespace(st_mtime_ns=1, st_ctime_ns=1, st_size=info.st_size,
+                               st_ino=info.st_ino)
+
+    monkeypatch.setattr(Path, "stat", coarse_time)
+    reader = ClassScheduleReader(path)
+    assert reader.read().term.year == 2027
+    fresh.replace(path)
+    assert reader.read().term.year == 2028
+
+
 def test_a_path_that_cannot_be_read_or_is_too_big_is_no_schedule(tmp_path, monkeypatch):
     assert ClassScheduleReader(tmp_path).read() is None  # A folder. 中文：是个文件夹。
     path = tmp_path / "file"
@@ -859,6 +900,20 @@ def test_threads_reading_at_once_parse_the_file_once(tmp_path, monkeypatch):
 def test_a_term_is_over_the_day_after_its_last(today, ended):
     schedule = ClassSchedule.model_validate_json(schedule_text())
     assert reading.schedule_info(schedule, today=today).ended is ended
+
+
+def test_all_sections_count_and_the_latest_one_sets_the_course_end(tmp_path):
+    schedule = built(tmp_path, [
+        row("CS5010"),
+        row("CS5800", meets("M", "0900", "1030", last="05/31/2027"), term="202735"),
+        row("CS5800", meets("W", "1830", "2000", last="06/23/2027"), term="202735"),
+        row("CS5800", meets("F", "1830", "2000", last="06/18/2027"), term="202735"),
+        row("CS5800", meets(), campusDescription="Online", instructionalMethod="OL"),
+    ])
+    offer = reading.course_offer(schedule, "CS 5800")
+    assert (offer.boston, offer.online) == (3, 1)
+    assert [reading.course_schedule(schedule, "CS 5800", None, today=date(2027, 6, day)).ended
+            for day in (1, 23, 24)] == [False, False, True]
 
 
 def test_a_course_is_over_when_its_own_classes_are():

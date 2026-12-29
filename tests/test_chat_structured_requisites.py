@@ -407,6 +407,38 @@ def test_the_evidence_model_refuses_inconsistent_blocks():
 
 # --- prompt -------------------------------------------------------------------------------------
 
+def test_a_comparison_keeps_each_courses_catalog_and_the_whole_rule_after_the_text_cut(empty_db):
+    from db.catalog_source_repository import CatalogSourceRepository
+    from llm.prompts.chat_v4 import build_prompt
+    from scrapers.neu_catalog import CatalogEntry
+
+    codes = [f"CS {5000 + i}" for i in range(70)]
+    clause = " or ".join(codes)
+    first = seeded(empty_db, document(prerequisite=clause))
+    second = seeded(empty_db, course_id="c-cs-6140", primary_code="CS 6140",
+                    primary_name="Machine Learning", prereqs=["CS 5800"])
+    sources = CatalogSourceRepository(empty_db)
+    for record, description in [(first, "Graphs"), (second, "Regression")]:
+        sources.store(record.course_id, sources.snapshot(CatalogEntry(
+            course_code=record.primary_code, course_name=record.primary_name,
+            description=description, catalog_url=CS_PAGE,
+        )))
+    # Retrieval order can differ from the order in which sources were loaded.
+    # 中文：检索顺序和读取材料的顺序可能不同。
+    evidence = build_answer_evidence(empty_db, [first, second])
+    hits = [SearchHit(course=record, score=1) for record in (second, first)]
+    ml, algo = courses_json(build_prompt("CS 6140 vs CS 5800", hits, evidence=evidence))
+    assert (ml["primary_code"], algo["primary_code"]) == ("CS 6140", "CS 5800")
+    assert ml["answer_evidence"]["catalog"]["description"] == "Regression"
+    assert ml["catalog_requisites"]["editions"] == []
+    assert ml["recorded_metadata"]["prereq_codes_and_or_unknown"] == ["CS 5800"]
+    assert algo["answer_evidence"]["catalog"]["description"] == "Graphs"
+    [edition] = algo["catalog_requisites"]["editions"]
+    section = edition["prerequisite"]
+    assert section["clause_truncated"] is True and section["clause_text"] == clause[:CLAUSE_LIMIT]
+    assert section["rule"] == {"any_of": [{"course": code} for code in codes]}
+
+
 def test_the_prompt_gets_the_rule_in_the_words_it_explains(empty_db):
     record = seeded(empty_db, document(corequisite="CS 5010 with a minimum grade of C- (Graduate)"))
     data = projected(record, evidence_for(empty_db, record))
