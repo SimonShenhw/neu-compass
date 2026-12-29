@@ -386,7 +386,7 @@ class OAuthCallbackRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    code: str = Field(min_length=1)
+    code: str = Field(min_length=1, max_length=2048)
     redirect_uri: str | None = None
     # R2a: "cookie" puts the session token in the API's HttpOnly cookie instead of the body (the web front end);
     # "token", the default, returns it in the body (scripts; the Streamlit page until R8). 中文：R2a：cookie 模式把令牌

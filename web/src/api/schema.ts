@@ -129,8 +129,8 @@ export interface paths {
      *
      *     1. `{"type": "meta", "matched_via": "context|alias|program|department|hybrid|empty|rejected", "retrieval_ms": float, "results": [{course_id, primary_code, primary_name, score, answer_evidence}, ...], prompt_version, scope?, plan_context?, notices?}` — emitted first so the client can render evidence bubbles before tokens land. `notices` appears only when non-empty, e.g. `program_schedule_unverified`: a first-semester/foundational question for a family whose version-scoped rules carry no verified schedule was answered from hybrid retrieval instead of a guessed sequence.
      *     2. `{"type": "token", "text": "..."}` — zero or more, model chunks or fixed no-plan text.
-     *     3. `{"type": "error", "error_type": "upstream_error|no_answer|internal_error|daily_limit", "detail": "..."}` — only on stream failure, or `daily_limit` instead of tokens when today's model calls are used up (`MODEL_DAILY_CALL_LIMIT`). `detail` is fixed text, never the exception; the server log line carries the same `x-request-id`.
-     *     4. `{"type": "done", "feedback": {answer_id, answer_sha256, feedback_token}}` — always last; feedback is optional and issued only after a complete, non-empty answer and successful private storage. Never in meta. Receipt authorizes only this answer's latest vote via `POST /feedback`.
+     *     3. `{"type": "error", "error_type": "upstream_error|no_answer|internal_error|daily_limit", "detail": "..."}` — only on stream failure, or `daily_limit` instead of tokens when the site, guest or personal UTC-day allowance is exhausted. `detail` is server-defined text, never the exception; the server log line carries the same `x-request-id`.
+     *     4. `{"type": "done", "feedback": {answer_id, answer_sha256, feedback_token}}` — last unless interrupted (including the guard deadline). Feedback is optional and issued only after a complete, non-empty answer and successful private storage. Never in meta. Receipt authorizes only this answer's latest vote via `POST /feedback`.
      *
      *     Context, exact aliases, and program shortcuts apply explicit filters before top-k. Hybrid candidates use the same reranker/rejection policy as `/search`, including queries with a program prefix. Answer evidence distinguishes archived catalog snapshots, extracted field quotes, unverified provenance and explicit data gaps; it is not a live catalog verification.
      */
@@ -186,7 +186,7 @@ export interface paths {
     put?: never;
     /**
      * Collect a private Co-op submission for review
-     * @description Authenticated uploads are accepted into a PRIVATE pending queue, not published. A curator must supply reviewed/redacted content; publication requires at least two distinct authenticated contributors with the same company/role/term. Seeds and repeat submissions cannot establish this threshold. Contribution credit is awarded only once per contributor/reviewed group at publication. Retries return the existing submission without replacing its content. 'accepted' means stored, NOT publicly visible; 'status' reports the review state. visibility_level is content-derived; contributor identity comes from a signed Bearer session.
+     * @description Authenticated uploads are accepted into a PRIVATE pending queue, not published. A curator must supply reviewed/redacted content; publication requires at least two distinct authenticated contributors with the same company/role/term. Seeds and repeat submissions cannot establish this threshold. Contribution credit is awarded only once per contributor/reviewed group at publication. Retries return the existing submission without replacing its content. 'accepted' means stored, NOT publicly visible; 'status' reports the review state. visibility_level is content-derived; a signed Bearer or cookie session is checked before parsing JSON.
      */
     post: operations['upload_coop_coop_post'];
     delete?: never;
@@ -2566,6 +2566,15 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description No Google exchange slot within 5s (service_busy, Retry-After). */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
     };
   };
   delete_account_auth_delete_account_post: {
@@ -2740,6 +2749,33 @@ export interface operations {
       };
       /** @description Invalid request or unoffered scope choice. */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Rate limit (guest_rate_limited or rate_limited). Retry-After. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Busy (guest_busy or service_busy) or service_unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Guard deadline before response start (request_timeout). */
+      504: {
         headers: {
           [name: string]: unknown;
         };
@@ -3282,6 +3318,33 @@ export interface operations {
       };
       /** @description Invalid request or unoffered scope choice. */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Rate limit (guest_rate_limited or rate_limited). Retry-After. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Busy (guest_busy or service_busy) or service_unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Guard deadline before response start (request_timeout). */
+      504: {
         headers: {
           [name: string]: unknown;
         };

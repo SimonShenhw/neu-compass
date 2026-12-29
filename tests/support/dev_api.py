@@ -293,7 +293,7 @@ def chat_stream(prompt: str) -> Iterator[str]:
 class UsedUp:
     """Today's model calls are used up (batch T). 中文：今天的模型次数已经用完。"""
 
-    def acquire(self) -> bool:
+    def acquire(self, user_id: str | None = None) -> bool:
         return False
 
 

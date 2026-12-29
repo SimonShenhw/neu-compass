@@ -32,10 +32,13 @@ exchange_code_for_token 调用。本路由信任它返回的身份信息。
 
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated, Any, Callable
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import JSONResponse
 
 from api.dependencies import (
     DbConn,
@@ -52,7 +55,7 @@ from api.models import (
     OAuthCallbackResponse,
 )
 from api.csrf import from_web_origin, refusal
-from api.exceptions import oauth_rejection_response
+from api.exceptions import ErrorResponse, oauth_rejection_response
 from api.session_cookie import (
     COOKIE_NAME,
     expire_session_cookie,
@@ -67,6 +70,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 log = structlog.get_logger("neu_compass.auth")
 
+EXCHANGE_WAIT_SECONDS = 5
 REDIRECT_URI_REFUSED = "redirect_uri must be the web front end's own address."
 
 
@@ -111,6 +115,7 @@ def web_redirect_uris() -> set[str]:
     ),
     responses={
         200: {"description": "OAuth round-trip succeeded; user persisted."},
+        503: {"model": ErrorResponse, "description": "No Google exchange slot within 5s (service_busy, Retry-After)."},
         401: {
             "description": (
                 "Code exchange failed, JWT invalid, or email domain not in "
@@ -125,7 +130,7 @@ def web_redirect_uris() -> set[str]:
                              "`Origin` followed by `/`."},
     },
 )
-def oauth_callback(
+async def oauth_callback(
     req: OAuthCallbackRequest,
     request: Request,
     conn: DbConn,
@@ -136,12 +141,6 @@ def oauth_callback(
         Depends(get_oauth_exchange_fn),
     ],
 ) -> OAuthCallbackResponse | Response:
-    # Sync `def`: exchange_fn does a blocking httpx POST to Google (up to 10s
-    # timeout). As `async def` that held the event loop hostage; threadpool
-    # execution keeps the API responsive during a slow Google round-trip.
-    # 中文：同步 def —— exchange_fn 会对 Google 发起阻塞的 httpx POST
-    # （超时上限 10s）。若写成 `async def` 会把事件循环困住；线程池执行能
-    # 让 API 在 Google 响应慢时依然保持响应能力。
     from config import settings  # noqa: PLC0415
 
     # R2a: only the web front end may log a browser in with the cookie, cookie or not; checked before the code reaches
@@ -154,16 +153,30 @@ def oauth_callback(
     # 在 code 交给 Google 之前查。
     if req.session == "cookie" and req.redirect_uri is not None and req.redirect_uri != f"{request.headers['origin']}/":
         raise HTTPException(status_code=422, detail=REDIRECT_URI_REFUSED)
+    # Only Google work occupies a slot. Waiting callers must leave the worker pool free.
+    # 中文：只有访问 Google 才占位，排队时把线程留给其他接口。
+    slots = request.app.state.exchange_slots
     try:
-        identity = exchange_fn(
-            req.code,
-            redirect_uri=req.redirect_uri,
-        )
+        async with asyncio.timeout(EXCHANGE_WAIT_SECONDS):
+            await slots.acquire()
+    except TimeoutError:
+        return JSONResponse(status_code=503, headers={"Retry-After": "1", "Cache-Control": "no-store"},
+                            content={"status_code": 503, "error_type": "service_busy",
+                                     "detail": "Service busy. Retry manually later."})
+    try:
+        identity = await run_in_threadpool(exchange_fn, req.code, redirect_uri=req.redirect_uri)
     except OAuthError as e:
         log.info("auth.callback.rejected", **e.log_fields(), **safe_error_fields(e))
         # R2b: the 401 says which of the stable reasons, so the front end can tell the student. 中文：401 说出是哪种原因。
         return oauth_rejection_response(e)
+    finally:
+        slots.release()
 
+    return await run_in_threadpool(_finish_login, identity, req, conn, response, user_repo)
+
+
+def _finish_login(identity: dict[str, Any], req: OAuthCallbackRequest, conn: DbConn,
+                  response: Response, user_repo: UserRepository) -> OAuthCallbackResponse | Response:
     email = identity["email"]
     domain = email.partition("@")[2].lower()
     try:

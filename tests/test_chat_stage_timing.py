@@ -207,7 +207,7 @@ def test_the_daily_limit_ends_before_the_first_token_without_calling_the_model(a
     called = []
 
     class NoPlaceLeft:
-        def acquire(self) -> bool:
+        def acquire(self, user_id: str | None = None) -> bool:
             return False
 
     _model(api_client, lambda prompt: called.append(prompt) or iter(["unused"]))
@@ -286,7 +286,7 @@ def test_the_daily_limit_answer_still_logs_retrieval_and_writes_its_query_log(ap
     _clock(monkeypatch)
 
     class NoPlaceLeft:
-        def acquire(self) -> bool:
+        def acquire(self, user_id: str | None = None) -> bool:
             return False
 
     _model(api_client, lambda prompt: iter(["unused"]))

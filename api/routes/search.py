@@ -127,6 +127,9 @@ def _elapsed_ms(started: float) -> float:
     responses={
         404: {"model": ErrorResponse, "description": "Selected program_id not found."},
         409: SCOPE_CONFLICT_RESPONSE,
+        429: {"model": ErrorResponse, "description": "Rate limit (guest_rate_limited or rate_limited). Retry-After."},
+        503: {"model": ErrorResponse, "description": "Busy (guest_busy or service_busy) or service_unavailable."},
+        504: {"model": ErrorResponse, "description": "Guard deadline before response start (request_timeout)."},
         200: {
             "description": (
                 "Search resolved. `matched_via` ∈ {alias, hybrid, program, department, empty, "

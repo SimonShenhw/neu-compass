@@ -25,6 +25,8 @@ from structlog.testing import capture_logs
 
 from api.exceptions import ChatConflict, register_exception_handlers
 from api.google_oauth import OAuthError
+from api.session_tokens import issue_session_token
+from config import settings
 from db.repository import CourseNotFound
 from llm.gemini_client import GeminiError
 
@@ -307,11 +309,13 @@ def test_the_rest_is_counted_only_when_there_is_one(api_client, wrong, tail) -> 
     assert parts[10:] == ([tail] if tail else [])
 
 
-def test_all_of_a_forms_wrong_fields_are_still_named(api_client) -> None:
+def test_all_of_a_forms_wrong_fields_are_still_named(api_client, monkeypatch) -> None:
     """The Co-op form marks its fields from this text; it has nine. 中文：投稿表单照这段话标出填错的栏，一共九栏。"""
     fields = ("company", "role", "coop_term", "industry", "duration_months", "related_courses",
               "interview_summary", "technical_questions", "salary_range_usd")
-    r = api_client.post("/coop", json={field: {"not": "text"} for field in fields})
+    monkeypatch.setattr(settings, "session_secret", "synthetic")  # The session is checked first. 中文：先看登录。
+    signed_in = {"Authorization": "Bearer " + issue_session_token("u", "u@husky.neu.edu")}
+    r = api_client.post("/coop", json={field: {"not": "text"} for field in fields}, headers=signed_in)
     assert r.status_code == 422
     assert [part.split(":")[0] for part in r.json()["detail"].split("; ")] == list(fields)
 

@@ -2624,6 +2624,7 @@
         "description": "Body for POST /auth/callback: the `code` query param Google sent the\nbrowser back with.\nPOST /auth/callback 的请求体：Google 把浏览器送回来时带的 `code` 查询参数。",
         "properties": {
           "code": {
+            "maxLength": 2048,
             "minLength": 1,
             "title": "Code",
             "type": "string"
@@ -5005,6 +5006,16 @@
           },
           "422": {
             "description": "The body is malformed, or the cookie mode's `redirect_uri` is not the request's own `Origin` followed by `/`."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No Google exchange slot within 5s (service_busy, Retry-After)."
           }
         },
         "summary": "Google OAuth code → JWT verify → user upsert",
@@ -5155,7 +5166,7 @@
     },
     "/chat": {
       "post": {
-        "description": "Streams a grounded answer or a fixed notice when no program plan is available.\n\n**Wire format**: `application/x-ndjson` — one JSON object per newline. Object types in order:\n\n1. `{\"type\": \"meta\", \"matched_via\": \"context|alias|program|department|hybrid|empty|rejected\", \"retrieval_ms\": float, \"results\": [{course_id, primary_code, primary_name, score, answer_evidence}, ...], prompt_version, scope?, plan_context?, notices?}` — emitted first so the client can render evidence bubbles before tokens land. `notices` appears only when non-empty, e.g. `program_schedule_unverified`: a first-semester/foundational question for a family whose version-scoped rules carry no verified schedule was answered from hybrid retrieval instead of a guessed sequence.\n2. `{\"type\": \"token\", \"text\": \"...\"}` — zero or more, model chunks or fixed no-plan text.\n3. `{\"type\": \"error\", \"error_type\": \"upstream_error|no_answer|internal_error|daily_limit\", \"detail\": \"...\"}` — only on stream failure, or `daily_limit` instead of tokens when today's model calls are used up (`MODEL_DAILY_CALL_LIMIT`). `detail` is fixed text, never the exception; the server log line carries the same `x-request-id`.\n4. `{\"type\": \"done\", \"feedback\": {answer_id, answer_sha256, feedback_token}}` — always last; feedback is optional and issued only after a complete, non-empty answer and successful private storage. Never in meta. Receipt authorizes only this answer's latest vote via `POST /feedback`.\n\nContext, exact aliases, and program shortcuts apply explicit filters before top-k. Hybrid candidates use the same reranker/rejection policy as `/search`, including queries with a program prefix. Answer evidence distinguishes archived catalog snapshots, extracted field quotes, unverified provenance and explicit data gaps; it is not a live catalog verification.",
+        "description": "Streams a grounded answer or a fixed notice when no program plan is available.\n\n**Wire format**: `application/x-ndjson` — one JSON object per newline. Object types in order:\n\n1. `{\"type\": \"meta\", \"matched_via\": \"context|alias|program|department|hybrid|empty|rejected\", \"retrieval_ms\": float, \"results\": [{course_id, primary_code, primary_name, score, answer_evidence}, ...], prompt_version, scope?, plan_context?, notices?}` — emitted first so the client can render evidence bubbles before tokens land. `notices` appears only when non-empty, e.g. `program_schedule_unverified`: a first-semester/foundational question for a family whose version-scoped rules carry no verified schedule was answered from hybrid retrieval instead of a guessed sequence.\n2. `{\"type\": \"token\", \"text\": \"...\"}` — zero or more, model chunks or fixed no-plan text.\n3. `{\"type\": \"error\", \"error_type\": \"upstream_error|no_answer|internal_error|daily_limit\", \"detail\": \"...\"}` — only on stream failure, or `daily_limit` instead of tokens when the site, guest or personal UTC-day allowance is exhausted. `detail` is server-defined text, never the exception; the server log line carries the same `x-request-id`.\n4. `{\"type\": \"done\", \"feedback\": {answer_id, answer_sha256, feedback_token}}` — last unless interrupted (including the guard deadline). Feedback is optional and issued only after a complete, non-empty answer and successful private storage. Never in meta. Receipt authorizes only this answer's latest vote via `POST /feedback`.\n\nContext, exact aliases, and program shortcuts apply explicit filters before top-k. Hybrid candidates use the same reranker/rejection policy as `/search`, including queries with a program prefix. Answer evidence distinguishes archived catalog snapshots, extracted field quotes, unverified provenance and explicit data gaps; it is not a live catalog verification.",
         "operationId": "chat_chat_post",
         "parameters": [
           {
@@ -5224,6 +5235,36 @@
               }
             },
             "description": "Invalid request or unoffered scope choice."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limit (guest_rate_limited or rate_limited). Retry-After."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Busy (guest_busy or service_busy) or service_unavailable."
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Guard deadline before response start (request_timeout)."
           }
         },
         "summary": "Streamed grounded course advisor (NDJSON)",
@@ -5280,7 +5321,7 @@
         ]
       },
       "post": {
-        "description": "Authenticated uploads are accepted into a PRIVATE pending queue, not published. A curator must supply reviewed/redacted content; publication requires at least two distinct authenticated contributors with the same company/role/term. Seeds and repeat submissions cannot establish this threshold. Contribution credit is awarded only once per contributor/reviewed group at publication. Retries return the existing submission without replacing its content. 'accepted' means stored, NOT publicly visible; 'status' reports the review state. visibility_level is content-derived; contributor identity comes from a signed Bearer session.",
+        "description": "Authenticated uploads are accepted into a PRIVATE pending queue, not published. A curator must supply reviewed/redacted content; publication requires at least two distinct authenticated contributors with the same company/role/term. Seeds and repeat submissions cannot establish this threshold. Contribution credit is awarded only once per contributor/reviewed group at publication. Retries return the existing submission without replacing its content. 'accepted' means stored, NOT publicly visible; 'status' reports the review state. visibility_level is content-derived; a signed Bearer or cookie session is checked before parsing JSON.",
         "operationId": "upload_coop_coop_post",
         "requestBody": {
           "content": {
@@ -5945,6 +5986,36 @@
               }
             },
             "description": "Invalid request or unoffered scope choice."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limit (guest_rate_limited or rate_limited). Retry-After."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Busy (guest_busy or service_busy) or service_unavailable."
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Guard deadline before response start (request_timeout)."
           }
         },
         "summary": "Course search (alias → hybrid → rerank+blend+reject)",

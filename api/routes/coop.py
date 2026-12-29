@@ -9,7 +9,8 @@ import uuid
 from typing import Annotated
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.routing import APIRoute
 
 from api.dependencies import DbConn, get_coop_repo, get_coop_submission_repo, get_current_user_id, get_user_repo
 from api.models import CoopOut, CoopUploadRequest, CoopUploadResponse
@@ -18,7 +19,30 @@ from db.coop_submission_repository import MAX_PENDING_PER_USER, CoopSubmissionRe
 from db.user_repository import UserRepository
 from schemas.coop import CoopExperience, derive_visibility
 
-router = APIRouter(prefix="/coop", tags=["coop"])
+
+class _UploadRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+        if "POST" not in self.methods:
+            return handler
+
+        async def authenticated(request: Request):
+            # FastAPI parses JSON before resolving Depends, even for a required session.
+            # 中文：FastAPI 解析 JSON 早于依赖注入，所以必须在路由处理器之前验证会话。
+            x_user_id = get_current_user_id(request)
+            if not x_user_id:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Authentication required: log in and send "
+                           "Authorization: Bearer <session_token> (ADR-0021)",
+                )
+            request.state.contributor = x_user_id
+            return await handler(request)
+
+        return authenticated
+
+
+router = APIRouter(prefix="/coop", tags=["coop"], route_class=_UploadRoute)
 log = structlog.get_logger("neu_compass.coop")
 
 
@@ -41,7 +65,7 @@ def _derive_visibility(req: CoopUploadRequest) -> int:
         "Contribution credit is awarded only once per contributor/reviewed group at publication. "
         "Retries return the existing submission without replacing its content. "
         "'accepted' means stored, NOT publicly visible; 'status' reports the review state. "
-        "visibility_level is content-derived; contributor identity comes from a signed Bearer session."
+        "visibility_level is content-derived; a signed Bearer or cookie session is checked before parsing JSON."
     ),
     responses={
         201: {"description": "Private submission stored, or existing submission returned."},
@@ -55,14 +79,9 @@ def upload_coop(
     req: CoopUploadRequest, conn: DbConn,
     submissions: Annotated[CoopSubmissionRepository, Depends(get_coop_submission_repo)],
     user_repo: Annotated[UserRepository, Depends(get_user_repo)],
-    x_user_id: Annotated[str | None, Depends(get_current_user_id)] = None,
+    request: Request,
 ) -> CoopUploadResponse:
-    if not x_user_id:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication required: log in and send "
-                   "Authorization: Bearer <session_token> (ADR-0021)",
-        )
+    x_user_id = request.state.contributor
     # A signed token can outlive its user row (7-day max_age vs. account
     # deletion); without this check the contributor_user_id FK fails as a
     # 500. Same 401 contract as /auth/me — the client clears its session.

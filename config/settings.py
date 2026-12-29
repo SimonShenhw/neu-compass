@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -88,6 +88,8 @@ class Settings(BaseSettings):
     # default; compose sets 200). 中文：每个 UTC 日允许的 Gemini 调用次数（聊天回答和 HyDE 救援；T 批，P5；
     # 0 为不限，是代码默认；compose 设 200）。
     model_daily_call_limit: int = Field(default=0, ge=0, le=100_000)
+    model_daily_guest_limit: int = Field(default=0, ge=0, le=100_000)
+    model_daily_user_limit: int = Field(default=0, ge=0, le=100_000)
 
     # Shown on the 数据与隐私 page for questions and deletion requests (batch T, P4); unset hides the line.
     # 中文：「数据与隐私」页上用于提问和删除请求的联系邮箱（T 批，P4）；不设就不显示这一行。
@@ -102,21 +104,43 @@ class Settings(BaseSettings):
             return None
         return value
 
-    @field_validator('query_log_retention_days', 'model_daily_call_limit', mode='before')
+    @field_validator('query_log_retention_days', 'model_daily_call_limit',
+                     'model_daily_guest_limit', 'model_daily_user_limit', mode='before')
     @classmethod
     def days_and_limits_are_not_booleans(cls, value):
         if isinstance(value, bool):  # True would mean one. 中文：True 会被当成 1。
             raise ValueError('invalid_whole_number_setting')
         return value
 
-    # Single-process search/chat admission, OFF until target/capacity review.
-    # 中文：仅单进程总量保护，默认关闭；不是身份／多 worker／费用配额。
+    # The two local policies can be enabled independently. A partial policy should never silently use defaults.
+    # 中文：游客和个人两级可分别启用，缺项不能悄悄用默认值补上。
     request_guard_enabled: bool = False
     request_guard_capacity: int = Field(default=8, ge=1, le=10_000)
     request_guard_refill_per_second: float = Field(default=1., ge=.01, le=1000., allow_inf_nan=False)
     request_guard_max_inflight: int = Field(default=2, ge=1, le=100)
+    request_guard_max_seconds: float = Field(default=0, ge=0, allow_inf_nan=False)
+    request_guard_guest_capacity: int | None = Field(default=None, ge=1, le=10_000)
+    request_guard_guest_refill_per_second: float | None = Field(default=None, ge=.01, le=1000, allow_inf_nan=False)
+    request_guard_guest_max_inflight: int | None = Field(default=None, ge=1, le=100)
+    request_guard_user_capacity: int | None = Field(default=None, ge=1, le=10_000)
+    request_guard_user_refill_per_second: float | None = Field(default=None, ge=.01, le=1000, allow_inf_nan=False)
+    request_guard_user_max_inflight: int | None = Field(default=None, ge=1, le=100)
 
-    @field_validator('request_guard_capacity', 'request_guard_refill_per_second',
+    @model_validator(mode='after')
+    def complete_guard_policies(self):
+        missing = []
+        for tier in ('guest', 'user'):
+            keys = [f'request_guard_{tier}_{key}' for key in ('capacity', 'refill_per_second', 'max_inflight')]
+            if any(getattr(self, key) is not None for key in keys):
+                missing.extend(key.upper() for key in keys if getattr(self, key) is None)
+        if missing:
+            raise ValueError('Missing request guard settings: ' + ', '.join(missing))
+        return self
+
+    @field_validator('request_guard_guest_capacity', 'request_guard_guest_refill_per_second',
+                     'request_guard_guest_max_inflight', 'request_guard_user_capacity',
+                     'request_guard_user_refill_per_second', 'request_guard_user_max_inflight',
+                     'request_guard_max_seconds', 'request_guard_capacity', 'request_guard_refill_per_second',
                      'request_guard_max_inflight', mode='before')
     @classmethod
     def guard_numbers_are_not_booleans(cls, value):

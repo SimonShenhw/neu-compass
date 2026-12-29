@@ -53,11 +53,14 @@ def privacy_sections(settings: Any) -> list[tuple[str, list[str]]]:
     days = settings.query_log_retention_days
     feedback = settings.answer_feedback_enabled is True
     contact = settings.privacy_contact_email
+    per_account = settings.model_daily_user_limit or settings.request_guard_user_capacity
     kept = [
         "你每次搜索和提问的原文，会存进不公开的查询日志。日志不和你的账号关联：登录了也不记是谁问的。",
         (f"原文保存 {days} 天，到期以后换成一段带密钥的哈希；那一行还留着时间、搜到的课程和检索方式，用来统计。" if days
          else "目前没有自动清理提问原文。"),
         "运行日志里，提问只记带密钥的哈希和长度，不记原文；登录只记学校域名和贡献数，不记是谁。",
+        *(["登录以后搜索和提问，本站会按账号数次数，用来分名额；数字只放在内存里，不写进数据库和日志，每天清零，网站重启也清零。"]
+          if per_account else []),
         ("回答由 Google 的 Gemini 生成：你的问题、这次对话最近几轮和检索到的课程信息会发给 Gemini。"
          "个别搜索在判断要不要放弃时，也会把问题发给 Gemini 再确认一次。"
          # The user confirmed a paid key on 10-21; the Gemini API terms say how Google treats paid traffic. A free key

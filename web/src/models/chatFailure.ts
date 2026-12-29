@@ -217,7 +217,28 @@ const conflicts = new Map([
     '「项目」里选的项目和问题里的专业前缀不一致，这个问题还没有回答。请把「项目」改回「不指定」，或者改写问题。',
   ],
 ]);
+function guestQuotaMessage({
+  status,
+  errorType,
+  retryAfter,
+}: Pick<ChatFailure, 'status' | 'errorType' | 'retryAfter'>): string | null {
+  if (
+    (status === 429 && errorType === 'guest_rate_limited') ||
+    (status === 503 && errorType === 'guest_busy')
+  ) {
+    const delay =
+      retryAfter && Number.isFinite(retryAfter)
+        ? ` ${retryAfter} 秒后`
+        : '稍后';
+    // The page asks who is signed in only when it loads, so an expired login still shows a name there.
+    return `没登录的人合用一份名额，这会儿满了。请${delay}再试，或者登录后再问；要是页面上还显示着你的名字，先刷新网页再登录。`;
+  }
+  return null;
+}
+
 export function chatFailureMessage(failure: ChatFailure): string {
+  const guest = guestQuotaMessage(failure);
+  if (guest) return guest;
   const { status, reason, errorType, retryAfter, invalidFields } = failure;
   if (status === 409)
     return (

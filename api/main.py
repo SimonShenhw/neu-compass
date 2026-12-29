@@ -33,15 +33,19 @@ tests populate app.state with fakes manually. See tests/_api_helpers.py.
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator
 
+import anyio
+import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.admission import AdmissionGuard, AdmissionMiddleware, AdmissionPolicy
 from api.body_limit import BodyLimitMiddleware
 from api.csrf import MARKER_HEADER, CsrfMiddleware
+from api.dependencies import quota_user
 from api.exceptions import register_exception_handlers
 from api.logging import RequestLogMiddleware, configure_logging
 from api.private_cache import PrivateCacheMiddleware
@@ -378,6 +382,14 @@ def _build_openvino_stack(log: Any) -> tuple[Any, Any]:
     return embedder, reranker
 
 
+@asynccontextmanager
+async def _worker_timeout(deadline):
+    # Let a synchronous worker return before FastAPI closes its dependencies (including its connection).
+    # 中文：让同步工作线程先返回，FastAPI 再关闭它用的依赖和数据库连接。
+    with anyio.CancelScope(deadline=deadline):
+        yield
+
+
 def create_app(*, run_startup: bool = True, admission_guard: AdmissionGuard | None = None) -> FastAPI:
     """Build the FastAPI app. `run_startup=False` skips lifespan for tests
     that populate app.state with fakes.
@@ -396,18 +408,31 @@ def create_app(*, run_startup: bool = True, admission_guard: AdmissionGuard | No
         strict_content_type=True,
     )
 
-    # R2a, innermost: answers that depend on who is asking get `Cache-Control: private, no-store`.
-    # 中文：R2a，放在最里面：按身份不同的回答加上 `Cache-Control: private, no-store`。
-    app.add_middleware(PrivateCacheMiddleware)
+    app.state.exchange_slots = asyncio.Semaphore(4)
     if admission_guard is None and settings.request_guard_enabled:
+        guest = user = None
+        if settings.request_guard_guest_capacity is not None:
+            guest = AdmissionPolicy(settings.request_guard_guest_capacity,
+                                    settings.request_guard_guest_refill_per_second,
+                                    settings.request_guard_guest_max_inflight)
+        if settings.request_guard_user_capacity is not None:
+            user = AdmissionPolicy(settings.request_guard_user_capacity,
+                                   settings.request_guard_user_refill_per_second,
+                                   settings.request_guard_user_max_inflight)
         admission_guard = AdmissionGuard(AdmissionPolicy(
             capacity=settings.request_guard_capacity,
             refill_per_second=settings.request_guard_refill_per_second,
             max_inflight=settings.request_guard_max_inflight,
-        ))
+        ), guest_policy=guest, user_policy=user)
     app.state.admission_guard = admission_guard
     if admission_guard is not None:
-        app.add_middleware(AdmissionMiddleware, guard=admission_guard)
+        app.add_middleware(AdmissionMiddleware, guard=admission_guard,
+                           identify=quota_user if admission_guard.split else None,
+                           max_seconds=settings.request_guard_max_seconds, timeout_at=_worker_timeout,
+                           logger=structlog.get_logger("neu_compass.admission"))
+    # Quota denials can depend on the session just as much as a successful answer.
+    # 中文：按身份拒绝的响应和正常回答一样都不能进共享缓存。
+    app.add_middleware(PrivateCacheMiddleware)
     # R2a: a write that carries the session cookie must come from WEB_ORIGINS. Outside the guard, so a refused request
     # takes no place. 中文：带会话 cookie 的写请求必须来自 WEB_ORIGINS；放在门禁外面，被拒的请求不占名额。
     app.add_middleware(CsrfMiddleware, origins=tuple(settings.web_origins))

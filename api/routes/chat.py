@@ -20,12 +20,12 @@ Wire format: NDJSON. One JSON object per line, chunks of:
   {"type": "token", "text": "..."}     (zero or more)
   {"type": "error", "error_type": "upstream_error|no_answer|internal_error|daily_limit", "detail": "..."}
                                        (only on stream failure, or daily_limit instead of tokens when
-                                        today's model calls are used up; fixed text, never the exception)
-  {"type": "done", "feedback": {...}}  (optional receipt, always last)
+                                        a site, guest or account allowance is exhausted)
+  {"type": "done", "feedback": {...}}  (optional receipt, omitted on timeout)
 
 线路格式：NDJSON。每行一个 JSON 对象，依次是：meta（携带 matched_via 与
 results，供前端先渲染证据）、零到多个 token（逐字输出的文本片段）、
-可选的 error（流失败时出现；detail 是固定文字，从不带异常原文）、以及总是最后出现的 done。
+可选的 error（流失败或每日名额用尽，detail 不带异常原文）、以及正常结束时最后出现的 done。超时不补 done。
 done.feedback 仅在服务端启用、本请求明确允许保存、完整非空回答及关联存储
 都成功时出现；凭证不放入 meta。默认不新增完整回答保存，原查询日志仍记录。
 
@@ -58,6 +58,7 @@ from api.dependencies import (
     get_model_budget,
     get_program_repo,
     get_reranker,
+    quota_user,
 )
 from api.eval_marker import eval_user_id
 from api.exceptions import ErrorResponse
@@ -84,6 +85,7 @@ from api.routes.common import (
     log_query,
     rerank_with_gate_and_rescue,
 )
+from api.model_budget import Exhausted
 from config import settings
 from db.alias_repository import AliasRepository
 from db.program_repository import ProgramAmbiguous, ProgramRepository
@@ -125,8 +127,20 @@ STREAM_ERROR_DETAIL = {
 _NO_ANSWER_KINDS = frozenset({"empty_stream", "empty_response"})
 
 
-def _stream_error_event(error_type: str) -> bytes:
-    payload = {"type": "error", "error_type": error_type, "detail": STREAM_ERROR_DETAIL[error_type]}
+def _daily_detail(reason, budget) -> str:
+    if reason is Exhausted.GUEST:
+        # The page asks who is signed in only when it loads, so an expired login still shows a name there.
+        # 中文：网页只在加载时问现在是谁，登录过期以后名字还在。
+        return ("今天免登录的回答次数用完了，检索到的课程照常列出。登录的人每人另有名额；"
+                "要是页面上还显示着你的名字，先刷新网页再登录。")
+    if reason is Exhausted.USER:
+        return (f"你今天的名额用完了（每人每天 {budget.user_limit} 次，有的问题要用两次），检索到的课程照常列出。"
+                "波士顿时间晚上 7 点恢复（夏令时晚上 8 点）。")
+    return STREAM_ERROR_DETAIL["daily_limit"]
+
+
+def _stream_error_event(error_type: str, detail: str | None = None) -> bytes:
+    payload = {"type": "error", "error_type": error_type, "detail": detail or STREAM_ERROR_DETAIL[error_type]}
     return (json.dumps(payload) + "\n").encode("utf-8")
 
 
@@ -177,11 +191,11 @@ def _log_chat_timing(
         "model chunks or fixed no-plan text.\n"
         "3. `{\"type\": \"error\", \"error_type\": \"upstream_error|no_answer|internal_error|daily_limit\", "
         "\"detail\": \"...\"}` — only on stream failure, or `daily_limit` instead of tokens when "
-        "today's model calls are used up (`MODEL_DAILY_CALL_LIMIT`). `detail` is fixed text, never the "
+        "the site, guest or personal UTC-day allowance is exhausted. `detail` is server-defined text, never the "
         "exception; the server log line carries the same `x-request-id`.\n"
         "4. `{\"type\": \"done\", \"feedback\": {answer_id, answer_sha256, feedback_token}}` "
-        "— always last; feedback is optional and issued only after a complete, "
-        "non-empty answer and successful private storage. Never in meta. "
+        "— last unless interrupted (including the guard deadline). Feedback is optional and issued only after a "
+        "complete, non-empty answer and successful private storage. Never in meta. "
         "Receipt authorizes only this answer's latest vote via `POST /feedback`.\n\n"
         "Context, exact aliases, and program shortcuts apply explicit filters "
         "before top-k. Hybrid candidates use the same reranker/rejection "
@@ -197,6 +211,9 @@ def _log_chat_timing(
         },
         404: {"model": ErrorResponse, "description": "Selected program_id not found."},
         409: SCOPE_CONFLICT_RESPONSE,
+        429: {"model": ErrorResponse, "description": "Rate limit (guest_rate_limited or rate_limited). Retry-After."},
+        503: {"model": ErrorResponse, "description": "Busy (guest_busy or service_busy) or service_unavailable."},
+        504: {"model": ErrorResponse, "description": "Guard deadline before response start (request_timeout)."},
         422: {"model": ErrorResponse, "description": "Invalid request or unoffered scope choice."},
     },
 )
@@ -393,6 +410,7 @@ def chat(
         _log_chat_timing(started, retrieval_ms, None, "retrieval", "internal_error")
         raise
 
+    user_id = quota_user(request.scope) if getattr(budget, "split", False) else None
     stream: Iterator[str] | None = None
 
     def answer_chunks() -> Iterator[str]:
@@ -411,8 +429,9 @@ def chat(
 
         # One place right before the model call; none left means no call today (batch T, P5).
         # 中文：调用模型之前占一个名额；没有名额今天就不调用（T 批，P5）。
-        if tokens is None and budget is not None and not budget.acquire():
-            yield _stream_error_event("daily_limit")
+        place = budget.acquire(user_id) if tokens is None and budget is not None else True
+        if not place:
+            yield _stream_error_event("daily_limit", _daily_detail(place, budget))
             _log_chat_timing(started, retrieval_ms, None, "first_token", "daily_limit")
             yield (json.dumps({"type": "done"}) + "\n").encode("utf-8")
             return
