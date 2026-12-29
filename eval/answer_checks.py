@@ -19,9 +19,9 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
-# 2.12: 4.13 adds schedule links, keys and codes. Count only relevant gaps and keep years out of review counts.
-# 中文：4.13 增加课表链接、字段和课号。只查影响回答的缺口，年份不当评价条数，裸网址在中文前停。
-CHECKER_VERSION = "2.12-class-schedule"
+# 2.13: flag leaked program notices, including those normally handled by a fixed answer.
+# 中文：补查通常由固定回答处理的项目提示码。
+CHECKER_VERSION = "2.13-program-notices"
 NUMERIC_FIELDS = ("workload_hours_per_week", "difficulty_score")
 ANSWER_COURSE_CODE = re.compile(r"(?<![A-Za-z0-9])([A-Z]{2,4})[ \t]*(\d{4}[A-Z]?)(?![A-Za-z0-9])", re.I)
 # A second number after a separator shares the first code's department ("CS 5800 和 5200"), unless it reads as a level
@@ -66,7 +66,8 @@ FIELD_NAMES = ("snapshot_id", "source_kind", "recorded_sources", "field_evidence
 CODES = ("catalog_source_unavailable", "catalog_retrieval_date_unknown", "catalog_metadata_conflict",
          "extracted_evidence_not_official_facts", "field_evidence_value_conflict", "topics_source_unavailable",
          "prerequisite_logic_unavailable", "program_seed_unverified", "synthetic_record_not_real_course",
-         "program_schedule_unverified", "requisites_differ_by_catalog_year", "requisite_clause_unparsed",
+         "program_schedule_unverified", "no_plan_only", "no_plan_reference", "program_unavailable",
+         "requisites_differ_by_catalog_year", "requisite_clause_unparsed",
          "structured_requisites_unusable", "requisite_year_not_recorded")
 
 CATALOG_HEX = re.compile(r"catalog:[0-9a-fA-F]+")

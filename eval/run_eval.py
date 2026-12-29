@@ -154,17 +154,20 @@ def validate_test_set(test_set: dict, *, k: int = 5) -> list[dict]:
     if len(test_set['queries']) > 10_000:
         raise ValueError('eval_query_count_budget')
     ids, entries = set(), []
-    for entry in test_set['queries']:
+    for index, entry in enumerate(test_set['queries']):
         if not isinstance(entry, dict):
-            raise ValueError('invalid_eval_entry')
+            raise ValueError(f'invalid_eval_entry: queries[{index}] must be an object')
         qid, query, labels = (entry.get(key) for key in ('query_id', 'query', 'expected_course_ids'))
-        if (not isinstance(qid, str) or not qid.strip() or qid in ids
-                or not isinstance(query, str) or not query.strip()
-                or not isinstance(labels, list)
-                or any(not isinstance(value, str) or not value.strip() for value in labels)):
-            raise ValueError('invalid_eval_identity_or_labels')
+        where = f'queries[{index}] (query_id={qid!r})'
+        if not isinstance(qid, str) or not qid.strip() or qid in ids:
+            raise ValueError(f'invalid_eval_identity_or_labels: {where} needs a unique nonblank query_id')
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError(f'invalid_eval_identity_or_labels: {where} needs a nonblank query')
+        if not isinstance(labels, list) or any(not isinstance(value, str) or not value.strip() for value in labels):
+            raise ValueError(f'invalid_eval_identity_or_labels: {where} needs expected_course_ids '
+                             '(list of nonblank IDs, [] for rejection)')
         if len(labels) != len(set(labels)):
-            raise ValueError('duplicate_eval_labels')
+            raise ValueError(f'duplicate_eval_labels: {where} has duplicate expected_course_ids')
         ids.add(qid)
         entries.append({**entry, 'expected_course_ids': list(labels)})
     return entries

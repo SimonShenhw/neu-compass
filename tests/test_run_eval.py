@@ -16,6 +16,7 @@ from api.routes.common import BLEND_ALPHA, RERANKER_REJECT_THRESHOLD
 from config import settings
 from db.repository import CourseRepository
 from eval import run_eval as runner, sweep_blend_alpha, sweep_reject_threshold
+from eval.latency_metrics import percentile
 from eval.run_eval import (
     EvalReport,
     QueryResult,
@@ -362,11 +363,56 @@ def test_standard_recall_stops_at_k() -> None:
     assert report.standard_recall_at_k == 0.5  # b is sixth. 中文：b 排第六，不算前五命中。
 
 
+@pytest.mark.parametrize("module", [sweep_reject_threshold, sweep_blend_alpha])
+@pytest.mark.parametrize("labels", [
+    {"expected_ids": ["c-1"]}, {"expected_course_ids": None},
+    {"expected_course_ids": [" "]}, {"expected_course_ids": ["c-1", "c-1"]},
+])
+def test_sweeps_validate_every_label_before_loading(module, labels, tmp_path, monkeypatch, capsys):
+    queries = tmp_path / "set.json"
+    queries.write_text(json.dumps({"queries": [
+        {"query_id": "valid", "query": "reject", "expected_course_ids": []},
+        {"query_id": "q-broken", "query": "Algo", **labels},
+    ]}), encoding="utf-8")
+    output = tmp_path / "out.json"
+    monkeypatch.setattr(sys, "argv", ["cli", "--test-set", str(queries), "--out-json", str(output)])
+
+    def unexpected_load(*args, **kwargs):
+        pytest.fail("loading before label validation")
+
+    monkeypatch.setattr(FaissIndex, "load", unexpected_load)
+    monkeypatch.setattr("db.connection.connect", unexpected_load)
+    monkeypatch.setattr("rag.embedder.BGEM3Embedder", unexpected_load)
+    monkeypatch.setattr("rag.reranker.CrossEncoderReranker", unexpected_load)
+    assert module.cli() == 2
+    error = capsys.readouterr().err
+    assert "q-broken" in error and "expected_course_ids" in error
+    assert not output.exists()
+
+
+def test_blend_latency_uses_shared_ranks_in_every_row(measure, monkeypatch):
+    # A whole rank at both p50 and p95. Keep the fake clock local to the sweep.
+    samples = list(range(20, 0, -1))
+    ticks = iter(t for ms in samples for t in (0, ms / 1000))
+    monkeypatch.setattr(sweep_blend_alpha, "time", SimpleNamespace(perf_counter=lambda: next(ticks)))
+    report = measure(sweep_blend_alpha.cli, [(f"query {i}", ["c-1"], RISING) for i in samples],
+                     "--alphas", "0,1")
+    assert [(row["p50_ms"], row["p95_ms"]) for row in report["results"]] == [
+        (percentile(samples, .5), percentile(samples, .95))] * 2
+
+
+def test_blend_latency_without_samples_is_unknown(measure):
+    report = measure(sweep_blend_alpha.cli, [], "--alphas", "1")
+    [row] = report["results"]
+    assert row["p50_ms"] is None and row["p95_ms"] is None
+
+
 def test_the_threshold_sweep_counts_kept_questions_the_way_the_site_does(measure) -> None:
     report = measure(sweep_reject_threshold.cli, [
         ("low", ["c-7"], [0.0] * 6 + [0.2]), ("high", ["c-7"], RISING), ("missed", ["c-1"], RISING),
         ("Algo", ["c-cs-5800"], [0.0] * 7), ("fake", [], [0.1] * 7),
     ], "--thresholds", "0.1,0.2,0.3")
+    assert (report["n_real"], report["n_adv"]) == (4, 1)
     # On the line is answered; a rejected one still counts. 中文：踩线的放行，拒掉的仍在分母里。
     assert [(row["real_recall_at_5"], row["real_false_rejections"], row["adv_rejections"])
             for row in report["results"]] == [(0.75, 0, 0), (0.75, 0, 1), (0.5, 1, 1)]

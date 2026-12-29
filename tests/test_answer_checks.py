@@ -6,6 +6,9 @@ quiet on a good answer.
 
 from __future__ import annotations
 
+import ast
+from pathlib import Path
+
 import pytest
 
 from eval.answer_checks import AnswerContext, check_answer, number_pattern, sentences, summarize
@@ -34,6 +37,29 @@ def test_internal_ids_field_names_and_codes_fail():
                  "neu-csye-6200", "ab12cd34ef56", "requisite_year_not_recorded",
                  "UmF0aW5nLTM5MjQ1"):
         assert check_answer(GOOD_ZH + leak, ZH)["ids_fail"], leak
+
+
+def test_answer_checks_cover_product_notices_and_warnings():
+    # Read the producers, not a second list of expected codes. NOTICE is page-only:
+    # both /chat and the live evaluator remove it before building the prompt.
+    root = Path(__file__).resolve().parents[1]
+    codes = set()
+    for source in ("schemas/program_scope.py", "api/program_scope.py", "rag/answer_evidence.py"):
+        tree = ast.parse((root / source).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.keyword) and node.arg == "notices":
+                codes.update(ast.literal_eval(node.value))
+            if isinstance(node, ast.Call) and ast.unparse(node.func) in ("notices.append", "warnings.append"):
+                [code] = node.args
+                if not (isinstance(code, ast.Name) and code.id == "NOTICE"):
+                    codes.add(ast.literal_eval(code))
+    assert {"no_plan_only", "no_plan_reference", "program_unavailable"} <= codes
+    missed = set()
+    for code in codes:
+        result = check_answer(f"提示：{code}。", ZH)
+        if not result["ids_fail"] or code not in result["ids"]["codes"]:
+            missed.add(code)
+    assert not missed
 
 
 def test_links_fail_for_other_targets_programs_labels_and_the_field_name():
