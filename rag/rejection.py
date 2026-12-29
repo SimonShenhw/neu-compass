@@ -71,13 +71,17 @@ import re
 from dataclasses import dataclass
 from typing import Callable
 
+from rag.query_normalizer import CODE_SEPARATOR, fold_code_width
+
 # Queries shaped like a course code ("CS 5800", "aai9999", "CSYE 0042").
 # Mirrors rag/query_normalizer's ASCII discipline: CJK must not extend the
 # word boundary. 4-5 digits covers NEU's 4-digit codes + typo'd 5-digit.
 # 中文:形似课程代码的查询("CS 5800"、"aai9999"、"CSYE 0042")。与
 # rag/query_normalizer 的 ASCII 纪律一致:CJK 字符不能扩展词边界。
 # 4-5 位数字覆盖 NEU 的 4 位课程号 + 打错成 5 位的情况。
-_COURSE_CODE_RE = re.compile(r"\b([A-Za-z]{2,5})\s?\d{4,5}\b", re.ASCII)
+_COURSE_CODE_RE = re.compile(
+    r"\b([A-Za-z]{2,5})" + CODE_SEPARATOR + r"\d{4,5}[A-Za-z]?\b", re.ASCII
+)
 
 # Words that satisfy the letters-then-digits shape but are calendar terms
 # (or a preposition glued to a year), not department codes: "fall 2025" /
@@ -191,7 +195,7 @@ def query_has_code_pattern(query: str) -> bool:
     """
     return any(
         m.group(1).lower() not in _NOT_DEPT_WORDS
-        for m in _COURSE_CODE_RE.finditer(query)
+        for m in _COURSE_CODE_RE.finditer(fold_code_width(query))
     )
 
 
