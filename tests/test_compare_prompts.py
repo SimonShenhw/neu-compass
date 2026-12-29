@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from eval.compare_prompts import (
     IGNORE_FIELDS,
+    cli,
     diff_courses,
     render_text_report,
 )
@@ -162,3 +163,18 @@ def test_text_report_includes_reference_marks_when_provided() -> None:
     assert "reference" in out.lower()
     assert "✓" in out
     assert "✗" in out
+
+
+# === The CLI ===
+
+def test_the_cli_scores_each_file_on_its_own(tmp_path, monkeypatch, capsys) -> None:
+    """B left a topic out: the two differ, and only B loses points against the reference.
+    中文：乙份漏了一个主题：两份就是不一样，对照标准时只有乙份丢分。"""
+    monkeypatch.chdir(tmp_path)
+    for name, topics in (("a", ["dp", "graphs"]), ("b", ["dp"]), ("reference", ["dp", "graphs"])):
+        (tmp_path / name).write_text(_course(topics_covered=topics).model_dump_json())
+    monkeypatch.setattr("sys.argv", ["cli", "a", "b", "--reference", "reference"])
+    assert cli() == 0
+    out = capsys.readouterr().out
+    assert "A=100%" in out and "B=100%" not in out
+    assert "1 differing field(s)" in out and "reference: A ✓  B ✗" in out
