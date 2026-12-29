@@ -205,6 +205,31 @@ def test_only_a_recognized_reason_for_the_returned_candidate_counts(first) -> No
     assert list(generate_text_stream("p", client=fake)) == ["answer"]
 
 
+@pytest.mark.parametrize(("tail", "expected"), [
+    pytest.param(" more", ["answer", " more"], id="text"),
+    pytest.param("", ["answer"], id="empty-candidate"),
+])
+def test_candidate_without_a_reason_preserves_stop(tail: str, expected: list[str]) -> None:
+    fake = _FakeClient([
+        _FakeResponse("answer", candidates=[SimpleNamespace(finish_reason="STOP")]),
+        _FakeResponse(tail, candidates=[SimpleNamespace(finish_reason=None)]),
+    ])
+    assert list(generate_text_stream("p", client=fake)) == expected
+
+
+def test_max_tokens_after_stop_marks_the_answer_incomplete() -> None:
+    fake = _FakeClient([
+        _FakeResponse("partial", candidates=[SimpleNamespace(finish_reason="STOP")]),
+        _FakeResponse(candidates=[SimpleNamespace(finish_reason="MAX_TOKENS")]),
+    ])
+    stream = generate_text_stream("p", client=fake)
+    assert next(stream) == "partial"
+    with pytest.raises(GeminiError) as info:
+        next(stream)
+    assert info.value.kind == "incomplete_stream"
+    assert error_log_fields(info.value)["finish_reason"] == "MAX_TOKENS"
+
+
 def test_generate_text_stream_init_error_wrapped() -> None:
     fake = _FakeClient(RuntimeError("api unavailable"))
     with pytest.raises(GeminiError, match="stream init failed"):

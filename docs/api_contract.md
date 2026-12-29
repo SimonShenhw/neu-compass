@@ -578,19 +578,26 @@ One JSON object per line. Order of object types:
    answer; it never carries the exception message, which can hold upstream URLs
    or request/response bodies. The server log line (`chat.stream_failed` /
    `chat.stream_unhandled`) carries the same `request_id` as the response's
-   `x-request-id` header. It records only:
-   - the exception types and the Gemini error kind;
-   - the upstream HTTP status and status name (e.g. `RESOURCE_EXHAUSTED`);
-   - how many model tokens had been sent (the server paragraph also leaves first-token timing unchanged);
-   - for an unexpected error, where it was raised (file:line function).
+   `x-request-id` header. Failure details are limited to the following fields.
+   - Exception types, Gemini error kind and finish reason when available
+   - Upstream HTTP status and status name (e.g. `RESOURCE_EXHAUSTED`)
+   - Number of model tokens sent (the server paragraph also leaves first-token timing unchanged)
+   - Location of an unexpected error (file:line function)
 
-4. **Always last — done**:
+4. **Last when present — done**
    ```json
    {"type": "done"}
    ```
-   With `feedback` (`{"answer_id", "answer_sha256", "feedback_token"}`, the receipt for `POST /feedback`) only when
-   answer feedback is on, the request allowed saving (`allow_feedback_capture`), and the complete, non-empty answer
-   was stored; never in meta.
+   The server sends `done` after a complete answer or after an `error` event. Only a complete,
+   non-empty answer can carry a `feedback` receipt for `POST /feedback` in `done`. The receipt
+   contains `answer_id`, `answer_sha256` and `feedback_token` and requires feedback to be enabled,
+   permission to save (`allow_feedback_capture`) and successful storage. It never appears in `meta`.
+
+   If the model produces text but leaves the answer incomplete (for example, `MAX_TOKENS`),
+   the stream ends after the last `token` **without `error` or `done`**. The server skips answer
+   storage and issues no receipt. On EOF without either event, keep the partial text and warn
+   the reader. The web client labels this `incomplete_stream` locally. The same value appears
+   in `chat.timing.error_type` for model truncation and is never sent as a wire error.
 
 Hybrid chat and search share reranking, rejection and retry filters. Chat meta can also
 include [scope, notices and plan context](#scope-fields-on-successful-responses).
@@ -955,8 +962,9 @@ domain and the contribution count.) Exceptions after response headers are sent c
 500 body: they are logged once as a safe `unhandled_exception`, but uvicorn's own
 `Exception in ASGI application` traceback (its handler bypasses the root filter) still
 prints the message. `/chat` builds its first (meta) line before the response starts and
-turns model-stream errors into stream error events, so no production path is known to
-reach this. Python `warnings` also print full text. No general PII-free logging
+handles model failures inside the stream, so no production path is known to reach this.
+It emits an `error` for upstream exceptions and ends the stream without a final event for
+a truncated model answer. Python `warnings` also print full text. No general PII-free logging
 claim is made.
 
 ## Frontend touch-points (for Andy)

@@ -39,7 +39,7 @@ def _parse_ndjson(body: str) -> list[dict]:
 
 
 def test_chat_emits_meta_then_tokens_then_done(api_client: TestClient) -> None:
-    """Wire contract: first event is meta, last is done, tokens in between."""
+    """A complete answer starts with meta, streams tokens and ends with done."""
 
     def fake_stream(prompt: str) -> Iterator[str]:
         yield "Hello"
@@ -101,7 +101,7 @@ def test_chat_streams_each_chunk_as_separate_token_event(api_client: TestClient)
 
 
 def test_chat_no_tokens_still_terminates_with_done(api_client: TestClient) -> None:
-    """Empty stream (e.g. safety block) must still produce a 'done' event."""
+    """An iterator that ends normally without yielding any tokens still produces done."""
     _override_stream(api_client, lambda p: iter([]))
     r = api_client.post("/chat", json={"query": "something"})
     events = _parse_ndjson(r.text)
