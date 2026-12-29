@@ -256,6 +256,18 @@ def test_once_mode_name_format_and_keep_14_as_before(tmp_path, monkeypatch):
     _assert_complete(rig.backups / "courses-20261216-090000.db")
 
 
+def test_primary_prunes_only_real_snapshot_names(tmp_path, monkeypatch):
+    rig = _Rig(tmp_path, monkeypatch, start=_at(16, 9, 0),
+               plan=[], horizon=_at(16, 10, 0))
+    rig.backups.mkdir()
+    old = [f"courses-202612{d:02d}-041000.db" for d in range(1, 15)]
+    other = ["courses-debug.db", "courses-20260230-041000.db", "courses-20261215-250000.db"]
+    for name in old + other:
+        (rig.backups / name).touch()
+    made = bd.take_snapshot()
+    assert _files(rig.backups) == sorted(old[1:] + other + [made.name])
+
+
 def test_paths_and_schedule_are_unchanged():
     assert bd.DB_PATH == Path("/data/courses.db")
     assert bd.BACKUP_DIR == Path("/data/backups")
@@ -637,15 +649,23 @@ def test_mirror_partial_failure_preserves_primary_and_recovers(tmp_path, monkeyp
     assert len(rig.attempts) == 1
 
 
-def test_same_day_skip_without_a_valid_snapshot_cannot_empty_mirror(tmp_path, monkeypatch, capsys):
+def test_invalid_name_today_does_not_block_backup_or_empty_mirror(tmp_path, monkeypatch, capsys):
     rig, mirror = _mirror_rig(tmp_path, monkeypatch)
     rig.backups.mkdir()
-    (rig.backups / "courses-20261216-debug.db").write_bytes(b"not a snapshot")
+    other = ["courses-20261216-debug.db", "courses-20261216-246000.db"]
+    for name in other:
+        (rig.backups / name).touch()
     old = mirror / "courses-20261215-041000.db"
     old.write_bytes(b"last good copy")
-    assert bd.take_snapshot() is None
+    bd._sync_mirror()
     assert _mirror_files(mirror) == [old.name]
     assert "mirror skipped" in capsys.readouterr().out
+    today = "courses-20261216-090000.db"
+    assert bd.take_snapshot() == rig.backups / today
+    assert bd.take_snapshot() is None
+    assert rig.attempts == [_at(16, 9, 0)]
+    assert _files(rig.backups) == sorted([*other, today])
+    assert _mirror_files(mirror) == [old.name, today]
 
 
 def test_mirror_scan_error_cannot_empty_the_mirror_or_fail_startup(tmp_path, monkeypatch, capsys):

@@ -185,6 +185,26 @@ def test_generate_text_stream_empty_raises() -> None:
         list(generate_text_stream("p", client=fake))
 
 
+def test_safety_before_any_text_still_means_no_answer() -> None:
+    blocked = SimpleNamespace(finish_reason="SAFETY", finish_message="private explanation")
+    fake = _FakeClient([_FakeResponse(candidates=[blocked])])
+    with pytest.raises(GeminiError) as info:
+        list(generate_text_stream("p", client=fake))
+    assert info.value.kind == "empty_stream"
+    assert error_log_fields(info.value)["finish_reason"] == "SAFETY"
+    assert "private" not in str(error_log_fields(info.value))
+
+
+@pytest.mark.parametrize("first", [
+    SimpleNamespace(), SimpleNamespace(finish_reason="UNKNOWN_REASON"),
+    SimpleNamespace(finish_reason="STOP"),
+])
+def test_only_a_recognized_reason_for_the_returned_candidate_counts(first) -> None:
+    other = SimpleNamespace(finish_reason="SAFETY")
+    fake = _FakeClient([_FakeResponse("answer", candidates=[first, other])])
+    assert list(generate_text_stream("p", client=fake)) == ["answer"]
+
+
 def test_generate_text_stream_init_error_wrapped() -> None:
     fake = _FakeClient(RuntimeError("api unavailable"))
     with pytest.raises(GeminiError, match="stream init failed"):
