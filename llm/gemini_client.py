@@ -625,7 +625,7 @@ def generate_text_stream(
     streams after a few seconds.
 
     GeminiError surfaces if the SDK raises during stream init OR if the
-    response never produces text (safety block, empty completion). Per-chunk
+    response has no non-whitespace text (safety block, empty completion). Per-chunk
     errors mid-stream propagate as GeminiError too — the partial output up
     to that point is what the caller already received. The SDK sends the
     request only on the first iteration, so any failure before the first
@@ -641,7 +641,7 @@ def generate_text_stream(
     settings.gemini_answer_thinking(GEMINI_ANSWER_THINKING)定,每次调用都发。
     两个都在调用时读取。
     调用方必须及时消费这个迭代器 —— Gemini 会在闲置几秒后断开流。
-    如果 SDK 在流初始化时抛错,或响应从未产出任何文本(安全拦截、空
+    如果 SDK 在流初始化时抛错,或响应从未产出非空白文本(安全拦截、空
     completion),都会抛出 GeminiError。流中途逐块出现的错误也会作为
     GeminiError 向外传播 —— 调用方在那之前已经收到的部分输出不受影响。
     SDK 要到第一次迭代才发请求,所以在第一段文字之前的任何失败,kind 都是
@@ -681,6 +681,7 @@ def _text_chunks(prompt: str, client: _ClientLike | None, model_name: str | None
         ) from e
 
     saw_any_text = False
+    saw_nonblank = False
     finish_reason = None
     try:
         for chunk in stream:
@@ -702,8 +703,12 @@ def _text_chunks(prompt: str, client: _ClientLike | None, model_name: str | None
                         known = FinishReason.__members__.get(reason)
                         finish_reason = known.name if known else "FINISH_REASON_UNSPECIFIED"
             if text:
+                # Forward whitespace immediately. Only at EOF can we tell if it was all we got.
+                # 中文:空白也立即发出。直到流结束才能确定是否只有空白。
                 saw_any_text = True
-                yield str(text)
+                text = str(text)
+                saw_nonblank = saw_nonblank or not text.isspace()
+                yield text
     except Exception as e:
         # A reader who went away ends in the `finally` below. 中文：读的人走了，直接到下面的 finally。
         if saw_any_text:
@@ -719,7 +724,7 @@ def _text_chunks(prompt: str, client: _ClientLike | None, model_name: str | None
         with contextlib.suppress(Exception):
             stream.close()
 
-    if not saw_any_text:
+    if not saw_nonblank:
         raise GeminiError(
             "Gemini stream produced no text chunks (safety block or empty completion)",
             kind="empty_stream",

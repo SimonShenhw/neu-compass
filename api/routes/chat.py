@@ -462,6 +462,11 @@ def chat(
                 failure_type = "incomplete_stream"
             else:
                 no_answer = fields["error_kind"] in _NO_ANSWER_KINDS
+                if no_answer:
+                    # Whitespace may already have gone out, but there was no first answer token.
+                    # 中文:空白可能已发出,但回答没有首字。
+                    first_token_at = None
+                    failed_stage = "first_token"
                 failure_type = "no_answer" if no_answer else "upstream_error"
                 yield _stream_error_event(failure_type)
         except Exception as e:  # defensive — never crash the stream / 防御性：绝不能让流崩溃

@@ -221,6 +221,44 @@ def test_chat_gemini_finish_reason(
         assert timing["failed_stage"] is None and not _logged(entries, "chat.stream_failed")
 
 
+@pytest.mark.parametrize(("prefix", "reason"), [
+    ("", "STOP"), ("固定提示\n\n", "STOP"), ("", "MAX_TOKENS"),
+])
+def test_chat_whitespace_only_is_no_answer(api_client, empty_db, monkeypatch, prefix, reason):
+    monkeypatch.setattr(chat_route.settings, "answer_feedback_enabled", True)
+    monkeypatch.setattr(chat_route, "notice_paragraph", lambda scope: prefix)
+    texts = ["  ", "\n\t", "\u3000\r\n"]
+    chunks = [
+        types.GenerateContentResponse(candidates=[types.Candidate(
+            content=types.Content(parts=[types.Part(text=text)]),
+            finish_reason=types.FinishReason(reason) if i == len(texts) - 1 else None,
+        )]) for i, text in enumerate(texts)
+    ]
+    models = SimpleNamespace(generate_content_stream=lambda **kw: iter(chunks))
+    client = SimpleNamespace(models=models)
+    _override_stream(api_client, lambda prompt: generate_text_stream(prompt, client=client))
+    with capture_logs() as entries:
+        response = api_client.post(
+            "/chat", json={"query": "CS 5800", "allow_feedback_capture": True},
+        )
+    events = _parse_ndjson(response.text)
+    assert events[0]["type"] == "meta"
+    assert events[-2:] == [
+        {"type": "error", "error_type": "no_answer",
+         "detail": chat_route.STREAM_ERROR_DETAIL["no_answer"]},
+        {"type": "done"},
+    ]
+    assert events[1:-2] == [
+        {"type": "token", "text": text} for text in [prefix, *texts] if text
+    ]
+    assert not empty_db.execute("SELECT 1 FROM chat_answers").fetchall()
+    [timing] = _logged(entries, "chat.timing")
+    assert timing["error_type"] == "no_answer" and timing["failed_stage"] == "first_token"
+    assert timing["first_token_ms"] is None
+    [failure] = _logged(entries, "chat.stream_failed")
+    assert failure["error_kind"] == "empty_stream" and failure["finish_reason"] == reason
+
+
 def test_chat_upstream_failure_reaches_neither_the_client_nor_the_log_call(api_client: TestClient) -> None:
     def boom_stream(prompt: str) -> Iterator[str]:
         yield "partial..."

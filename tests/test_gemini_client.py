@@ -185,6 +185,22 @@ def test_generate_text_stream_empty_raises() -> None:
         list(generate_text_stream("p", client=fake))
 
 
+def test_whitespace_is_sent_without_reading_ahead_even_before_the_first_word() -> None:
+    texts = ["\n", " \t", "  first", "\n\n", "second ", "\n"]
+    read = []
+
+    def chunks():
+        for text in texts:
+            read.append(text)
+            yield _FakeResponse(text)
+
+    stream = generate_text_stream("p", client=_FakeClient(chunks()))
+    for i, text in enumerate(texts):
+        assert next(stream) == text
+        assert read == texts[:i + 1]
+    assert list(stream) == []
+
+
 def test_safety_before_any_text_still_means_no_answer() -> None:
     blocked = SimpleNamespace(finish_reason="SAFETY", finish_message="private explanation")
     fake = _FakeClient([_FakeResponse(candidates=[blocked])])
