@@ -221,19 +221,35 @@ def test_rescue_takes_a_place_only_when_it_calls_the_model(monkeypatch, tmp_path
     assert get_hyde_rescue_fn() is hyde.rescue_expand
 
 
-def test_a_rescue_without_a_place_keeps_the_rejection_and_says_why(empty_db):
+def test_a_rescue_without_a_place_logs_why_and_tells_its_caller(empty_db):
     from api.routes import common
 
     def no_place(query):
         raise mb.ModelBudgetExhausted
 
-    with capture_logs() as logs:
-        result = common.attempt_hyde_rescue(query="synthetic vague question about learning", rescue_fn=no_place,
-                                            hybrid=None, reranker=None, conn=empty_db, hard_filters={},
-                                            pool_size=10, blend_alpha=0.4, top_k=10)
-    assert result is None
+    with capture_logs() as logs, pytest.raises(mb.ModelBudgetExhausted):
+        common.attempt_hyde_rescue(query="synthetic vague question about learning", rescue_fn=no_place,
+                                   hybrid=None, reranker=None, conn=empty_db, hard_filters={},
+                                   pool_size=10, blend_alpha=0.4, top_k=10)
     assert [entry["event"] for entry in logs] == ["rescue.skipped"]
     assert logs[0]["reason"] == "model_daily_limit" and "synthetic vague" not in json.dumps(logs)
+
+
+def test_a_rejection_that_got_no_rescue_gives_that_as_its_reason(api_client, monkeypatch):
+    from api.dependencies import get_hyde_rescue_fn
+    from config import settings
+
+    def no_place(query):
+        raise mb.ModelBudgetExhausted
+
+    monkeypatch.setattr(settings, "rejection_mode", "threshold")
+    overrides = api_client.app.dependency_overrides
+    for rescue, reason in ((no_place, "model_daily_limit"), (lambda query: None, "max_reranker_sigmoid")):
+        overrides[get_hyde_rescue_fn] = lambda rescue=rescue: rescue
+        body = api_client.post("/search", json={"query": "nohits at all"}).json()
+        assert body["matched_via"] == "rejected" and body["rejection_reason"].startswith(reason)
+        meta = json.loads(api_client.post("/chat", json={"query": "nohits at all"}).text.splitlines()[0])
+        assert meta["matched_via"] == "rejected" and meta["rejection_reason"].startswith(reason)
 
 
 # === /chat ===

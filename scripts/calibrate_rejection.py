@@ -224,7 +224,10 @@ def collect_features(args) -> list[dict]:
     from db.repository import CourseRepository  # noqa: PLC0415
     from rag.hybrid import BM25Corpus, HybridRetriever  # noqa: PLC0415
     from rag.index import FaissIndex  # noqa: PLC0415
-    from rag.query_normalizer import normalize_query_to_course_ids  # noqa: PLC0415
+    from rag.query_normalizer import (  # noqa: PLC0415
+        normalize_query_to_course_ids,
+        plain_course_codes,
+    )
     from rag.rejection import (  # noqa: PLC0415
         query_has_code_pattern,
         query_is_cjk_dominant,
@@ -299,7 +302,7 @@ def collect_features(args) -> list[dict]:
                 "max_sigmoid": float(max(sigmoids)),
                 "bm25_top": float(diag.get("bm25_top", 0.0)),
                 "vec_top": float(diag.get("vec_top", 0.0)),
-                "code_miss": bool(query_has_code_pattern(q)),
+                "code_miss": bool(query_has_code_pattern(plain_course_codes(q, alias_repo=alias_repo))),
                 "cjk": bool(query_is_cjk_dominant(q)),
             })
             if (i + 1) % 10 == 0:

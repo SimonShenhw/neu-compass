@@ -118,7 +118,7 @@ HTTP API (FastAPI)  · Public:  https://api.neu-compass.me
   POST /coop       只收进待审队列,不直接公开
   GET  /coop       列策展的种子,和审核后同一 (公司, 岗位, 学期) 凑到两个投稿人的投稿;细节按贡献解锁
   POST /chat       完整回答按 meta → tokens → done 输出 NDJSON
-                   模型截断回答时止于最后一个 token，不发 error 或 done
+                   模型写到一半停、或到了时限，就停在最后一个 token，不发 error 或 done
   POST /auth/callback  Google OAuth code → JWT verify → upsert_login
   GET  /health, /ready
 
@@ -154,7 +154,7 @@ HTTP API (FastAPI)  · Public:  https://api.neu-compass.me
               │     像不像不存在的课号 (ADR-0018) [只看重排的最高分,低于 0.05 就拒 (ADR-0016)]
               ├─→ P ≥ 0.4: 按 0.4·融合分 + 0.6·重排分 排序 (先做 Z-score,ADR-0015)
               │     → 前 k 门 (matched_via='hybrid')
-              ├─→ 0.05 ≤ P < 0.4,又不像课号: 请小模型看是不是在问课;是就补一段假想的
+              ├─→ 0.05 ≤ P < 0.4,又不像课号,当天还有模型次数: 请小模型看是不是在问课;是就补一段假想的
               │     课程描述,再搜一遍 [不看,直接拒] (ADR-0019)
               └─→ 其余: matched_via='rejected' + reason
 

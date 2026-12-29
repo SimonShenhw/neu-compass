@@ -15,11 +15,13 @@ from api.models import ScopeConfirmation
 from api.program_scope import plan_selection
 from api.routes import chat, search
 from config import settings
+from db.alias_repository import AliasRepository
 from db.program_plan_repository import PlanResolution, ProgramPlanRepository
 from db.program_repository import ProgramRepository
 from db.repository import CourseRepository
 from eval.n4_program_scope import load_cases
 from rag.filters import filter_course_ids, scope_filters
+from schemas.alias import Alias, AliasReviewStatus, AliasSource, AliasType
 from schemas.course import Course
 from schemas.plan_selection import PLAN_SELECTION_MESSAGES
 from schemas.program import Program
@@ -254,6 +256,22 @@ def test_identity_credit_and_program_schedule_are_distinct(world, route):
     assert switched["plan_context"]["plan_id"] == "ds-version"
     again = _post(world, route, {**payload, "query": "CS 5800"})
     assert again["plan_context"]["plan_id"] == "credit"
+
+
+@pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize("sep", ["-", "–", "—", "‑", "−", "+", "_", "＿", "  "])
+def test_a_plan_question_keeps_the_department_however_the_code_is_written(world, route, sep):
+    # 5220 alone is a nickname of DS 5220, which this plan requires. 中文：光写 5220 是 DS 5220 的俗称，而这份方案正好要求它。
+    AliasRepository(world.conn).add(Alias(
+        alias_text="5220", alias_type=AliasType.SLANG, primary_course_id="c-ds-5220",
+        source=AliasSource.MANUAL, review_status=AliasReviewStatus.APPROVED,
+    ))
+    plan = _plan(world, "credit", program="cs", code="DS 5220")
+    payload = {"program_id": "cs", "plan": plan_selection(plan).model_dump()}
+    for query in (f"CS{sep}5220 是必修吗", f"CS{sep}5220 能算学分吗"):
+        body = _post(world, route, {**payload, "query": query})
+        assert _codes(body) == [] and body["plan_context"]["placements"] == {}, query
+    assert _codes(_post(world, route, {**payload, "query": f"DS{sep}5220 是必修吗"})) == ["DS 5220"]
 
 
 @pytest.mark.parametrize("route", ROUTES)

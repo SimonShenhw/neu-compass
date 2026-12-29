@@ -48,31 +48,34 @@ from rag.profiling import profiled
 # 'a' 之间没有边界,导致正则在 '那aai 6640这门课能给我说说吗' 这类中英
 # 混排的自然语言查询里漏掉 'aai 6640'。(双语 NEU 用户经常踩到这个坑。)
 _FULL_CODE_RE = re.compile(r"\b([A-Za-z]{2,4})\s?(\d{4}[A-Za-z]?)\b", re.ASCII)
-_LOOSE_CODE_RE = re.compile(
-    r"\b([A-Za-z]{2,4})(?:\s*[-_+‐‑‒–—−]+\s*|\s{2,})(\d{4,5}[A-Za-z]?)\b", re.ASCII,
+_ANY_CODE_RE = re.compile(
+    r"\b([A-Za-z]{2,4})\s*(?:[-_+‐‑‒–—−]+\s*)?(\d{4,5}[A-Za-z]?)\b", re.ASCII,
 )
 _NUMERIC_CODE_RE = re.compile(r"\b(\d{4})\b", re.ASCII)
 _PROSE_NUMBER_RE = re.compile(r"\b(is|take|for|and|or|vs)\s+(\d{4})\b", re.ASCII | re.IGNORECASE)
-_WIDTH_MAP = {0x3000: " ", 0xFF0D: "-"} | {
-    n: n - 0xFEE0 for n in (*range(0xFF10, 0xFF1A), *range(0xFF21, 0xFF3B), *range(0xFF41, 0xFF5B))
+# Fullwidth letters, digits, '+', '-' and '_', and two spaces that are not ASCII. One character stays one character.
+# 中文：全角的字母、数字、加号、横线、下划线，和两种不是 ASCII 的空格。一个字符还是换成一个字符。
+_NARROW = {0x3000: " ", 0xA0: " "} | {
+    n: n - 0xFEE0
+    for n in (0xFF0B, 0xFF0D, 0xFF3F, *range(0xFF10, 0xFF1A), *range(0xFF21, 0xFF3B), *range(0xFF41, 0xFF5B))
 }
 
 
 def plain_course_codes(query: str, *, alias_repo: AliasRepository) -> str:
-    """The question with 'DS-5800', 'DS  5800' and 'ＤＳ５８００' written the usual way, for recognizing codes only.
+    """The question with 'DS-5800', 'DS  5800' and 'ＤＳ５８００' written 'DS 5800', for recognizing codes only.
 
-    Letters that are no department of the catalog keep their dash: 'Algo-5800' still means the number, and 'May-2026'
-    is a date. So is 'CS-2026', unless that course exists.
-    中文：把 DS-5800、全角等写法改成平常的写法，只用来认课号。字母不是目录里的院系就不动：
+    Letters that are no department of the catalog stay as typed, number and all: 'Algo-5800' still means the number,
+    and 'May-2026' is a date. So is 'CS-2026', unless that course exists.
+    中文：把 DS-5800、全角等写法改成 DS 5800，只用来认课号。字母不是目录里的院系，连同后面的数字原样留着：
     Algo-5800 照旧按数字查，May-2026 是日期；CS-2026 除非真有这门课，也当日期。
     """
     def plain(m: re.Match[str]) -> str:
         dept, number = m[1].upper(), m[2].upper()
         year = len(number) == 4 and 1900 <= int(number) <= 2099
         known = alias_repo.resolve(f"{dept} {number}") if year else alias_repo.has_department(dept)
-        return f"{m[1]} {m[2]}" if known else m[0]
+        return f"{m[1]} {m[2]}" if known else query[m.start():m.end()]
 
-    return _LOOSE_CODE_RE.sub(plain, query.translate(_WIDTH_MAP))
+    return _ANY_CODE_RE.sub(plain, query.translate(_NARROW))
 
 
 # Cap candidate-text length so we don't try to resolve "the entire essay" against aliases.

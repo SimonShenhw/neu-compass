@@ -225,8 +225,8 @@ npm.cmd run test:mutations
 - **焦点：** 账号框里按下的按钮忙完以后（登出换成登录按钮、失败恢复原按钮），焦点回到账号框现在的按钮上（桌面侧栏和手机菜单里都一样，和结果同一次渲染完成），用户自己移开了就不动。从 Google 页按「后退」、浏览器原样恢复本页时，登录按钮恢复可用。
 - **聊天流**由 `src/api/chatStream.ts` 的 `streamChat(request, { signal })` 边收边读 `/chat` 的 NDJSON，给 R3 的搜索和聊天页用。它是 `client.ts` 以外唯一调 fetch 的文件。
   - 先读 `meta`，再读零个或多个 `token`。完整回答以 `done` 结束，可能带反馈凭证，由页面照 Streamlit 的做法核对。若先读到 `error`，页面直接显示 API 给学生的固定中文 `detail`，不再等后面的 `done`。
-  - 模型截断回答时，API 在最后一个 `token` 后结束，不发 `error` 或 `done`。读到流末尾仍未见这两个事件时，前端在本地生成 `incomplete_stream` 错误，保留已有文字并提示回答未完成。
-  - 等回答开始、等下一块各最多 30 秒。断线、超时、遇到无效事件或一行超过 100 万个字符（不算行尾，API 最长的一行也就几十 KB）时，也保留已有文字并追加 Streamlit 的提示（「连接中断。…」或「回答流未完整结束；…」）。流开始前的失败和别的请求一样是 `ApiError`。能取消，不自动重发（每问一次都算模型次数、写查询日志）。
+  - 模型写到一半停、或到了 API 的时限（120 秒）时，流在最后一个 `token` 后结束，不发 `error` 或 `done`。读到流末尾仍未见这两个事件时，前端在本地生成 `incomplete_stream` 错误，保留已有文字并提示回答未完成。
+  - 等回答开始、等下一块各最多 30 秒。断线、超时、遇到无效事件或一行超过 100 万个字符（不算行尾，API 最长的一行也就几十 KB）时，也保留已有文字并追加 Streamlit 的提示（「连接中断。…」或「回答流未完整结束；…」）。流开始前的失败和别的请求一样是 `ApiError`。能取消，不自动重发（放行的提问会写查询日志，多半还要用掉模型次数）。
 - **开发 API 的聊天：** `/chat` 按脚本回答，不调用模型，HyDE 补救也关着。问题里带 `dev:model-error`（模型中途出错）、`dev:no-answer`（没有回答）、`dev:daily-limit`（今天的次数用完）、`dev:no-done`（流没有 `done` 就结束）、`dev:cut`（连接中途断开）、`dev:stall`（停 35 秒，比前端等的久），就换成对应的情况。
 - **测试：** 渲染整个 App 的测试套 `src/test/withApi.tsx` 的 `WithApi`，它预先放好 `/config`、游客身份和顶栏的 `/ready`（R3e），外壳不再发请求（`fetch` 在测试里仍被禁止，要用就 stub；R5d 的接线测试用 `src/test/fakeApi.tsx` 回答页面自己的请求）。
 - **上线（R7）：** API 的 `WEB_ORIGINS` 在 compose 里设好了（见「部署 R7」）；Google OAuth 客户端的 Authorized redirect URI 要有新前端的每个地址（来源加 `/`），少一个 Google 就拒绝从那个站点登录：compass 的 `https://compass.neu-compass.me/` 本来就有（Streamlit 用的也是它），beta 的 `https://beta.neu-compass.me/` 是上 beta 以前用户在 Google Cloud Console 里加的，去掉 beta 以后（见「部署 R7」末尾）也从那里删掉。

@@ -247,7 +247,9 @@ Search JSON and chat `meta` omit unused extensions. In particular, the schema pe
 for `scope`, `plan_context`, `scope.program_id` and `scope.missing_plan_for`, but the server
 omits these fields when unused. Empty scope lists and empty notices are omitted too. Search
 always sends `rejection_reason` even though the schema allows omission. Its value is null
-unless results were rejected. Chat sends that field only on rejection.
+unless results were rejected. Chat sends that field only on rejection. `model_daily_limit` there
+means that no model call was left to give the question its second look: no verdict on the question,
+and an evaluation run stops on it.
 Both the search response and each hit use `matched_via="program"` for plan or legacy
 curriculum hits and `"department"` for a nonempty reference list. Chat uses the same tags in meta.
 
@@ -601,7 +603,7 @@ One JSON object per line. Order of object types:
    ```
    `error_type` is one of:
    - `upstream_error`: the Gemini call or stream failed;
-   - `no_answer`: Gemini returned no text (a safety block or an empty
+   - `no_answer`: Gemini returned no text or only blanks (a safety block or an empty
      completion), so asking the same way again rarely helps;
    - `internal_error`: anything else;
    - `daily_limit` follows meta instead of answer tokens. Courses already found are still listed; a question whose
@@ -921,7 +923,8 @@ For the new web front end, which calls `api.<zone>` from `compass.<zone>` (the s
   kind such as `Basic …`, is a 401 except on the public search/chat quota path, and the cookie is not looked at).
   An empty header counts as none. Without it, the cookie
   `__Host-nc_api_session` from the cookie mode of `/auth/callback`. A cookie that no longer works (bad, expired,
-  account gone) counts as anonymous on public routes; `GET /auth/me` answers 401 and expires it. The 401 `detail`
+  account gone) counts as anonymous on public routes (the question quotas look at the session alone, not at
+  whether the account still exists); `GET /auth/me` answers 401 and expires it. The 401 `detail`
   texts for a missing or failed session predate the cookie and are kept for existing clients: `Unknown user.`,
   `Missing bearer token.` and `Invalid or expired session token. Log in again.`; `POST /coop` has its own two,
   `Unknown user. Log in again.` and

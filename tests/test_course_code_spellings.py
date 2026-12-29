@@ -46,6 +46,7 @@ def ask(api_client, empty_db, monkeypatch):
     "DS-5800", "CS-5220", "AAI-9999", "ＡＡＩ ９９９９", "DS 5800", "AAI 9999",
     "IS 5800", "is5800", "TAKE 5800", "is 5800L",
     "DS  5800", "DS　5800", "ＤＳ 5800", "AAI_9999课", "AAI9999L", "AAI-9999L", "AAI-99999", "AAI－9999?",
+    "ＤＳ＿５８００ 难吗", "ＤＳ＋５８００", "DS\u00a05800",
 ])
 def test_unknown_code_never_uses_another_department_or_rewrite(ask, route, query):
     assert ask(route, query) == ("rejected", [], 0)
@@ -53,7 +54,7 @@ def test_unknown_code_never_uses_another_department_or_rewrite(ask, route, query
 
 @pytest.mark.parametrize("route", ["/search", "/chat"])
 @pytest.mark.parametrize("query", [
-    "ＣＳ ５８００", "ＣＳ５８００", "ＣＳ－５８００！", "is 5800 hard", "take 5800",
+    "ＣＳ ５８００", "ＣＳ５８００", "ＣＳ＿５８００", "ＣＳ－５８００！", "is 5800 hard", "take 5800",
     "5800 难吗", "Is 5800 hard?", "can I take  5800?", "for 5800", "DS 5800 和 5800课",
 ])
 def test_numeric_or_full_code_hits_without_rewrite(ask, route, query):
@@ -104,8 +105,9 @@ def test_letters_that_are_no_department_leave_the_number_alone(ask, route, query
 
 @pytest.mark.parametrize("query", [
     "Sept-2026 入学先选什么课", "mid-2026 毕业还能选什么课", "SP-2027 有哪些数据库课", "CS-2026 入学能选什么", "ISO-27001 security course",
+    "Ｍａｙ２０２６ 入学选什么", "ＳＰ２０２７ 能选算法吗", "Ａｌｇｏ ５８００ 学什么",
 ])
-def test_a_word_and_a_year_is_a_date(ask, empty_db, query):
+def test_letters_that_are_no_department_stay_as_typed(ask, empty_db, query):
     plain = plain_course_codes(query, alias_repo=AliasRepository(empty_db))
     assert plain == query and not query_has_code_pattern(plain)
     assert ask("/search", query)[0] == ask("/chat", query)[0] == "hybrid"
@@ -168,6 +170,7 @@ def test_chat_switches_to_the_named_course(ask, query):
 @pytest.mark.parametrize("query", [
     "它难吗", "它值 5800 美元吗", "它在 Fall-2026 开吗", "9999课和它比呢", "15800课和它比呢",
     "这门课 May-2026 能选吗", "这门课 SP-2027 开吗", "它用 RTX-4090 跑得动吗", "它的 CRN-12345 对吗",
+    "这门课 Ｍａｙ２０２６ 开吗", "它在 ＳＰ２０２７ 开吗",
 ])
 def test_chat_keeps_context_without_an_identifiable_course(ask, query):
     assert ask("/chat", query, context_course_ids=["c-ds-5220"]) == ("context", ["DS 5220"], 0)

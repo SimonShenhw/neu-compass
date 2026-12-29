@@ -106,6 +106,8 @@ def validate_search(response, query, k):
             or not isinstance(body.get('results'), list) or len(body['results']) > k
             or not isinstance(body.get('rejection_reason'), (str, type(None)))):
         raise ValueError('invalid_search_response')
+    if body.get('rejection_reason') == 'model_daily_limit':  # No model call was left for the rescue: not a miss.
+        raise ValueError('rescue_skipped_by_daily_limit')
     finite_number(body.get('latency_ms'))  # Missing is NOT zero; bool/NaN also fail.
     ids = []
     for hit in body['results']:

@@ -109,7 +109,7 @@ def test_ready_requires_status_body_and_real_nonempty_counts(body, status):
     'missing_latency', 'nan', 'infinity', 'negative', 'bool_latency', 'string_latency',
     'missing_results', 'null_results', 'duplicate_id', 'bad_id', 'missing_score',
     'nan_score', 'bad_hit_via', 'bad_name', 'wrong_query', 'wrong_k', 'bool_k',
-    'too_many', 'nonempty_rejected', 'empty_alias', 'bad_via', 'http_error', 'bad_json'])
+    'too_many', 'nonempty_rejected', 'rescue_skipped', 'empty_alias', 'bad_via', 'http_error', 'bad_json'])
 def test_bad_search_sample_never_becomes_zero_latency_or_correct_rejection(kind):
     from eval.probe_contract import validate_search
     body, status = search_body(), 200
@@ -142,6 +142,8 @@ def test_bad_search_sample_never_becomes_zero_latency_or_correct_rejection(kind)
         body['k'] = True
     elif kind == 'too_many':
         body['results'] = [{**body['results'][0], 'course_id': str(i)} for i in range(6)]
+    elif kind == 'rescue_skipped':
+        body.update(matched_via='rejected', results=[], rejection_reason='model_daily_limit')
     elif kind == 'nonempty_rejected':
         body['matched_via'] = 'rejected'
     elif kind == 'empty_alias':

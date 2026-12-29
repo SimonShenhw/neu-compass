@@ -47,10 +47,10 @@ export function newTurn(
 export const isRunning = (turn: Turn) =>
   turn.status === 'waiting' || turn.status === 'answering';
 export const INCOMPLETE = '回答流未完整结束；仅保留部分内容，请稍后手动重试。';
-// The client's own sentences say that part of the answer is kept. With no word of it here, nothing is.
+// The client's own sentences say that part of the answer is kept. With no word of it here, or only blanks, nothing is.
 const SAY_KEPT: readonly string[] = Object.values(STREAM_MESSAGES);
 const stoppedWith = (turn: Turn, message: string) =>
-  turn.text === '' && SAY_KEPT.includes(message)
+  turn.text.trim() === '' && SAY_KEPT.includes(message)
     ? '回答没有送到，请稍后重新提问。'
     : message;
 export function turnReducer(turn: Turn, event: ChatEvent): Turn {
