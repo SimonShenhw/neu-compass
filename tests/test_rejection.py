@@ -245,3 +245,19 @@ def test_build_gate_fn_uses_leg_evidence() -> None:
     assert strong_reject is False
     assert weak_reject is True
     assert "calibrated_gate" in strong_reason
+
+
+def test_gate_goes_by_the_best_candidate_wherever_it_is() -> None:
+    """Scores come in retrieval order, so the right course may well be last.
+    中文：分数按粗排的次序给，对的那门常常不在第一个。"""
+    gate = build_gate_fn(query="shortest route planning", bm25_top=0.5, vec_top=0.5)
+    assert gate([0.01, 0.02, 0.9])[0] is False
+    assert gate([0.01, 0.02, 0.02])[0] is True
+
+
+def test_gate_does_not_hold_missing_word_matches_against_a_mixed_chinese_question() -> None:
+    """A third of the characters being Chinese is enough: English course texts give it no words.
+    中文：三分之一是汉字就算中文问句：课程正文是英文，对不上字词不能算它没有。"""
+    evidence = {"bm25_top": 0.0, "vec_top": 0.6}
+    assert build_gate_fn(query="推荐一门 deep learning 的课", **evidence)([0.05])[0] is False
+    assert build_gate_fn(query="recommend deep learning", **evidence)([0.05])[0] is True

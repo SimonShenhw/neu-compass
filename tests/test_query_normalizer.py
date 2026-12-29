@@ -163,6 +163,43 @@ def test_dedup_repeated_mention(alias_repo: AliasRepository) -> None:
     assert result == ["neu-aai-6600"]
 
 
+@pytest.mark.parametrize(("query", "expected"), [
+    ("听说6600挺难的", ["neu-aai-6600"]),
+    ("CS 5800 和 6600 选哪个", ["neu-cs-5800", "neu-aai-6600"]),
+    ("算法", ["neu-cs-5800"]),
+    ("  Algo \n", ["neu-cs-5800"]),
+    ("chem1211l 难吗", ["neu-chem-1211l"]),
+    ("CHEM 1211 难吗", ["neu-chem-1211"]),
+])
+def test_every_way_students_write_a_course_finds_that_course(
+    query: str, expected: list[str], alias_repo: AliasRepository, empty_db: sqlite3.Connection,
+) -> None:
+    """A number touching Chinese text, a bare number next to a full code, a two-character
+    nickname, stray spaces, and a lab whose code ends in a letter.
+    中文：数字挨着汉字、全课号旁边带个裸数字、两个字的俗称、前后多打的空格、带字母尾巴的实验课。"""
+    courses = CourseRepository(empty_db)
+    for code in ("CHEM 1211", "CHEM 1211L"):
+        courses.insert(Course(course_id=f"neu-{code.lower().replace(' ', '-')}",
+                              primary_code=code, primary_name="General Chemistry"))
+    alias_repo.add(Alias(
+        alias_text="算法", alias_type=AliasType.SLANG, primary_course_id="neu-cs-5800",
+        source=AliasSource.MANUAL, review_status=AliasReviewStatus.APPROVED,
+    ))
+    assert normalize_query_to_course_ids(query, alias_repo=alias_repo) == expected
+
+
+def test_a_nickname_two_courses_share_gives_both(alias_repo: AliasRepository) -> None:
+    """Dropping one would answer about a course the student may not mean, without a word.
+    中文：只给一门的话，学生问的可能是另一门，却看不出来。"""
+    for course_id in ("neu-aai-6600", "neu-cs-5800"):
+        alias_repo.add(Alias(
+            alias_text="AI core", alias_type=AliasType.SLANG, primary_course_id=course_id,
+            source=AliasSource.MANUAL, review_status=AliasReviewStatus.APPROVED,
+        ))
+    found = normalize_query_to_course_ids("AI core", alias_repo=alias_repo)
+    assert sorted(found) == ["neu-aai-6600", "neu-cs-5800"]
+
+
 # === Pending aliases not leaked ===
 
 def test_pending_alias_does_not_leak_through_normalizer(

@@ -19,7 +19,7 @@ import math
 import numpy as np
 import pytest
 
-from db.repository import CourseRepository
+from db.repository import _IN_CLAUSE_CHUNK, CourseRepository
 from rag.embedder import EMBEDDING_DIM
 from rag.filters import ELIGIBLE_STATUS
 from rag.hybrid import BM25Corpus, HybridRetriever
@@ -293,6 +293,18 @@ def test_indexed_ids_reports_only_indexed_of_the_given_ids(empty_db) -> None:
     repo = CourseRepository(empty_db)
     assert repo.indexed_ids(["c-stale", "c-failed", "c-a", "c-nope"]) == {"c-a"}
     assert repo.indexed_ids([]) == set()
+
+
+def test_indexed_ids_adds_up_every_batch_of_a_wide_pool(empty_db) -> None:
+    """While a re-ingest runs the pool widens past one SQL batch; courses in the earlier ones
+    must not be lost. 中文：重新入库期间候选会放宽到一批装不下，前面几批里的课不能丢。"""
+    repo = CourseRepository(empty_db)
+    ids = [f"c-{i:04d}" for i in range(2 * _IN_CLAUSE_CHUNK + 1)]
+    for i, course_id in enumerate(ids):
+        repo.insert(_course(course_id, 1000 + i))
+    for course_id in (ids[0], ids[_IN_CLAUSE_CHUNK], ids[-1]):
+        repo.mark_indexed(course_id)
+    assert repo.indexed_ids(ids) == {ids[0], ids[_IN_CLAUSE_CHUNK], ids[-1]}
 
 
 def test_get_batch_opt_in_status_filter_narrows_the_read(empty_db) -> None:
