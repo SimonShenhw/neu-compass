@@ -114,6 +114,15 @@ def test_bare_number(alias_repo: AliasRepository) -> None:
     ) == ["neu-aai-6600"]
 
 
+@pytest.mark.parametrize("query", ["DS 6600", "CRN: 66001"])
+def test_only_a_standalone_number_matches_the_numeric_alias(
+    query: str, alias_repo: AliasRepository,
+) -> None:
+    """Neither another department's code nor a five-digit CRN should match AAI 6600.
+    中文：其他院系的同号课和五位注册号都不应命中 AAI 6600。"""
+    assert normalize_query_to_course_ids(query, alias_repo=alias_repo) == []
+
+
 def test_bare_number_skipped_when_full_code_present(
     alias_repo: AliasRepository,
 ) -> None:

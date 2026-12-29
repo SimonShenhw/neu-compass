@@ -46,6 +46,12 @@ def test_expand_skips_sense_already_in_query() -> None:
     assert out.count("crisis resource management") == 1
 
 
+def test_expand_repeated_acronym_appends_its_meaning_once() -> None:
+    """Keep both mentions and append the full name once. 中文：保留两处缩写，全称只补一次。"""
+    out = expand_query("NLP vs applied NLP", glossary=_GLOSSARY)
+    assert out == "NLP vs applied NLP natural language processing"
+
+
 def test_expand_acronym_touching_chinese_text() -> None:
     """Students write no spaces around it. 中文：学生打字时，缩写两边一般不加空格。"""
     out = expand_query("有没有NLP的课", glossary=_GLOSSARY)

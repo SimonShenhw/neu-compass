@@ -88,6 +88,7 @@ def test_gate_still_counts_a_real_code_query_as_code_miss() -> None:
 
 
 def test_course_codes_next_to_a_year_still_count() -> None:
+    assert query_has_code_pattern("Fall 2026: CS 9999?")
     assert query_has_code_pattern("CS 5800 in 2026")
     assert query_has_code_pattern("is CS 9999 offered for 2026")
     assert query_has_code_pattern("cs5800 for 2026")

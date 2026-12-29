@@ -62,6 +62,10 @@ def test_resolve_keeps_the_order_the_link_names_its_courses(api_client: TestClie
     api_client.app.dependency_overrides[get_class_schedule] = lambda: schedule
     body = api_client.get("/resolve/course", params={"ref": "CS-9998 CS-9999"}).json()
     assert body["scheduled"]["code"] == "CS 9999"
+    # Both are in the schedule. Link order decides. 中文：两门都在课表里，按链接顺序选。
+    for ref, first in [("CS-9999 INFO-7374", "CS 9999"), ("INFO-7374 CS-9999", "INFO 7374")]:
+        body = api_client.get("/resolve/course", params={"ref": ref}).json()
+        assert body["scheduled"]["code"] == first
 
 
 # === Non-matches are 200 + empty, never 404 ===

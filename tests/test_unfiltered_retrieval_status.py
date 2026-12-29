@@ -299,12 +299,15 @@ def test_indexed_ids_adds_up_every_batch_of_a_wide_pool(empty_db) -> None:
     """While a re-ingest runs the pool widens past one SQL batch; courses in the earlier ones
     must not be lost. 中文：重新入库期间候选会放宽到一批装不下，前面几批里的课不能丢。"""
     repo = CourseRepository(empty_db)
-    ids = [f"c-{i:04d}" for i in range(2 * _IN_CLAUSE_CHUNK + 1)]
+    size = _IN_CLAUSE_CHUNK
+    ids = [f"c-{i:04d}" for i in range(2 * size + 1)]
     for i, course_id in enumerate(ids):
         repo.insert(_course(course_id, 1000 + i))
-    for course_id in (ids[0], ids[_IN_CLAUSE_CHUNK], ids[-1]):
+    # Include both ends of each full batch. 中文：每个整批的首尾都要保留。
+    expected = {ids[0], ids[size - 1], ids[size], ids[2 * size - 1], ids[-1]}
+    for course_id in expected:
         repo.mark_indexed(course_id)
-    assert repo.indexed_ids(ids) == {ids[0], ids[_IN_CLAUSE_CHUNK], ids[-1]}
+    assert repo.indexed_ids(ids) == expected
 
 
 def test_get_batch_opt_in_status_filter_narrows_the_read(empty_db) -> None:
