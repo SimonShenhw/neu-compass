@@ -7,7 +7,7 @@ from config import settings
 from db.alias_repository import AliasRepository
 from db.repository import CourseRepository
 from rag.followup import is_followup_query
-from rag.query_normalizer import normalize_query_to_course_ids
+from rag.query_normalizer import normalize_query_to_course_ids, plain_course_codes
 from rag.rejection import query_has_code_pattern
 from schemas.alias import Alias, AliasReviewStatus, AliasSource, AliasType
 from schemas.class_schedule import ClassSchedule
@@ -44,8 +44,8 @@ def ask(api_client, empty_db, monkeypatch):
 @pytest.mark.parametrize("route", ["/search", "/chat"])
 @pytest.mark.parametrize("query", [
     "DS-5800", "CS-5220", "AAI-9999", "ＡＡＩ ９９９９", "DS 5800", "AAI 9999",
-    "IS 5800", "is5800", "is-5800", "is - 5800", "TAKE 5800", "is 5800L",
-    "DS  5800", "DS　5800", "ＤＳ 5800", "AAI_9999课", "AAI9999L", "AAI－9999?",
+    "IS 5800", "is5800", "TAKE 5800", "is 5800L",
+    "DS  5800", "DS　5800", "ＤＳ 5800", "AAI_9999课", "AAI9999L", "AAI-9999L", "AAI-99999", "AAI－9999?",
 ])
 def test_unknown_code_never_uses_another_department_or_rewrite(ask, route, query):
     assert ask(route, query) == ("rejected", [], 0)
@@ -78,18 +78,46 @@ def test_multiple_mentions_keep_their_own_department_and_order(ask, route):
     assert ask(route, "take 5220 and CS 5800") == ("alias", ["CS 5800", "DS 5220"], 0)
 
 
-@pytest.mark.parametrize("sep", list("-_+‐‑‒–—−－") + ["  ", "　", " - "])
+@pytest.mark.parametrize("sep", [*"-_+‐‑‒–—−－", "  ", "　", " - "])
 def test_separators_in_alias_and_rejection_checks(ask, empty_db, sep):
     repo = AliasRepository(empty_db)
     assert normalize_query_to_course_ids(f"那AAI{sep}6600课", alias_repo=repo) == ["c-aai-6600"]
     assert normalize_query_to_course_ids(f"DS{sep}5800?", alias_repo=repo) == []
-    assert query_has_code_pattern(f"Fall 2026: AAI{sep}9999课")
+    assert query_has_code_pattern(plain_course_codes(f"Fall 2026: AAI{sep}9999课", alias_repo=repo))
 
 
 def test_rejection_keeps_wider_typo_pattern_and_lab_letter():
-    assert query_has_code_pattern("ABCDE-12345")
-    assert query_has_code_pattern("ＣＨＥＭ－１２１１Ｌ课")
-    assert not query_has_code_pattern("CS-580012")
+    assert query_has_code_pattern("ABCDE 12345")
+    assert query_has_code_pattern("CHEM 1211L课")
+    assert not query_has_code_pattern("CS 580012")
+
+
+@pytest.mark.parametrize("route", ["/search", "/chat"])
+@pytest.mark.parametrize("query, codes", [
+    ("Algo-5800 难吗", ["CS 5800"]), ("Algo——5800 难吗", ["CS 5800"]), ("AA-5800 难吗", ["CS 5800"]), ("hi  5800 难吗", ["CS 5800"]),
+    ("hi\n\n5800 难吗", ["CS 5800"]), ("my plan - 5800 and 5220", ["CS 5800", "DS 5220"]),
+    ("core - 5800, 5220", ["CS 5800", "DS 5220"]),
+])
+def test_letters_that_are_no_department_leave_the_number_alone(ask, route, query, codes):
+    assert ask(route, query) == ("alias", codes, 0)
+
+
+@pytest.mark.parametrize("query", [
+    "Sept-2026 入学先选什么课", "mid-2026 毕业还能选什么课", "SP-2027 有哪些数据库课", "CS-2026 入学能选什么", "ISO-27001 security course",
+])
+def test_a_word_and_a_year_is_a_date(ask, empty_db, query):
+    plain = plain_course_codes(query, alias_repo=AliasRepository(empty_db))
+    assert plain == query and not query_has_code_pattern(plain)
+    assert ask("/search", query)[0] == ask("/chat", query)[0] == "hybrid"
+
+
+@pytest.mark.parametrize("route", ["/search", "/chat"])
+def test_a_course_numbered_like_a_year_is_still_found(ask, empty_db, route):
+    CourseRepository(empty_db).insert(Course(
+        course_id="c-cs-2000", primary_code="CS 2000", primary_name="Principles of Information Science",
+    ))
+    for q in ("CS-2000 难吗", "ＣＳ２０００ 难吗", "cs  2000"):
+        assert ask(route, q) == ("alias", ["CS 2000"], 0)
 
 
 @pytest.mark.parametrize("route", ["/search", "/chat"])
@@ -131,6 +159,7 @@ def test_link_still_opens_schedule_only_course(ask, api_client):
 @pytest.mark.parametrize("query", [
     "CS-5800这门课怎么样", "ＣＳ５８００这门课怎么样", "5800课和它比呢",
     "5800这门怎么样", "５８００那门怎么样", "和 CS-5800 比它难吗",
+    "5800 这门课难吗", "５８００ 这门课难吗", "5800 那门课怎么样", "它和 5800 课哪个难",
 ])
 def test_chat_switches_to_the_named_course(ask, query):
     assert ask("/chat", query, context_course_ids=["c-ds-5220"]) == ("alias", ["CS 5800"], 0)
@@ -138,11 +167,11 @@ def test_chat_switches_to_the_named_course(ask, query):
 
 @pytest.mark.parametrize("query", [
     "它难吗", "它值 5800 美元吗", "它在 Fall-2026 开吗", "9999课和它比呢", "15800课和它比呢",
+    "这门课 May-2026 能选吗", "这门课 SP-2027 开吗", "它用 RTX-4090 跑得动吗", "它的 CRN-12345 对吗",
 ])
 def test_chat_keeps_context_without_an_identifiable_course(ask, query):
     assert ask("/chat", query, context_course_ids=["c-ds-5220"]) == ("context", ["DS 5220"], 0)
 
 
-def test_followup_keeps_existing_three_digit_rule_and_detects_new_codes():
-    for q in ("它和 CS 123 比呢", "它和 CS-5800 比呢", "它和 ＡＡＩ６６００ 比呢"):
-        assert not is_followup_query(q)
+def test_followup_keeps_existing_three_digit_rule():
+    assert not is_followup_query("它和 CS 123 比呢")

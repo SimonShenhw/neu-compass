@@ -87,7 +87,7 @@ from db.repository import CourseRepository
 from rag.answer_evidence import build_plan_context
 from rag.filters import scope_filters
 from rag.hybrid import HybridRetriever
-from rag.query_normalizer import asks_for_alternatives, normalize_query_to_course_ids
+from rag.query_normalizer import asks_for_alternatives, normalize_query_to_course_ids, plain_course_codes
 from rag.rejection import build_gate_fn
 from rag.reranker import CrossEncoderReranker
 from schemas.course import DeliveryMode
@@ -319,7 +319,7 @@ def search(
         rejection_reason: str | None = None
     else:
         decision = rerank_with_gate_and_rescue(
-            query=req.query, hits=hybrid_hits, conn=conn, hybrid=hybrid,
+            query=plain_course_codes(req.query, alias_repo=alias_repo), hits=hybrid_hits, conn=conn, hybrid=hybrid,
             reranker=reranker, diagnostics=getattr(hybrid, "last_diagnostics", None),
             hard_filters=hard_filters or None, rescue_fn=rescue_fn,
             pool_size=pool_size, blend_alpha=BLEND_ALPHA,

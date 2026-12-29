@@ -102,8 +102,8 @@ from rag.followup import is_followup_query
 from rag.hybrid import HybridRetriever
 from rag.query_normalizer import (
     asks_for_alternatives,
-    fold_code_width,
     normalize_query_to_course_ids,
+    plain_course_codes,
     ref_course_codes,
 )
 from rag.rejection import build_gate_fn
@@ -303,7 +303,7 @@ def chat(
         was_rescued = False
         if matched_via == "hybrid" and reranker is not None and hits:
             decision = rerank_with_gate_and_rescue(
-                query=req.query, hits=hits, conn=conn, hybrid=hybrid,
+                query=plain_course_codes(req.query, alias_repo=alias_repo), hits=hits, conn=conn, hybrid=hybrid,
                 reranker=reranker, diagnostics=getattr(hybrid, "last_diagnostics", None),
                 hard_filters=hard_filters or None, rescue_fn=rescue_fn,
                 pool_size=max(req.k, RERANK_POOL_SIZE), blend_alpha=BLEND_ALPHA,
@@ -559,7 +559,7 @@ def _store_completed_answer(conn, query_log_id, text, req):
 def _names_numeric_course(query: str, alias_repo: AliasRepository) -> bool:
     """Only a known number next to a course noun overrides context, so prices stay in context.
     中文：只有后接课程指称且能查到的数字才切换课程，金额仍沿用上文。"""
-    numbers = re.findall(r"\b(\d{4})(?=课|这门|那门)", fold_code_width(query), re.ASCII)
+    numbers = re.findall(r"\b(\d{4})(?=\s*(?:课|这门|那门))", query, re.ASCII)
     return any(alias_repo.resolve(n) for n in numbers)
 
 
@@ -578,9 +578,10 @@ def _retrieve(
     d = scope.decision
     hard_filters = {**build_hard_filters(req), **scope_filters(d)}
     notices = scope.notices
+    query = plain_course_codes(req.query, alias_repo=alias_repo)
     if (req.context_course_ids and not d.missing_plan_for and scope.codes is None
-            and (d.action != "plan" or d.intent == "credit") and is_followup_query(req.query)
-            and not _names_numeric_course(req.query, alias_repo)):
+            and (d.action != "plan" or d.intent == "credit") and is_followup_query(query)
+            and not _names_numeric_course(query, alias_repo)):
         ctx_courses = course_repo.get_batch(req.context_course_ids)
         if ctx_courses:
             courses = filter_courses(conn, [

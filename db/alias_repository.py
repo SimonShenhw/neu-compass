@@ -60,6 +60,12 @@ class AliasRepository:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
 
+    def has_department(self, prefix: str) -> bool:
+        """Whether the catalog has a course coded with these letters ('CS'). 中文：目录里有没有这几个字母开头的课号。"""
+        return self._conn.execute(
+            "SELECT 1 FROM courses WHERE primary_code >= ? AND primary_code < ? LIMIT 1", (f"{prefix} ", f"{prefix}!"),
+        ).fetchone() is not None
+
     # === Write ===
     # 中文:写操作
 
