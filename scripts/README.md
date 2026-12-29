@@ -41,7 +41,7 @@
 | `scripts/release_rehearsal_fixtures.py` | 演练用的合成输入 | 模块 | 写临时目录 | 发布工具 |
 | `scripts/verify_release_imports.py` | 核对存档和离线副本是否一致 | `--db-copy --catalog-file --plan-file` | 读库（副本） | 发布工具 |
 | `scripts/verify_index_manifest.py` | 校验 FAISS 索引和 manifest 的哈希 | `--index-path --expected-model --verify-load --json` | 读索引文件 | 发布工具 |
-| `scripts/rebuild_faiss.py` | 从 SQLite 重建 FAISS 索引（ADR-0013 灾难恢复） | `--db-path --index-path --all --incremental --status` | 读库、本地模型、写索引文件 | 发布工具。⚠️ 库里已有建过索引的课时，`--status` 给 `indexed` 以外的值会被拒绝（返回 2），否则索引里只剩那一种课；加新课用 `--all --incremental`，再跑 `mark_pending_indexed.py` |
+| `scripts/rebuild_faiss.py` | 从 SQLite 重建 FAISS 索引（ADR-0013 灾难恢复） | `--db-path --index-path --all --incremental --status --trust-unlabeled-index` | 读库、本地模型、写索引文件 | 发布工具。⚠️ 库里已有建过索引的课时，`--status` 给 `indexed` 以外的值会被拒绝（返回 2），否则索引里只剩那一种课。加新课见下文。 |
 | `scripts/repair_course_names.py` | 把被句子顶替的课名改回目录标题 | `--db-path --catalog-dir --use-catalog-title --commit` | 写库（要加 `--commit`） | 发布工具 |
 | `scripts/sync_catalog_sources.py` | 从 JSONL 存档补目录来源 | `--db-path --catalog-dir --commit` | 写库（要加 `--commit`） | 发布工具 |
 | `scripts/eval_via_api.py` | 对指定的 /search 跑固定标签评测；测线上性能用它 | `--base-url --test-set --k --label --out-json` | 联网（请求 `--base-url`；写带评测标记的 query_log，HyDE 可能调模型）、写文件 | 发布工具（每次上线后的评测） |
@@ -52,6 +52,10 @@
 | `scripts/migrate_db_to_v1_1.py` | 旧库升到 1.1 | `--db-path --commit` | 写库 | 保留：重建旧库时可能要用 |
 | `scripts/migrate_db_to_v1_2.py` | 升到 1.2 | `--db-path --commit` | 写库 | 保留：重建旧库时可能要用 |
 | `scripts/migrate_schema.py` | 对 courses 全表套用 schema 迁移 | `--db-path --dry-run` | 写库（`--dry-run` 不写） | 保留：重建旧库时可能要用 |
+
+**增量加课**用 `uv run python scripts/rebuild_faiss.py --all --incremental`，成功后再跑 `uv run python scripts/mark_pending_indexed.py`。只同步已入选的课时，用 `--incremental`，不要加 `--all`。
+
+旧清单里后端、设备、精度三个字段全缺，且能从建索引的记录确认三项都与本次一致时，才在重建命令后加一次 `--trust-unlabeled-index`。成功后清单会补齐三项。只缺一两项、已有记录不符或无法确认时，不要用这个参数。要重新计算，去掉 `--incremental`，保持原来的课程范围。
 
 ## 3. 数据管线
 

@@ -63,7 +63,12 @@ def main() -> int:
             slugs = [args.dept.lower().strip("/")]
         else:
             print("=> fetching dept index ...")
-            slugs = list_dept_slugs(client=client)
+            try:
+                slugs = list_dept_slugs(client=client)
+            except Exception as exc:
+                print(f"ERROR fetching department index: {exc!r}", file=sys.stderr)
+                print("网络中断时，等连接恢复后重跑原命令。", file=sys.stderr)
+                return 1
         print(f"=> {len(slugs)} dept(s) to process")
 
         if args.limit is not None:
@@ -71,6 +76,7 @@ def main() -> int:
             print(f"   (limited to first {len(slugs)})")
 
         total_courses = 0
+        failed = []
         for i, slug in enumerate(slugs, 1):
             out_path = args.out / f"{slug}.jsonl"
             if out_path.exists() and not args.overwrite:
@@ -79,6 +85,7 @@ def main() -> int:
             try:
                 entries = fetch_dept(slug, client=client)
             except Exception as e:
+                failed.append(slug)
                 print(f"  [{i}/{len(slugs)}] {slug}: ERROR {e!r}")
                 continue
             with out_path.open("w", encoding="utf-8") as f:
@@ -90,6 +97,12 @@ def main() -> int:
             if i < len(slugs):
                 time.sleep(args.rate_limit_sec)
 
+    if failed:
+        print("请核对下列院系。断网后重跑原命令即可，默认跳过已保存的文件。"
+              "若确认只剩永久失效的链接，可继续将已抓到的课程入库。", file=sys.stderr)
+        print(f"=> saved {total_courses} courses. Failed departments ({len(failed)}): "
+              f"{', '.join(failed)}", file=sys.stderr)
+        return 1
     print(f"=> done. {total_courses} courses across {len(slugs)} dept(s).")
     return 0
 

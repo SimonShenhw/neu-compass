@@ -6,6 +6,9 @@ quiet on a good answer.
 
 from __future__ import annotations
 
+import ast
+from pathlib import Path
+
 import pytest
 
 from eval.answer_checks import AnswerContext, check_answer, number_pattern, sentences, summarize
@@ -29,8 +32,34 @@ def test_a_good_answer_passes_every_check():
 
 def test_internal_ids_field_names_and_codes_fail():
     for leak in ("catalog:" + "ab12" * 16, "rmp_review_UmF0aW5nLTQy", "recorded_sources",
-                 "program_schedule_unverified", "neu-cs-5800", "field_evidence"):
+                 "program_schedule_unverified", "neu-cs-5800", "field_evidence",
+                 # Shorter or rarer forms of the same leaks. 中文：同样的泄露，更短或更少见的写法。
+                 "neu-csye-6200", "ab12cd34ef56", "requisite_year_not_recorded",
+                 "UmF0aW5nLTM5MjQ1"):
         assert check_answer(GOOD_ZH + leak, ZH)["ids_fail"], leak
+
+
+def test_answer_checks_cover_product_notices_and_warnings():
+    # Read the producers, not a second list of expected codes. NOTICE is page-only:
+    # both /chat and the live evaluator remove it before building the prompt.
+    root = Path(__file__).resolve().parents[1]
+    codes = set()
+    for source in ("schemas/program_scope.py", "api/program_scope.py", "rag/answer_evidence.py"):
+        tree = ast.parse((root / source).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.keyword) and node.arg == "notices":
+                codes.update(ast.literal_eval(node.value))
+            if isinstance(node, ast.Call) and ast.unparse(node.func) in ("notices.append", "warnings.append"):
+                [code] = node.args
+                if not (isinstance(code, ast.Name) and code.id == "NOTICE"):
+                    codes.add(ast.literal_eval(code))
+    assert {"no_plan_only", "no_plan_reference", "program_unavailable"} <= codes
+    missed = set()
+    for code in codes:
+        result = check_answer(f"提示：{code}。", ZH)
+        if not result["ids_fail"] or code not in result["ids"]["codes"]:
+            missed.add(code)
+    assert not missed
 
 
 def test_links_fail_for_other_targets_programs_labels_and_the_field_name():
@@ -59,6 +88,10 @@ def test_review_counts_fail():
     assert not check_answer("一条评论提到考试太重。", ZH)["counts_fail"]
     assert not check_answer("One review reported a difficulty rating of 5.0.", en)["counts_fail"]
     assert check_answer("两条评论都提到考试太重。", ZH)["counts_fail"]
+    # More than a number, people instead of reviews, and four digits with no department.
+    # 中文：「多」、数人不数评价、四位数（前面有院系才是课号）。
+    for text in ("50 多条评价都说难。", "30 位同学说考试太重。", "1200 条评价都说难。"):
+        assert check_answer(text, ZH)["counts_fail"], text
 
 
 def test_reviews_need_instructor_attribution_and_the_site_name_is_not_one():
@@ -292,6 +325,16 @@ def test_the_catalog_link_counts_when_chinese_follows_it():
     assert not result["links_fail"] and [link["target"] for link in result["links"]] == [CATALOG]
 
 
+def test_an_english_full_stop_after_the_catalog_link_is_not_part_of_it():
+    assert not check_answer(f"CS 5800 covers graphs. See {CATALOG}.", ZH)["links_fail"]
+
+
+def test_an_invented_code_of_a_four_letter_department_is_listed():
+    context = AnswerContext(lang="zh", course_codes=("CS 5800",))
+    result = check_answer("CS 5800 之外还可以选 CSYE 6200。", context)
+    assert result["course_codes_outside_evidence"] == ["CSYE 6200"]
+
+
 def test_an_address_prefix_in_curly_quotes_is_no_link():
     assert check_answer("网址要以“https://”开头。", ZH)["links"] == []
 
@@ -357,6 +400,7 @@ def test_summary_counts():
                          check_answer("同上。这些内容来自存档副本。" * 2, ZH)])
     assert summary["answers"] == 3 and summary["ids_fail"] == 1 and summary["links_fail"] == 0
     assert summary["repeated_saved_copy"] == 1
+    assert summary["label_language_bad"] == 0  # No link, no wrong label. 中文：没放链接不算错。
     assert summary["rmp"] == {"instructor + may be another course": 2, "not used": 1}
 
 

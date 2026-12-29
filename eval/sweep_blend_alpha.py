@@ -42,7 +42,8 @@ sys.path.insert(0, str(PROJECT_ROOT))
 if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from eval.run_eval import run_eval  # noqa: E402
+from eval.latency_metrics import percentile  # noqa: E402
+from eval.run_eval import add_index_check, check_index_ids, run_eval, validate_test_set  # noqa: E402
 
 DEFAULT_ALPHAS = [0.0, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0]
 
@@ -50,13 +51,6 @@ DEFAULT_ALPHAS = [0.0, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0]
 PARETO_R5 = 0.636   # rerank-only baseline R@5
 PARETO_MRR = 0.603  # hybrid_with_alias baseline MRR
 SOFT_R5_FLOOR = 0.620  # fallback floor if no Pareto-improvement
-
-
-def _percentile(sorted_vals: list[float], pct: float) -> float:
-    if not sorted_vals:
-        return 0.0
-    idx = min(len(sorted_vals) - 1, int(len(sorted_vals) * pct))
-    return sorted_vals[idx]
 
 
 def cli() -> int:
@@ -83,9 +77,16 @@ def cli() -> int:
         help="Comma-separated α values to sweep",
     )
     ap.add_argument("--db-path", default=None, help="Override config.settings.sqlite_path")
+    add_index_check(ap)
     args = ap.parse_args()
 
     alphas = [float(a) for a in args.alphas.split(",")]
+    try:
+        test_set = json.loads(Path(args.test_set).read_text(encoding="utf-8"))
+        queries = validate_test_set(test_set)
+    except (OSError, ValueError) as exc:
+        print(f"--test-set {args.test_set}: {exc}", file=sys.stderr)
+        return 2
 
     from config import settings  # noqa: PLC0415
     db_path = args.db_path or settings.sqlite_path
@@ -105,24 +106,26 @@ def cli() -> int:
     index = FaissIndex.load(faiss_path)
     print(f"   index: {index.count} vectors")
 
-    print("=> warming bge-m3 (~70s on first run)")
-    embedder = BGEM3Embedder()
-    embedder.encode(["warmup"])
-    print("=> embedder ready")
-
-    print("=> warming bge-reranker-v2-m3 (~30s on first run)")
-    reranker = CrossEncoderReranker()
-    reranker.score("warmup", ["warmup"])
-    print("=> reranker ready")
-
-    test_set = json.loads(Path(args.test_set).read_text(encoding="utf-8"))
-    category_map = {
-        q["query_id"]: q.get("category", "uncategorized")
-        for q in test_set["queries"]
-    }
-
     conn = connect(db_path)
     try:
+        if not check_index_ids(conn, index.course_ids, args.allow_index_mismatch):
+            return 2
+
+        print("=> warming bge-m3 (~70s on first run)")
+        embedder = BGEM3Embedder()
+        embedder.encode(["warmup"])
+        print("=> embedder ready")
+
+        print("=> warming bge-reranker-v2-m3 (~30s on first run)")
+        reranker = CrossEncoderReranker()
+        reranker.score("warmup", ["warmup"])
+        print("=> reranker ready")
+
+        category_map = {
+            q["query_id"]: q.get("category", "uncategorized")
+            for q in queries
+        }
+
         alias_repo = AliasRepository(conn)
         course_repo = CourseRepository(conn)
         bm25 = BM25Corpus.from_db(conn)
@@ -202,14 +205,14 @@ def cli() -> int:
                 for cat, vals in cat_results.items()
             }
 
-            sorted_lat = sorted(latencies_ms)
-            p50 = _percentile(sorted_lat, 0.50)
-            p95 = _percentile(sorted_lat, 0.95)
+            p50 = percentile(latencies_ms, 0.50)
+            p95 = percentile(latencies_ms, 0.95)
+            latency = f"p50={p50:.1f}ms p95={p95:.1f}ms" if latencies_ms else "latency unavailable"
 
             print(
                 f"   R@5={report.recall_at_5:.4f}  "
                 f"MRR={report.mrr:.4f}  "
-                f"p50={p50:.1f}ms p95={p95:.1f}ms"
+                f"{latency}"
             )
 
             results_by_alpha.append({
@@ -217,8 +220,8 @@ def cli() -> int:
                 "recall_at_5": round(report.recall_at_5, 4),
                 "mrr": round(report.mrr, 4),
                 "category_recall_at_5": cat_recall,
-                "p50_ms": round(p50, 1),
-                "p95_ms": round(p95, 1),
+                "p50_ms": round(p50, 1) if p50 is not None else None,
+                "p95_ms": round(p95, 1) if p95 is not None else None,
                 "n_queries_with_expected": report.queries_with_expected,
             })
     finally:

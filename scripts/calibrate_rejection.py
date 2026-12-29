@@ -355,14 +355,15 @@ def fit_logreg(
 
 
 def auc(scores: np.ndarray, y: np.ndarray) -> float:
-    """Rank-based AUC (Mann-Whitney)."""
-    order = np.argsort(scores)
-    ranks = np.empty_like(order, dtype=np.float64)
-    ranks[order] = np.arange(1, len(scores) + 1)
+    """Mann-Whitney AUC with half credit for equal scores."""
     pos = y == 1
     n_pos, n_neg = int(pos.sum()), int((~pos).sum())
     if n_pos == 0 or n_neg == 0:
         return float("nan")
+    _, groups, counts = np.unique(scores, return_inverse=True, return_counts=True)
+    # Cumulative counts give the last one-based rank in each tied group.
+    midranks = np.cumsum(counts) - (counts - 1) / 2
+    ranks = midranks[groups]
     return float((ranks[pos].sum() - n_pos * (n_pos + 1) / 2) / (n_pos * n_neg))
 
 

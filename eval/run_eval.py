@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sqlite3
 import statistics
 import sys
 from dataclasses import dataclass, field
@@ -153,17 +154,20 @@ def validate_test_set(test_set: dict, *, k: int = 5) -> list[dict]:
     if len(test_set['queries']) > 10_000:
         raise ValueError('eval_query_count_budget')
     ids, entries = set(), []
-    for entry in test_set['queries']:
+    for index, entry in enumerate(test_set['queries']):
         if not isinstance(entry, dict):
-            raise ValueError('invalid_eval_entry')
+            raise ValueError(f'invalid_eval_entry: queries[{index}] must be an object')
         qid, query, labels = (entry.get(key) for key in ('query_id', 'query', 'expected_course_ids'))
-        if (not isinstance(qid, str) or not qid.strip() or qid in ids
-                or not isinstance(query, str) or not query.strip()
-                or not isinstance(labels, list)
-                or any(not isinstance(value, str) or not value.strip() for value in labels)):
-            raise ValueError('invalid_eval_identity_or_labels')
+        where = f'queries[{index}] (query_id={qid!r})'
+        if not isinstance(qid, str) or not qid.strip() or qid in ids:
+            raise ValueError(f'invalid_eval_identity_or_labels: {where} needs a unique nonblank query_id')
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError(f'invalid_eval_identity_or_labels: {where} needs a nonblank query')
+        if not isinstance(labels, list) or any(not isinstance(value, str) or not value.strip() for value in labels):
+            raise ValueError(f'invalid_eval_identity_or_labels: {where} needs expected_course_ids '
+                             '(list of nonblank IDs, [] for rejection)')
         if len(labels) != len(set(labels)):
-            raise ValueError('duplicate_eval_labels')
+            raise ValueError(f'duplicate_eval_labels: {where} has duplicate expected_course_ids')
         ids.add(qid)
         entries.append({**entry, 'expected_course_ids': list(labels)})
     return entries
@@ -242,6 +246,41 @@ def render_text(report: EvalReport) -> str:
     return "\n".join(lines)
 
 
+def add_index_check(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--allow-index-mismatch", action="store_true",
+        help="Score even if SQLite and FAISS course IDs differ. Missing or stale vectors "
+             "can make the metrics misleading.",
+    )
+
+
+def check_index_ids(
+    conn: sqlite3.Connection, index_ids: frozenset[str], allow_mismatch: bool,
+) -> bool:
+    # Mirror the default rebuild filter, including its skip for empty text.
+    # 中文：与默认建索引范围一致，跳过没有正文的课。
+    rows = conn.execute(
+        "SELECT course_id FROM courses WHERE status = 'indexed' AND raw_text != ''"
+    )
+    db_ids = {row[0] for row in rows}
+    if db_ids == index_ids:
+        return True
+    level = "warning" if allow_mismatch else "error"
+    hint = ""
+    if index_ids > db_ids:
+        hint = (
+            "If you just rebuilt with --all and the extra courses are pending, "
+            "run scripts/mark_pending_indexed.py on the same database and index before scoring. "
+        )
+    print(
+        f"{level}: SQLite/FAISS course ID mismatch: db_only={len(db_ids - index_ids)}, "
+        f"index_only={len(index_ids - db_ids)}. Missing or stale vectors can skew scores. "
+        f"{hint}Use matching data or --allow-index-mismatch to proceed at that risk.",
+        file=sys.stderr,
+    )
+    return allow_mismatch
+
+
 def cli() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -292,6 +331,7 @@ def cli() -> int:
              "the old 0.4 default here silently measured the wrong operating "
              "point.",
     )
+    add_index_check(parser)
     args = parser.parse_args()
     if args.with_rejection:
         args.rerank = True
@@ -333,6 +373,8 @@ def cli() -> int:
 
             print(f"=> loading FAISS from {faiss_path}")
             index = FaissIndex.load(faiss_path)
+            if not check_index_ids(conn, index.course_ids, args.allow_index_mismatch):
+                return 2
             print(f"   index: {index.count} vectors")
             print("=> warming bge-m3 (first encode triggers ~70s model load) ...")
             embedder = BGEM3Embedder()
