@@ -102,6 +102,13 @@ class ScopeInfo(BaseModel):
     legacy_seed: bool = False
 
 
+# Like query, constrained strings reject lone surrogates during body validation.
+# 中文：和 query 一样，带长度约束的字符串在请求体验证时就会拒绝孤立代理字符。
+TermFilter = Annotated[str, Field(max_length=64)]
+DeliveryModeFilter = Annotated[str, Field(max_length=32)]
+ProfessorFilter = Annotated[str, Field(max_length=128)]
+
+
 class SearchRequest(ScopeRequest):
     """Search query body. Filters are optional; all combine with AND.
     搜索请求体。过滤条件均为可选，多个条件之间以 AND 组合。"""
@@ -110,10 +117,10 @@ class SearchRequest(ScopeRequest):
 
     query: str = Field(min_length=1, max_length=500)
     k: int = Field(default=10, ge=1, le=50)
-    term: str | None = None
+    term: TermFilter | None = None
     credits: int | None = Field(default=None, ge=0, le=12)
-    delivery_mode: str | None = None  # validated against DeliveryMode in route / 在路由层校验
-    professor: str | None = None
+    delivery_mode: DeliveryModeFilter | None = None  # Checked against DeliveryMode in the route. 中文：路由检查枚举。
+    professor: ProfessorFilter | None = None
 
 
 class SearchHitOut(BaseModel):
@@ -290,12 +297,12 @@ class ChatRequest(ScopeRequest):
 
     query: str = Field(min_length=1, max_length=500)
     k: int = Field(default=5, ge=1, le=20)
-    term: str | None = None
+    term: TermFilter | None = None
     credits: int | None = Field(default=None, ge=0, le=12)
-    delivery_mode: str | None = None
-    professor: str | None = None
+    delivery_mode: DeliveryModeFilter | None = None
+    professor: ProfessorFilter | None = None
     history: list[ChatTurn] = Field(default_factory=list, max_length=12)
-    context_course_ids: list[str] = Field(default_factory=list, max_length=10)
+    context_course_ids: list[Annotated[str, Field(max_length=200)]] = Field(default_factory=list, max_length=10)
     # Only a JSON boolean; omitted/false preserves legacy no-answer-storage.
     # 中文：技术保存许可，不是身份／法律同意凭证；不得将字符串转成 true。
     allow_feedback_capture: bool = Field(default=False, strict=True)
