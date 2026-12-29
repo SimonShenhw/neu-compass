@@ -263,10 +263,16 @@ def check_index_ids(
     if db_ids == index_ids:
         return True
     level = "warning" if allow_mismatch else "error"
+    hint = ""
+    if index_ids > db_ids:
+        hint = (
+            "If you just rebuilt with --all and the extra courses are pending, "
+            "run scripts/mark_pending_indexed.py on the same database and index before scoring. "
+        )
     print(
         f"{level}: SQLite/FAISS course ID mismatch: db_only={len(db_ids - index_ids)}, "
         f"index_only={len(index_ids - db_ids)}. Missing or stale vectors can skew scores. "
-        "Use matching data or --allow-index-mismatch to proceed at that risk.",
+        f"{hint}Use matching data or --allow-index-mismatch to proceed at that risk.",
         file=sys.stderr,
     )
     return allow_mismatch

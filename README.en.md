@@ -161,7 +161,7 @@ When you have seen enough, stop the API with Ctrl+C: the real one uses port 8000
 cp .env.example .env
 ```
 
-In `.env`, fill in `GEMINI_API_KEY`; for logging in, also `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` and `SESSION_SECRET`; for the site on this machine to reach this API, take the `#` off the last line, `WEB_ORIGINS`. If the code is on a Windows drive (under `/mnt/`), move `SQLITE_PATH` and `FAISS_INDEX_PATH` to your WSL home, where SQLite writes are 77 times faster ([ADR-0014](docs/adr/0014-h-drive-code-wsl-data.md)). Write full paths, as section 3 of [docs/wsl2_setup.md](docs/wsl2_setup.md) shows; `~` is not expanded. Otherwise the default `./data` is fine.
+In `.env`, fill in `GEMINI_API_KEY`; for logging in, also `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` and `SESSION_SECRET`; for the site on this machine to reach this API, take the `#` off the last line, `WEB_ORIGINS`. If the code is on a Windows drive (under `/mnt/`), move `SQLITE_PATH` and `FAISS_INDEX_PATH` to your WSL home, where SQLite writes are 77 times faster ([ADR-0014](docs/adr/0014-h-drive-code-wsl-data.md)). Both settings accept full paths and expand `~` or a leading `~/` to the current user’s home directory. See section 3 of [docs/wsl2_setup.md](docs/wsl2_setup.md) for examples. Otherwise the default `./data` is fine.
 
 ### End-to-end: full catalog ingest (Week 6+ canonical path)
 

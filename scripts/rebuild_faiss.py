@@ -14,8 +14,11 @@ The script:
      - Builds a fresh FAISS index, writes to disk with atomic replace & manifest.
   3. In incremental mode:
      - Loads the existing index WITH checksum verification.
-     - Refuses to reuse vectors from a different or unknown runtime.
-       中文：计算环境不同或未知时拒绝复用向量。
+     - Refuses to reuse vectors from a different or unknown runtime. Use
+       --trust-unlabeled-index only if all three runtime fields are absent
+       and you have confirmed the same backend, device and precision.
+       中文：仅当旧清单三项全缺且已确认后端、设备、精度与本次一致时，
+       才能加 --trust-unlabeled-index 复用旧向量。
      - Diffs by id AND by text fingerprint: new ids are embedded, gone ids are
        removed, and ids whose raw_text changed are re-embedded (a vector is
        only "retained" when it was computed from the exact current text).
@@ -82,6 +85,7 @@ def _embedding_runtime(embedder: EmbedderProtocol) -> dict[str, str]:
 
 def _load_for_incremental(
     index_path: Path, model_name: str, runtime: dict[str, str], target_ids: set[str],
+    *, trust_unlabeled_index: bool = False, include_all: bool = False,
 ) -> tuple[FaissIndex | None, str | None]:
     """The existing index if it is safe to extend, else (None, reason).
     中文：现有索引可以安全地在其上增量更新时返回它，否则返回 (None, 原因)。"""
@@ -100,16 +104,33 @@ def _load_for_incremental(
     elif any(existing.fingerprint(cid) is None for cid in existing.course_ids & target_ids):
         reason = "missing_fingerprints"
 
-    # Missing metadata is harmless only if we already have to replace every vector.
-    # 中文：只有本来就必须全量重算时，旧清单缺少计算环境信息才无妨。
+    rebuild_hint = (
+        "Keep --all and remove --incremental to rebuild.\n中文：保留 --all，去掉 --incremental 全量重建。"
+        if include_all
+        else "Rebuild without --incremental, keeping the same status filter.\n"
+        "中文：去掉 --incremental 重建，保持原来的状态筛选。"
+    )
+    if not reason and runtime.keys().isdisjoint(manifest):
+        if trust_unlabeled_index:
+            return existing, None
+        raise EmbeddingMismatchError(
+            "This legacy index has no runtime labels. Retry with --trust-unlabeled-index "
+            "only if you have verified that all three settings match this run "
+            f"({runtime['embedding_backend']}, {runtime['embedding_device']}, {runtime['embedding_precision']}).\n"
+            "中文：这份索引是老版本建的，没记是哪种设备建的。"
+            "只有确认后端、设备和精度与本次一致，才能加 --trust-unlabeled-index 重试。\n"
+            f"{rebuild_hint}"
+        )
+
+    # Never waive a partial record or a conflict when reusing vectors.
+    # 中文：复用向量时，部分缺失或已记录的值不符都不能放行。
     for key, value in runtime.items():
         if reason and manifest.get(key) is None:
             continue
         if manifest.get(key) != value:
             raise EmbeddingMismatchError(
                 f"{key} mismatch: index={manifest.get(key)!r}, encoder={value!r}. "
-                "Rebuild with --all without --incremental.\n"
-                "中文：请用 --all 全量重建，去掉 --incremental。"
+                f"{rebuild_hint}"
             )
     if reason:
         return None, reason
@@ -125,6 +146,7 @@ def rebuild(
     batch_size: int = 32,
     model_name: str = "BAAI/bge-m3",
     incremental: bool = False,
+    trust_unlabeled_index: bool = False,
 ) -> dict[str, Any]:
     """Rebuild or incrementally update FAISS index from SQLite.
 
@@ -189,6 +211,7 @@ def rebuild(
         target_ids = set(target_map)
         existing_index, fallback_reason = _load_for_incremental(
             target_index_path, model_name, runtime, target_ids,
+            trust_unlabeled_index=trust_unlabeled_index, include_all=status_filter is None,
         )
         if existing_index is not None:
             existing_ids = existing_index.course_ids
@@ -256,6 +279,11 @@ def cli() -> int:
     parser.add_argument("--incremental", action="store_true",
                         help="Incremental update against existing index if valid")
     parser.add_argument(
+        "--trust-unlabeled-index", action="store_true",
+        help="With --incremental, trust a legacy index missing all three runtime fields "
+             "only after confirming the same backend, device and precision",
+    )
+    parser.add_argument(
         "--model-name", default=None,
         help="Model for encoding and the manifest (default: settings.embedding_model)",
     )
@@ -286,6 +314,7 @@ def cli() -> int:
             status_filter=status,
             model_name=args.model_name,
             incremental=args.incremental,
+            trust_unlabeled_index=args.trust_unlabeled_index,
         )
     except (StatusFilterDropsIndexedError, EmbeddingMismatchError) as exc:
         print(f"error: {exc}", file=sys.stderr)

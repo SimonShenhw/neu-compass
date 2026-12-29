@@ -376,6 +376,89 @@ def _snapshot(directory: Path) -> dict[str, bytes]:
     return {p.name: p.read_bytes() for p in sorted(directory.iterdir()) if p.is_file()}
 
 
+def _vector_bytes(directory: Path) -> dict[str, bytes]:
+    import faiss
+
+    index = FaissIndex.load(directory, verify_checksums=True)
+    flat = faiss.downcast_index(index._index.index)
+    ids = faiss.vector_to_array(index._index.id_map)
+    return {index._id_to_course[int(cid)]: flat.reconstruct(i).tobytes() for i, cid in enumerate(ids)}
+
+
+@pytest.fixture
+def legacy_index(seeded_db, tmp_path, monkeypatch):
+    out = tmp_path / "index"
+    rebuild(db_path=seeded_db, index_path=out, embedder=_DeterministicEmbedder())
+    path = out / FaissIndex.MANIFEST_FILE
+    manifest = FaissIndex.get_manifest(out)
+    for field in ("embedding_backend", "embedding_device", "embedding_precision"):
+        del manifest[field]
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    encoded = []
+
+    def encode(self, texts, *, normalize=True):
+        encoded.extend(texts)
+        return _DeterministicEmbedder().encode(texts, normalize=normalize)
+
+    monkeypatch.setattr("rag.embedder.pick_device", lambda: "cuda")
+    monkeypatch.setattr(BGEM3Embedder, "encode", encode)
+    monkeypatch.setattr(sys, "argv", [
+        "rebuild", "--db-path", str(seeded_db), "--index-path", str(out),
+        "--model-name", "BAAI/bge-m3", "--incremental",
+    ])
+    return out, encoded
+
+
+def test_cli_trust_unlabeled_adds_only_new_course(legacy_index):
+    from scripts import rebuild_faiss as script
+
+    out, encoded = legacy_index
+    before = _vector_bytes(out)
+    assert set(before) == {"c-1", "c-2"}
+    sys.argv.extend(["--all", "--trust-unlabeled-index"])
+    assert script.cli() == 0
+    assert encoded == ["pending row body"]
+    after = _vector_bytes(out)
+    assert set(after) == {*before, "c-pending"}
+    assert {cid: after[cid] for cid in before} == before
+    manifest = FaissIndex.get_manifest(out)
+    assert manifest["embedding_backend"] == "pytorch"
+    assert manifest["embedding_device"] == "cuda"
+    assert manifest["embedding_precision"] == "fp16"
+
+
+def test_cli_unlabeled_requires_opt_in(legacy_index, capsys):
+    from scripts import rebuild_faiss as script
+
+    out, encoded = legacy_index
+    before = _snapshot(out)
+    assert script.cli() == 2
+    assert not encoded and _snapshot(out) == before
+    error = capsys.readouterr().err
+    assert "老版本" in error and "--trust-unlabeled-index" in error
+    assert "--incremental" in error and "--all" not in error
+
+
+@pytest.mark.parametrize("labels", [
+    {"embedding_backend": "pytorch", "embedding_device": "cpu", "embedding_precision": "fp16"},
+    {"embedding_backend": "other", "embedding_device": "cuda", "embedding_precision": "fp16"},
+    {"embedding_backend": "pytorch", "embedding_device": "cuda", "embedding_precision": "fp32"},
+    {"embedding_device": "cuda"},
+    {"embedding_backend": "pytorch", "embedding_precision": "fp16"},
+])
+def test_cli_trust_does_not_override_partial_or_conflicting_labels(legacy_index, capsys, labels):
+    from scripts import rebuild_faiss as script
+
+    out, encoded = legacy_index
+    manifest = FaissIndex.get_manifest(out)
+    (out / FaissIndex.MANIFEST_FILE).write_text(json.dumps({**manifest, **labels}), encoding="utf-8")
+    before = _snapshot(out)
+    sys.argv.extend(["--all", "--trust-unlabeled-index"])
+    assert script.cli() == 2
+    assert not encoded and _snapshot(out) == before
+    assert "embedding_" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(("model", "batch"), [("custom/encoder", 7), ("BAAI/bge-m3", 32)])
 def test_rebuild_encoder_matches_manifest(seeded_db, tmp_path, monkeypatch, model, batch):
     from types import SimpleNamespace
@@ -479,8 +562,9 @@ def test_incremental_refuses_unknown_or_changed_build(
     assert FaissIndex.load(out, expected_model="BAAI/bge-m3", verify_checksums=True).count == 2
     before = _snapshot(out)
     _set_raw_text(seeded_db, "c-1", "changed")
-    with pytest.raises(ValueError, match="--all") as exc:
+    with pytest.raises(ValueError, match="--incremental") as exc:
         rebuild(db_path=seeded_db, index_path=out, embedder=encoder, incremental=True)
+    assert "--all" not in str(exc.value)
     assert field == "legacy" or field in str(exc.value)
     assert fake.calls == 1 and _snapshot(out) == before
     assert rebuild(db_path=seeded_db, index_path=out, embedder=encoder)["embedded"] == 2

@@ -172,6 +172,52 @@ def test_fetch_dept_uses_correct_url() -> None:
     assert len(entries) > 0
 
 
+@pytest.mark.parametrize("status", [404, 500])
+def test_department_http_error_is_not_saved_as_empty(tmp_path, monkeypatch, capsys, status):
+    from scripts import scrape_neu_catalog as script
+
+    transport = httpx.MockTransport(lambda request: httpx.Response(status, text="error page"))
+    monkeypatch.setattr(script, "create_client", lambda: httpx.Client(transport=transport))
+    monkeypatch.setattr(sys, "argv", ["scrape", "--dept", "cs", "--out", str(tmp_path)])
+    assert script.main() == 1
+    assert not (tmp_path / "cs.jsonl").exists()
+    output = capsys.readouterr()
+    assert str(status) in output.out and "cs" in output.err
+
+
+def test_fetch_dept_retries_interrupted_stream(monkeypatch):
+    class Interrupted(httpx.SyncByteStream):
+        def __iter__(self):
+            yield b"<div"
+            raise httpx.ReadTimeout("connection stalled")
+
+    requests = []
+
+    def serve(request):
+        requests.append(request.url.path)
+        if len(requests) == 1:
+            return httpx.Response(200, stream=Interrupted())
+        return httpx.Response(200, text=_fixture("dept_aai.html"))
+
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    with httpx.Client(transport=httpx.MockTransport(serve)) as client:
+        entries = fetch_dept("aai", client=client)
+    assert requests == ["/course-descriptions/aai/"] * 2
+    assert any(entry.course_code == "AAI 5015" for entry in entries)
+
+
+def test_fetch_dept_decodes_declared_charset():
+    html = '<div class="courseblock"><p class="courseblocktitle">CS 1234. Café. (3 Hours)</p></div>'
+
+    def serve(request):
+        return httpx.Response(200, headers={"Content-Type": "text/html; charset=iso-8859-1"},
+                              content=html.encode("iso-8859-1"))
+
+    with httpx.Client(transport=httpx.MockTransport(serve)) as client:
+        entries = fetch_dept("cs", client=client)
+    assert [entry.course_name for entry in entries] == ["Café"]
+
+
 def test_fetch_dept_validates_slug() -> None:
     bad_slugs = ["../etc/passwd", "UPPER", "a", "", "x" * 9]
     for slug in bad_slugs:
@@ -270,7 +316,9 @@ def test_catalog_reports_all_failures_then_resumes(tmp_path, monkeypatch, capsys
     monkeypatch.setattr(script, "list_dept_slugs", lambda **kw: ["cs", "aai", "ds", "math"])
     monkeypatch.setattr(sys, "argv", ["scrape", "--out", str(tmp_path), "--rate-limit-sec", "0"])
     assert script.main() != 0
-    summary = capsys.readouterr().err.strip().splitlines()[-1]
+    error = capsys.readouterr().err
+    assert "原命令" in error and "入库" in error
+    summary = error.strip().splitlines()[-1]
     assert "cs" in summary and "ds" in summary and "aai" not in summary and "math" not in summary
     assert requested == ["cs", "aai", "ds", "math"]
     assert {p.stem for p in tmp_path.glob("*.jsonl")} == {"aai", "math"}
@@ -293,5 +341,6 @@ def test_catalog_oversized_index_fails_before_departments(tmp_path, monkeypatch,
     monkeypatch.setattr(script, "create_client", lambda: client)
     monkeypatch.setattr(sys, "argv", ["scrape", "--out", str(tmp_path)])
     assert script.main() != 0
-    assert "20 MB" in capsys.readouterr().err
+    error = capsys.readouterr().err
+    assert "20 MB" in error and "原命令" in error
     assert not list(tmp_path.glob("*.jsonl"))

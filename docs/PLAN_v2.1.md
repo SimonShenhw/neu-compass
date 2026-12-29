@@ -208,6 +208,7 @@ If schema drifts again, refresh `tests/fixtures/rmp/teacher_search.json` via `sc
 
 - All data writes go to SQLite first.
 - FAISS is a derived index; lose FAISS → run `rebuild_faiss.py --all` (to add new courses: `--all --incremental`; `--status pending` is refused once any course is indexed, because the index would then hold only pending courses).
+- Add `--trust-unlabeled-index` once only if the old manifest lacks all three runtime fields and you have verified that the backend, device and precision match this run. A successful update records all three. If the record is partial, conflicts with the current settings or cannot be verified, drop `--incremental` and rebuild with the same course filter.
 - After rebuild, run `mark_pending_indexed.py` to flip `status='pending'` → `'indexed'` so retriever sees the rows.
 - `courses.status` state machine: `pending → indexed | failed`.
 - **Retriever filters `WHERE status='indexed'`** so pending courses cannot leak.

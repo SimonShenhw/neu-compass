@@ -67,6 +67,7 @@ def main() -> int:
                 slugs = list_dept_slugs(client=client)
             except Exception as exc:
                 print(f"ERROR fetching department index: {exc!r}", file=sys.stderr)
+                print("网络中断时，等连接恢复后重跑原命令。", file=sys.stderr)
                 return 1
         print(f"=> {len(slugs)} dept(s) to process")
 
@@ -97,6 +98,8 @@ def main() -> int:
                 time.sleep(args.rate_limit_sec)
 
     if failed:
+        print("请核对下列院系。断网后重跑原命令即可，默认跳过已保存的文件。"
+              "若确认只剩永久失效的链接，可继续将已抓到的课程入库。", file=sys.stderr)
         print(f"=> saved {total_courses} courses. Failed departments ({len(failed)}): "
               f"{', '.join(failed)}", file=sys.stderr)
         return 1

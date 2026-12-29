@@ -230,6 +230,15 @@ def test_eval_checks_ids_before_warmup(module, mode, empty_db, tmp_path, monkeyp
     assert "mismatch" not in capsys.readouterr().err.lower()
 
 
+def test_eval_suggests_marking_pending_courses_after_rebuild(empty_db, capsys):
+    seed_minimal_corpus(empty_db)
+    ids = frozenset(row[0] for row in empty_db.execute("SELECT course_id FROM courses"))
+    empty_db.execute("UPDATE courses SET status='pending' WHERE course_id='c-aai-6600'")
+    assert not runner.check_index_ids(empty_db, ids, allow_mismatch=False)
+    error = capsys.readouterr().err
+    assert "index_only=1" in error and "mark_pending_indexed.py" in error
+
+
 def test_eval_alias_only_does_not_need_index(empty_db, monkeypatch, tmp_path):
     queries = tmp_path / "queries.json"
     queries.write_text('{"queries": []}', encoding="utf-8")
