@@ -194,6 +194,27 @@ describe('coming back from Google', () => {
     expect(window.history.length).toBe(length);
   });
 
+  it('shows the account now signed in if another tab changed it during login', async () => {
+    pendingLogin('/compare');
+    const current = {
+      user_id: 'u-2',
+      email: 'second@example.test',
+      display_name: '',
+      contribution_count: 0,
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<Fetch>(async (url) =>
+        json(url.endsWith('/auth/me') ? current : identity),
+      ),
+    );
+    page(`/?code=c&state=${STATE}`);
+    await waitFor(() => expect(where()).toHaveTextContent('/compare'));
+    expect(sidebar()).toHaveTextContent(current.email);
+    expect(sidebar()).toHaveTextContent('贡献数：0');
+    expect(sidebar()).not.toHaveTextContent(identity.display_name);
+  });
+
   it('a browser that did not keep the cookie is told so, and the student stays a guest', async () => {
     pendingLogin('/compare');
     vi.stubGlobal(
@@ -520,6 +541,20 @@ describe('the account box', () => {
     ).toBeDisabled();
     expect(sidebar()).toHaveTextContent('暂时不能登录。');
     expect(screen.getByText('游客')).toBeInTheDocument();
+  });
+
+  it('stops offering login after a refresh finds that /config is gone', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<Fetch>(async () => json({}, 404)),
+    );
+    page('/compare');
+    expect(accountButton('用 NEU 邮箱登录')).toBeEnabled();
+    await userEvent.click(accountButton('刷新页面内容'));
+    await waitFor(() =>
+      expect(accountButton('用 NEU 邮箱登录')).toBeDisabled(),
+    );
+    expect(sidebar()).toHaveTextContent('暂时不能登录。');
   });
 
   it('a failed login start is said and the button comes back', async () => {

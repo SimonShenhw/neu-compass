@@ -27,6 +27,14 @@ it('posts exactly the receipt and the rating, as a write, and gives back the ans
   expect(new Headers(call!.init.headers).get('X-NEU-Compass')).toBe('1');
 });
 
+it('changing a vote sends one downvote for the same answer', async () => {
+  const api = fakeApi(({ body }) => json(body));
+  await sendFeedback(vote);
+  const changed = { ...vote, rating: 'down' as const };
+  await sendFeedback(changed);
+  expect(api.calls.map((call) => call.body)).toEqual([vote, changed]);
+});
+
 it('waits 8 seconds, the time R2b’s client gives feedback', async () => {
   await expectTimeout(() => sendFeedback(vote), 'read');
 });

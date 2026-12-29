@@ -291,6 +291,18 @@ describe('coming back from Google', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('decodes the code once and keeps the full link the student opened', async () => {
+    const fetch = serve(() => json(member));
+    const returnTo = '/?program=cs#courses';
+    pending(STATE, returnTo);
+    await expect(
+      finishLogin(`?code=4%2Fexample%2Bvalue&state=${STATE}`),
+    ).resolves.toMatchObject({ kind: 'done', returnTo });
+    expect(JSON.parse(String(fetch.mock.calls[0]![1].body))).toMatchObject({
+      code: '4/example+value',
+    });
+  });
+
   it('refuses a state it did not make, and sends nothing', async () => {
     for (const [stored, search] of [
       [false, `?code=c&state=${STATE}`],
