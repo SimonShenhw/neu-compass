@@ -16,7 +16,7 @@ import { programListQuery } from '../api/programs';
 import { GUEST, configQuery, createQueryClient, meQuery } from '../api/queries';
 import type { Member } from '../api/queries';
 import { addToCompare, getCompareList } from '../models/compareList';
-import { WithApi, seededQueryClient } from '../test/withApi';
+import { SEEDED_READY, WithApi, seededQueryClient } from '../test/withApi';
 import { Sidebar } from './Sidebar';
 import type { SessionView } from './Sidebar';
 import { VIEWER_KEY, useSession } from './useSession';
@@ -541,6 +541,23 @@ describe('the account box', () => {
     ).toBeDisabled();
     expect(sidebar()).toHaveTextContent('暂时不能登录。');
     expect(screen.getByText('游客')).toBeInTheDocument();
+  });
+
+  it('a refresh can turn login off while feedback stays on', async () => {
+    const config = { answer_feedback_enabled: true, login_available: true };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<Fetch>(async (url) =>
+        url.endsWith('/config')
+          ? json({ ...config, login_available: false })
+          : json(SEEDED_READY),
+      ),
+    );
+    page('/compare', seededQueryClient({ config }));
+    expect(accountButton('用 NEU 邮箱登录')).toBeEnabled();
+    await userEvent.click(accountButton('刷新页面内容'));
+    expect(await screen.findByText('暂时不能登录。')).toBeVisible();
+    expect(accountButton('用 NEU 邮箱登录')).toBeDisabled();
   });
 
   it('stops offering login after a refresh finds that /config is gone', async () => {

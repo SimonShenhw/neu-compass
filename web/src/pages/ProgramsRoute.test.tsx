@@ -971,6 +971,13 @@ it('a course in the draft opens its page with its ID, and on the way back the dr
   await userEvent.click(screen.getByRole('button', { name: 'back' }));
   expect(await screen.findByText(count(2))).toBeInTheDocument();
   expect(draftChecks(api.calls)).toHaveLength(2);
+  await userEvent.click(
+    screen.getByRole('button', { name: 'CS 5800 · 课程页／年度先修' }),
+  );
+  expect(where()).toBe('/course/CS-5800');
+  expect(
+    await screen.findByRole('heading', { name: 'Algorithms' }),
+  ).toBeVisible();
 });
 
 it('the last check counts: one answered after it is dropped', async () => {
@@ -1003,6 +1010,16 @@ it('the last check counts: one answered after it is dropped', async () => {
   ]);
   // The check it took the place of was stopped on its way.
   expect(api.calls.filter(isDraft)[2]!.init.signal?.aborted).toBe(true);
+});
+
+it('switching between checked plans keeps a partly typed course code', async () => {
+  world(policies);
+  page(CURRICULUM);
+  await standardChosen();
+  await userEvent.type(codes(), 'CS 58');
+  await choose(PLAN, ALIGN_PLAN);
+  expect(combobox(PLAN)).toHaveTextContent(ALIGN_PLAN);
+  expect(codes()).toHaveValue('CS 58');
 });
 
 it('under another plan the answer before goes at once, and the same courses are checked there', async () => {
@@ -1442,6 +1459,26 @@ it('focus handed to the plan selector does not scroll', async () => {
   expect(focus.mock.calls[focus.mock.contexts.indexOf(selector)]).toEqual([
     { preventScroll: true },
   ]);
+});
+
+it('a failed policy refresh takes the old sources away and keeps the plan', async () => {
+  let failing = false;
+  world((call) => {
+    if (call.path === '/config')
+      return json({ answer_feedback_enabled: false, login_available: true });
+    if (call.path === '/ready') return json(SEEDED_READY);
+    return failing && call.path === POLICIES ? down() : policies(call);
+  });
+  page(CURRICULUM);
+  await standardChosen();
+  await evidence();
+  failing = true;
+  await userEvent.click(
+    screen.getAllByRole('button', { name: '刷新页面内容' })[0]!,
+  );
+  expect(await screen.findByText(/^无法加载所选方案的政策证据/)).toBeVisible();
+  expect(screen.queryAllByText('官方政策来源')).toHaveLength(0);
+  expect(combobox(PLAN)).toHaveTextContent(STANDARD_PLAN);
 });
 
 it('policy evidence that cannot be read says so, not loading for ever', async () => {
