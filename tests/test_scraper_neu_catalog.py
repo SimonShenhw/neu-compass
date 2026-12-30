@@ -356,7 +356,8 @@ def test_a_page_without_courses_is_a_failure_unless_known_to_be_empty(tmp_path, 
     assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == saved
 
 
-def test_an_empty_file_is_fetched_again_and_a_full_one_is_never_emptied(tmp_path, monkeypatch):
+@pytest.mark.parametrize("leftover", ["", " \n\n"])
+def test_an_empty_file_is_fetched_again_and_a_full_one_is_never_emptied(tmp_path, monkeypatch, leftover):
     from scripts import scrape_neu_catalog as script
 
     page, requested = _fixture("dept_aai.html"), []
@@ -369,8 +370,9 @@ def test_an_empty_file_is_fetched_again_and_a_full_one_is_never_emptied(tmp_path
     monkeypatch.setattr(script, "list_dept_slugs", lambda **kw: ["cs", "hsty"])
     argv = ["scrape", "--out", str(tmp_path), "--rate-limit-sec", "0"]
     monkeypatch.setattr(sys, "argv", argv)
-    for name in ("cs", "hsty"):  # The first was cut off halfway, the second has no courses to save.
-        (tmp_path / f"{name}.jsonl").touch()
+    # The first was cut off halfway, the second has no courses to save.
+    (tmp_path / "cs.jsonl").write_text(leftover, encoding="utf-8")
+    (tmp_path / "hsty.jsonl").touch()
     assert script.main() == 0 and requested == ["cs"]
     assert (tmp_path / "cs.jsonl").stat().st_size
     argv.append("--overwrite")

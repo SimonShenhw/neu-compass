@@ -21,10 +21,10 @@ source quotes, plus two ontology lists resolved at request time (Layer 3,
   - prerequisites：本课程的先修边，用一次批量 SELECT 解析出显示名称。
 
 Co-op data has separate visibility rules. Call GET /coop for the visible
-list, then filter it by course ID in related_courses on the client.
+list, then filter it on the client: related_courses holds course codes or IDs.
 
 Co-op 数据单独按权限返回。先用 GET /coop 获取可见列表，再在客户端按
-related_courses 是否包含目标课程 ID 筛选。
+related_courses 里的课号或课程 ID 筛选。
 """
 
 from __future__ import annotations

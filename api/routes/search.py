@@ -9,7 +9,8 @@ Pipeline (PLAN v2.2 §1.2 query path + §3.4 rejection + §3.5 blending):
   1. query_normalizer: regex → AliasRepository.resolve via v_course_lookup
      (which excludes review_status='pending' aliases — ADR §3.2 boundary).
      If alias hit, return immediately (no LLM/vector cost).
-  2. HybridRetriever: BM25 + vector via RRF. Hard filters apply at the
+  2. HybridRetriever: BM25 + vector, joined by RRF or a weighted sum
+     (FUSION_MODE). Hard filters apply at the
      SQLite layer (Retriever._sqlite_filter) so pending courses can't leak
      (ADR-0013).
   3. Cross-encoder rerank + Z-score blend (ADR-0015) when reranker is loaded:
@@ -23,7 +24,7 @@ Pipeline (PLAN v2.2 §1.2 query path + §3.4 rejection + §3.5 blending):
   1. query_normalizer：正则 → 经 v_course_lookup 调用 AliasRepository.resolve
      （该视图排除 review_status='pending' 的别名 —— ADR §3.2 边界）。
      命中别名则立即返回（不产生 LLM/向量开销）。
-  2. HybridRetriever：BM25 + 向量，经 RRF 融合。硬过滤在 SQLite 层生效
+  2. HybridRetriever：BM25 + 向量，经 RRF 或加权融合（FUSION_MODE）。硬过滤在 SQLite 层生效
      （Retriever._sqlite_filter），待审核课程不会泄漏（ADR-0013）。
   3. 加载了 reranker 时，交叉编码器重排 + Z-score 融合（ADR-0015）：
      - 每轮用 bge-reranker-v2-m3 给候选池打一次分。

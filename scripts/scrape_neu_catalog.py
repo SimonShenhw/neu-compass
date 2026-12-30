@@ -86,7 +86,7 @@ def main() -> int:
             out_path = args.out / f"{slug}.jsonl"
             # An empty file is a fetch cut off halfway, or an earlier run that took a notice for the page.
             # 中文：空文件是抓到一半断了，或者以前把通知页当成了院系页。
-            has_courses = out_path.exists() and out_path.stat().st_size > 0
+            has_courses = out_path.exists() and bool(out_path.read_text(encoding="utf-8").strip())
             if not args.overwrite and (has_courses or out_path.exists() and slug in NO_COURSES):
                 print(f"  [{i}/{len(slugs)}] {slug}: skip (exists, use --overwrite to refresh)")
                 continue
