@@ -1414,7 +1414,7 @@ rows.push(
     'M157',
     'part of an answer kept is said to be kept',
     'src/models/chatTurn.ts',
-    "turn.text === '' && SAY_KEPT",
+    "turn.text.trim() === '' && SAY_KEPT",
     'SAY_KEPT',
     'src/models/searchCore.test.tsx',
     'a lost connection before the first word',
@@ -1481,6 +1481,24 @@ rows.push(
     'field.select();',
     'src/pages/CourseRoute.test.tsx',
     'the share box gives the page',
+  ],
+  [
+    'M165',
+    'blanks alone are not a kept part',
+    'src/models/chatTurn.ts',
+    "turn.text.trim() === '' && SAY_KEPT",
+    "turn.text === '' && SAY_KEPT",
+    'src/models/searchCore.test.tsx',
+    'a lost connection before the first word',
+  ],
+  [
+    'M166',
+    'policy evidence taken away is not said to be old',
+    'src/api/queries.ts',
+    '!meta?.neverOld &&',
+    '',
+    'src/pages/ProgramsRoute.test.tsx',
+    'a failed policy refresh takes the old sources away',
   ],
 );
 export const cases = rows.map(
