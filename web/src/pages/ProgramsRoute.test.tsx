@@ -13,6 +13,7 @@ import stale from '../fixtures/draft/draft-409-stale.json';
 import unavailable from '../fixtures/draft/draft-409-unavailable.json';
 import unusable from '../fixtures/draft/draft-409-unusable.json';
 import ready from '../fixtures/programs/policies-cs-ms-standard-ready.json';
+import { FALLBACK_NOTICE } from '../layout/AppShell';
 import { draftFailureMessage } from '../models/planDraft';
 import { PLAN_PLACEHOLDER } from '../models/programFormat';
 import { PLAN_LINK_NOTICES, programNotFound } from '../models/programLinks';
@@ -1478,6 +1479,7 @@ it('a failed policy refresh takes the old sources away and keeps the plan', asyn
   );
   expect(await screen.findByText(/^无法加载所选方案的政策证据/)).toBeVisible();
   expect(screen.queryAllByText('官方政策来源')).toHaveLength(0);
+  expect(screen.queryByText(FALLBACK_NOTICE)).toBeNull(); // Nothing old is on screen.
   expect(combobox(PLAN)).toHaveTextContent(STANDARD_PLAN);
 });
 

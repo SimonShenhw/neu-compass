@@ -45,6 +45,7 @@ export function policiesQuery(
       ),
     staleTime: 0,
     gcTime: 0,
+    meta: { neverOld: true }, // The page does not say that it shows an earlier version of these.
   });
 }
 
