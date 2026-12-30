@@ -64,16 +64,18 @@ _NARROW = {0x3000: " ", 0xA0: " "} | {
 def plain_course_codes(query: str, *, alias_repo: AliasRepository) -> str:
     """The question with 'DS-5800', 'DS  5800' and 'ＤＳ５８００' written 'DS 5800', for recognizing codes only.
 
-    Letters that are no department of the catalog stay as typed, number and all: 'Algo-5800' still means the number,
-    and 'May-2026' is a date. So is 'CS-2026', unless that course exists.
-    中文：把 DS-5800、全角等写法改成 DS 5800，只用来认课号。字母不是目录里的院系，连同后面的数字原样留着：
-    Algo-5800 照旧按数字查，May-2026 是日期；CS-2026 除非真有这门课，也当日期。
+    Letters that are no department of the catalog stay as typed: 'Algo-5800' still means the number, which is only
+    put in plain digits, and 'May-2026' is a date. So is 'CS-2026', unless that course exists.
+    中文：把 DS-5800、全角等写法改成 DS 5800，只用来认课号。字母不是目录里的院系就原样留着：Algo-5800 照旧按
+    数字查（全角的数字换成半角），May-2026 是日期；CS-2026 除非真有这门课，也当日期。
     """
     def plain(m: re.Match[str]) -> str:
         dept, number = m[1].upper(), m[2].upper()
         year = len(number) == 4 and 1900 <= int(number) <= 2099
         known = alias_repo.resolve(f"{dept} {number}") if year else alias_repo.has_department(dept)
-        return f"{m[1]} {m[2]}" if known else query[m.start():m.end()]
+        if known:
+            return f"{m[1]} {m[2]}"
+        return query[m.start():m.start(2)] + (query[m.start(2):m.end()] if year else m[2])
 
     return _ANY_CODE_RE.sub(plain, query.translate(_NARROW))
 

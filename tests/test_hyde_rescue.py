@@ -40,8 +40,9 @@ def test_rescue_expand_keeps_a_description_that_only_mentions_rejecting() -> Non
     assert rescue_expand("hypothesis testing", generate_fn=lambda p: desc) == desc
 
 
-def test_rescue_expand_empty_output_returns_none() -> None:
-    assert rescue_expand("x", generate_fn=lambda p: "   ") is None
+def test_a_blank_answer_is_no_verdict() -> None:
+    with pytest.raises(GeminiError):
+        rescue_expand("x", generate_fn=lambda p: " \n ")
 
 
 def test_rescue_expand_passes_description_through() -> None:

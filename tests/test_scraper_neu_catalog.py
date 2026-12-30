@@ -356,6 +356,31 @@ def test_a_page_without_courses_is_a_failure_unless_known_to_be_empty(tmp_path, 
     assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == saved
 
 
+def test_an_empty_file_is_fetched_again_and_a_full_one_is_never_emptied(tmp_path, monkeypatch):
+    from scripts import scrape_neu_catalog as script
+
+    page, requested = _fixture("dept_aai.html"), []
+
+    def serve(request):
+        requested.append(request.url.path.split("/")[-2])
+        return httpx.Response(200, text=page)
+
+    monkeypatch.setattr(script, "create_client", lambda: httpx.Client(transport=httpx.MockTransport(serve)))
+    monkeypatch.setattr(script, "list_dept_slugs", lambda **kw: ["cs", "hsty"])
+    argv = ["scrape", "--out", str(tmp_path), "--rate-limit-sec", "0"]
+    monkeypatch.setattr(sys, "argv", argv)
+    for name in ("cs", "hsty"):  # The first was cut off halfway, the second has no courses to save.
+        (tmp_path / f"{name}.jsonl").touch()
+    assert script.main() == 0 and requested == ["cs"]
+    assert (tmp_path / "cs.jsonl").stat().st_size
+    argv.append("--overwrite")
+    assert script.main() == 0
+    saved = (tmp_path / "hsty.jsonl").read_bytes()
+    assert saved
+    page = "Back soon"
+    assert script.main() == 1 and (tmp_path / "hsty.jsonl").read_bytes() == saved
+
+
 def test_an_index_page_without_departments_is_a_failure(tmp_path, monkeypatch, capsys):
     from scripts import scrape_neu_catalog as script
 

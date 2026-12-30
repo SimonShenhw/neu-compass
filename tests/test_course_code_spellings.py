@@ -98,6 +98,7 @@ def test_rejection_keeps_wider_typo_pattern_and_lab_letter():
     ("Algo-5800 难吗", ["CS 5800"]), ("Algo——5800 难吗", ["CS 5800"]), ("AA-5800 难吗", ["CS 5800"]), ("hi  5800 难吗", ["CS 5800"]),
     ("hi\n\n5800 难吗", ["CS 5800"]), ("my plan - 5800 and 5220", ["CS 5800", "DS 5220"]),
     ("core - 5800, 5220", ["CS 5800", "DS 5220"]),
+    ("Algo-５８００ 难吗", ["CS 5800"]), ("Ａｌｇｏ－５８００ 作业几次", ["CS 5800"]), ("Ａｌｇｏ ５８００ 学什么", ["CS 5800"]),
 ])
 def test_letters_that_are_no_department_leave_the_number_alone(ask, route, query, codes):
     assert ask(route, query) == ("alias", codes, 0)
@@ -105,7 +106,7 @@ def test_letters_that_are_no_department_leave_the_number_alone(ask, route, query
 
 @pytest.mark.parametrize("query", [
     "Sept-2026 入学先选什么课", "mid-2026 毕业还能选什么课", "SP-2027 有哪些数据库课", "CS-2026 入学能选什么", "ISO-27001 security course",
-    "Ｍａｙ２０２６ 入学选什么", "ＳＰ２０２７ 能选算法吗", "Ａｌｇｏ ５８００ 学什么",
+    "Ｍａｙ２０２６ 入学选什么", "ＳＰ２０２７ 能选算法吗", "Ｆａｌｌ－２０２６ 有什么课",
 ])
 def test_letters_that_are_no_department_stay_as_typed(ask, empty_db, query):
     plain = plain_course_codes(query, alias_repo=AliasRepository(empty_db))
@@ -161,7 +162,7 @@ def test_link_still_opens_schedule_only_course(ask, api_client):
 @pytest.mark.parametrize("query", [
     "CS-5800这门课怎么样", "ＣＳ５８００这门课怎么样", "5800课和它比呢",
     "5800这门怎么样", "５８００那门怎么样", "和 CS-5800 比它难吗",
-    "5800 这门课难吗", "５８００ 这门课难吗", "5800 那门课怎么样", "它和 5800 课哪个难",
+    "5800 这门课难吗", "５８００ 这门课难吗", "Algo-５８００ 这门课难吗", "5800 那门课怎么样", "它和 5800 课哪个难",
 ])
 def test_chat_switches_to_the_named_course(ask, query):
     assert ask("/chat", query, context_course_ids=["c-ds-5220"]) == ("alias", ["CS 5800"], 0)

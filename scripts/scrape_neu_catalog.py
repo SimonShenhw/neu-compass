@@ -84,12 +84,15 @@ def main() -> int:
         failed = []
         for i, slug in enumerate(slugs, 1):
             out_path = args.out / f"{slug}.jsonl"
-            if out_path.exists() and not args.overwrite:
+            # An empty file is a fetch cut off halfway, or an earlier run that took a notice for the page.
+            # 中文：空文件是抓到一半断了，或者以前把通知页当成了院系页。
+            has_courses = out_path.exists() and out_path.stat().st_size > 0
+            if not args.overwrite and (has_courses or out_path.exists() and slug in NO_COURSES):
                 print(f"  [{i}/{len(slugs)}] {slug}: skip (exists, use --overwrite to refresh)")
                 continue
             try:
                 entries = fetch_dept(slug, client=client)
-                if not entries and slug not in NO_COURSES:
+                if not entries and (has_courses or slug not in NO_COURSES):
                     raise ValueError("no courses on the page")
             except Exception as e:
                 failed.append(slug)

@@ -118,7 +118,7 @@ HTTP API (FastAPI)  · Public:  https://api.neu-compass.me
   POST /coop       只收进待审队列,不直接公开
   GET  /coop       列策展的种子,和审核后同一 (公司, 岗位, 学期) 凑到两个投稿人的投稿;细节按贡献解锁
   POST /chat       完整回答按 meta → tokens → done 输出 NDJSON
-                   模型写到一半停、或到了时限，就停在最后一个 token，不发 error 或 done
+                   已经开始写的，模型停在半路或到了时限就此结束，不发 error 或 done
   POST /auth/callback  Google OAuth code → JWT verify → upsert_login
   GET  /health, /ready
 
