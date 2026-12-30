@@ -77,6 +77,7 @@ def test_multiple_mentions_keep_their_own_department_and_order(ask, route):
     for word in ("and", "vs", "or"):
         assert ask(route, f"CS 5800 {word} 5220") == ("alias", ["CS 5800", "DS 5220"], 0)
     assert ask(route, "take 5220 and CS 5800") == ("alias", ["CS 5800", "DS 5220"], 0)
+    assert ask(route, "ＣＳ ５８００ vs ５２２０") == ("alias", ["CS 5800", "DS 5220"], 0)
 
 
 @pytest.mark.parametrize("sep", [*"-_+‐‑‒–—−－", "  ", "　", " - "])

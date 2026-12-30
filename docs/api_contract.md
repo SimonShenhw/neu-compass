@@ -412,8 +412,9 @@ See `CourseDetailOut` in `api/models.py` for the response schema.
 ```
 
 Soft fields are empty `[]` / `null` for synthetic seed courses. Co-op data is
-NOT mixed in here — call `GET /coop` separately and filter on `related_courses`
-(it takes no `course_id` parameter).
+NOT mixed in here — call `GET /coop` separately (it takes no `course_id` parameter) and filter on
+`related_courses`: course codes as contributors typed them (`CS 5800`), or course IDs in curated
+records, so match both.
 
 ### Error responses
 
@@ -454,7 +455,7 @@ curl -s -X POST https://api.<zone>/coop \
 | `coop_term`          | string   | no       | ≤40 chars, trimmed ("Spring 2025") |
 | `industry`           | enum     | no       | `quant_fintech` / `big_tech` / etc |
 | `duration_months`    | int      | no       | 1–8                                |
-| `related_courses`    | list[str]| no       | ≤20 course_ids (≤32 chars, trimmed)|
+| `related_courses`    | list[str]| no       | ≤20 course codes or IDs (≤32 chars, trimmed); the web form asks for codes |
 | `interview_summary`  | string   | no       | ≤10000 chars                       |
 | `technical_questions`| string   | no       | ≤10000 chars                       |
 | `salary_range_usd`   | string   | no       | free-form ("$8k/mo")               |
