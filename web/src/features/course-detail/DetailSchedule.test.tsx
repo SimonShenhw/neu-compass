@@ -1,4 +1,5 @@
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { courseSchedule, past, section } from '../../test/classScheduleData';
@@ -208,6 +209,38 @@ it('without a usable schedule the page is what it was', () => {
   }
   expect(before).not.toContain('春季课表');
 });
+it('a missing meeting list on a later section leaves the course usable without a timetable', () => {
+  const later: Partial<ReturnType<typeof section>> = section();
+  delete later.meetings;
+  page({ ...courseSchedule(), sections: [section(), later] });
+  expect(screen.queryByRole('region', { name: /春季课表/ })).toBeNull();
+  expect(
+    screen.getByRole('heading', { name: 'Machine Learning' }),
+  ).toBeVisible();
+  expect(screen.getByRole('button', { name: '加入对比' })).toBeEnabled();
+});
+
+it('a first timetable with no earlier terms says only that this term has no class', () => {
+  page(courseSchedule({ past_since: null }));
+  expect(said()).toEqual([
+    '2027 春季课表',
+    '2027 春季的课表上没有这门课。',
+    FOOT_WITHOUT,
+  ]);
+});
+
+it('one extra section can be opened to read its time and topic', async () => {
+  const sections = Array.from({ length: 8 }, (_, i) =>
+    section({ title: `Topic ${i + 1}` }),
+  );
+  page(
+    courseSchedule({ sections: [...sections, section({ title: 'Robotics' })] }),
+  );
+  const schedule = within(block());
+  await userEvent.click(schedule.getByText('还有 1 行'));
+  expect(schedule.getByText(/11:45–13:25 .*Robotics$/)).toBeVisible();
+});
+
 it('has no axe violations', async () => {
   const sections = Array.from({ length: 9 }, () => section());
   const { container } = page(courseSchedule({ sections }));
