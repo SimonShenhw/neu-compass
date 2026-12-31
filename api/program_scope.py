@@ -33,15 +33,14 @@ from rag.filters import filter_course_ids
 from rag.followup import is_followup_query
 from rag.query_normalizer import (
     course_code_candidates,
-    normalize_query_to_course_ids,
     plain_course_codes,
+    resolve_course_codes,
 )
 from rag.retriever import SearchHit
-from schemas.course import canonical_course_code
 from schemas.course_program_context import course_placements
 from schemas.plan_selection import PLAN_SELECTION_MESSAGES, PlanSelection
 from schemas.program import Program
-from schemas.program_names import _ANSWER_CODE_RE, DIRECTION_NAMES, PLAN_PROGRAMS, PROGRAM_NAMES
+from schemas.program_names import DIRECTION_NAMES, PLAN_PROGRAMS, PROGRAM_NAMES
 from schemas.program_plan import ProgramPlan, RequirementNode
 from schemas.program_scope import ScopeDecision, _normalized_query, named_pathway, resolve_scope
 from schemas.unlisted_program import EN_FALLBACK, NOTICE, ZH_FALLBACK, echo_names
@@ -258,18 +257,8 @@ def _requested_codes(
         if not subject:
             return None
         text = subject["zh"] or subject["en"]
-    # Keep the language recognizer's hyphenated codes, then use the usual alias
-    # path for lowercase codes, approved old names and unqualified numbers.
-    # 中文：保留带连字符的课号，再复用常规解析处理小写、已核准旧号和裸数字。
-    text = _ANSWER_CODE_RE.sub(
-        lambda m: canonical_course_code("".join(ch for ch in m[0] if ch.isalnum())), text,
-    )
-    refs = course_code_candidates(text)
-    if not refs:
-        return None
     codes = []
-    for ref in refs:
-        ids = normalize_query_to_course_ids(ref, alias_repo=aliases)
+    for ref, ids in resolve_course_codes(text, alias_repo=aliases).items():
         resolved = _primary_codes(conn, ids)
         if resolved:
             codes.extend(resolved)

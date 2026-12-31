@@ -96,7 +96,7 @@ def test_rejection_keeps_wider_typo_pattern_and_lab_letter():
 
 @pytest.mark.parametrize("route", ["/search", "/chat"])
 @pytest.mark.parametrize("query, codes", [
-    ("Algo-5800 难吗", ["CS 5800"]), ("Algo——5800 难吗", ["CS 5800"]), ("AA-5800 难吗", ["CS 5800"]), ("hi  5800 难吗", ["CS 5800"]),
+    ("Algo-5800 难吗", ["CS 5800"]), ("Algo——5800 难吗", ["CS 5800"]), ("hi  5800 难吗", ["CS 5800"]),
     ("hi\n\n5800 难吗", ["CS 5800"]), ("my plan - 5800 and 5220", ["CS 5800", "DS 5220"]),
     ("core - 5800, 5220", ["CS 5800", "DS 5220"]),
     ("Algo-５８００ 难吗", ["CS 5800"]), ("Ａｌｇｏ－５８００ 作业几次", ["CS 5800"]), ("Ａｌｇｏ ５８００ 学什么", ["CS 5800"]),
@@ -180,3 +180,119 @@ def test_chat_keeps_context_without_an_identifiable_course(ask, query):
 
 def test_followup_keeps_existing_three_digit_rule():
     assert not is_followup_query("它和 CS 123 比呢")
+
+
+@pytest.mark.parametrize("route", ["/search", "/chat"])
+def test_a_full_code_precedes_an_earlier_number_when_only_one_course_fits(ask, route):
+    assert ask(route, "5220 和 CS 5800", k=1) == ("alias", ["CS 5800"], 0)
+
+
+@pytest.mark.parametrize("route", ["/search", "/chat"])
+def test_repeated_dashes_keep_the_department_on_a_missing_course(ask, route):
+    assert ask(route, "DS--5800") == ("rejected", [], 0)
+
+
+@pytest.mark.parametrize("route", ["/search", "/chat"])
+def test_a_sentence_can_start_with_is_even_when_the_department_exists(ask, empty_db, route):
+    CourseRepository(empty_db).insert(Course(
+        course_id="c-is-6200", primary_code="IS 6200", primary_name="Systems",
+    ))
+    assert ask(route, "Is 5800 hard?") == ("alias", ["CS 5800"], 0)
+    assert ask(route, "IS 5800") == ("rejected", [], 0)
+
+
+def test_a_lowercase_lab_link_finds_the_schedule_only_section(ask, api_client):
+    courses = {**SCHEDULE["courses"], "CHEM 1211L": SCHEDULE["courses"]["CS 9999"]}
+    schedule = ClassSchedule.model_validate({**SCHEDULE, "courses": courses})
+    api_client.app.dependency_overrides[get_class_schedule] = lambda: schedule
+    body = api_client.get("/resolve/course", params={"ref": "chem-1211l"}).json()
+    assert body["matches"] == [] and body["scheduled"]["code"] == "CHEM 1211L"
+
+@pytest.fixture
+def catalog(ask, empty_db):
+    # These departments exist even when the particular number doesn't.
+    # 中文：这些院系在目录里，所问的号码却不一定有。
+    for code in ("IS 6200", "OR 6200", "ME 6200", "GET 6200", "MET 6200", "MUST 6200",
+                 "BIOT 5800", "CS 6140", "CS 5800L"):
+        CourseRepository(empty_db).insert(Course(
+            course_id="c-" + code.lower().replace(" ", "-"), primary_code=code, primary_name=code,
+        ))
+    for number, cid in (("6600", "c-aai-6600"), ("6140", "c-cs-6140")):
+        AliasRepository(empty_db).add(Alias(
+            alias_text=number, alias_type=AliasType.SLANG, primary_course_id=cid,
+            source=AliasSource.MANUAL, review_status=AliasReviewStatus.APPROVED,
+        ))
+    return ask
+
+
+@pytest.mark.parametrize("route", ["/search", "/chat"])
+@pytest.mark.parametrize("query, expected", [
+    ("Does 5800 have a final?", "CS 5800"), ("Will 5800 be offered in fall?", "CS 5800"),
+    ("can I get 5800 waived", "CS 5800"), ("tell me 5800 workload", "CS 5800"),
+    ("Algo 5800", "CS 5800"), ("ml 6140", "CS 6140"), ("ece 5800", "CS 5800"),
+    ("Should 5800 be my first course?", "CS 5800"), ("course 5800", "CS 5800"),
+    ("BIOT 5800（简称5800）难吗", "BIOT 5800"), ("biot-5800 vs ５８００", "BIOT 5800"),
+    ("ＥＣＥ６６００", None), ("ＥＣＥ　６６００", None), ("ECE6600", None),
+    ("ece6600", None), ("ds 5800", None),
+    ("iS 5800", "CS 5800"), ("get 6200", "GET 6200"), ("is 5800", "CS 5800"),
+    ("Or 5800", "CS 5800"), ("Met 5800", "CS 5800"), ("must 5800", "CS 5800"),
+    ("ME 5800", None), ("GET 5800", None),
+    ("eCe 5800", "CS 5800"), ("ece-5800", "CS 5800"), ("Algo_5800", "CS 5800"),
+    ("eCe5800", None), ("iS-6200", "IS 6200"), ("mE-5800", "CS 5800"), ("cs-5800l", "CS 5800L"),
+])
+def test_short_words_and_department_codes_choose_the_right_course(catalog, route, query, expected):
+    result = ("alias", [expected], 0) if expected else ("rejected", [], 0)
+    assert catalog(route, query) == result
+
+
+@pytest.mark.parametrize("route", ["/search", "/chat"])
+@pytest.mark.parametrize("query", [
+    "AA-5800 难吗", "ECE-6600", "ＡＡ－５８００", "ECE-5800", "ECE_5800", "ECE+5800", "ECE—5800",
+])
+def test_uppercase_prefixes_do_not_borrow_another_departments_number(
+    catalog, api_client, empty_db, route, query,
+):
+    aliases = AliasRepository(empty_db)
+    assert normalize_query_to_course_ids(query, alias_repo=aliases) == []
+    # Use the default retrieval path without a forced model expansion.
+    # 中文：按默认配置查课，不强行用模型扩写问题。
+    api_client.app.dependency_overrides[get_hyde_rescue_fn] = lambda: None
+    assert catalog(route, query) == ("rejected", [], 0)
+
+
+def test_more_spaces_do_not_turn_a_missing_code_into_a_nickname(catalog, empty_db):
+    aliases = AliasRepository(empty_db)
+    for query in ("ECE  6600", "TAKE\t 5800", "ECE\n\n6600"):
+        assert normalize_query_to_course_ids(query, alias_repo=aliases) == []
+        assert plain_course_codes(query, alias_repo=aliases) == query
+
+
+@pytest.mark.parametrize("route", ["/search", "/chat"])
+def test_only_a_later_number_repeating_a_found_code_is_redundant(catalog, route):
+    for query, codes in [
+        ("BIOT 5800 和 5800、5220", ["BIOT 5800", "DS 5220"]),
+        ("BIOT 5800 和 CS 5800", ["BIOT 5800", "CS 5800"]),
+        ("5800 和 BIOT 5800", ["BIOT 5800", "CS 5800"]),
+        ("is 5800 harder than 5220", ["CS 5800", "DS 5220"]),
+    ]:
+        assert catalog(route, query) == ("alias", codes, 0), query
+
+
+@pytest.mark.parametrize("ref, codes", [
+    ("ＥＣＥ６６００", []), ("ＥＣＥ　６６００", []), ("ｅｃｅ ５８００", []),
+    ("Does 5800", []), ("get 5800", []), ("Algo 5800", []), ("ml 6140", []),
+    ("５８００", ["CS 5800"]), ("ＢＩＯＴ－５８００", ["BIOT 5800"]),
+    ("BIOT 5800 和 5800", ["BIOT 5800", "CS 5800"]),
+])
+def test_links_accept_full_width_codes_but_do_not_read_prose(catalog, api_client, ref, codes):
+    assert [m["primary_code"] for m in _matches(api_client, ref)] == codes
+
+
+def test_full_width_links_can_open_a_schedule_without_a_catalog_entry(catalog, api_client):
+    courses = {**SCHEDULE["courses"], "ECE 6600": SCHEDULE["courses"]["CS 9999"]}
+    schedule = ClassSchedule.model_validate({**SCHEDULE, "courses": courses})
+    api_client.app.dependency_overrides[get_class_schedule] = lambda: schedule
+    for ref in ("ＥＣＥ６６００", "ＥＣＥ＿６６００", "ＣＳ＋９９９９", "ＣＳ－９９９９"):
+        body = api_client.get("/resolve/course", params={"ref": ref}).json()
+        code = "ECE 6600" if ref.startswith("Ｅ") else "CS 9999"
+        assert body["matches"] == [] and body["scheduled"]["code"] == code, ref
