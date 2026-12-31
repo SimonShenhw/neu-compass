@@ -11,6 +11,7 @@ from db.repository import CourseRepository
 from rag.query_normalizer import (
     MAX_COURSE_REF_LEN,
     normalize_query_to_course_ids,
+    resolve_course_codes,
     resolve_course_ref,
 )
 from schemas.alias import Alias, AliasReviewStatus, AliasSource, AliasType
@@ -82,6 +83,38 @@ def test_full_code_without_space(alias_repo: AliasRepository) -> None:
     ) == ["neu-aai-6600", "neu-cs-5800"]
 
 
+def test_chinese_text_preserves_a_code_without_a_numeric_alias(alias_repo):
+    assert normalize_query_to_course_ids("我想问CS5800这门课", alias_repo=alias_repo) == [
+        "neu-cs-5800",
+    ]
+
+
+def test_a_nickname_at_the_length_limit_still_resolves(alias_repo):
+    name = "Advanced Intro to Data Science"
+    assert len(name) == 30
+    alias_repo.add(Alias(
+        alias_text=name, alias_type=AliasType.SLANG, primary_course_id="neu-aai-6600",
+        source=AliasSource.MANUAL, review_status=AliasReviewStatus.APPROVED,
+    ))
+    assert normalize_query_to_course_ids(name, alias_repo=alias_repo) == ["neu-aai-6600"]
+
+
+def test_an_uppercase_id_at_the_link_limit_needs_no_course_number(alias_repo, course_repo):
+    # A readable code in the ID would also match through the alias fallback.
+    # 中文：编号里如果有可读课号，直接查编号失败时也能靠别名碰巧查到。
+    cid = "neu-" + "a" * 60
+    course_repo.insert(Course(course_id=cid, primary_code="IS 6200", primary_name="Systems"))
+    assert resolve_course_ref(
+        cid.upper(), alias_repo=alias_repo, course_repo=course_repo,
+    ) == [cid]
+
+
+@pytest.mark.parametrize("gap", ["", " ", "\u3000", "\u00a0", "-", "_", "+", "  ", "\t", "\n"])
+def test_unknown_lab_code_never_uses_the_four_digit_nickname(alias_repo, gap):
+    expected = {"ECE 6600A": []} if gap in ("", " ", "\u3000", "\u00a0") else {}
+    assert resolve_course_codes(f"ece{gap}6600a", alias_repo=alias_repo) == expected
+
+
 def test_full_code_lowercase(alias_repo: AliasRepository) -> None:
     """v_course_lookup uses COLLATE NOCASE; case-insensitive."""
     assert normalize_query_to_course_ids(
@@ -134,6 +167,16 @@ def test_bare_number_skipped_when_full_code_present(
 
 
 # === Whole-query slang ===
+
+def test_a_number_without_its_own_alias_still_works_in_a_nickname(alias_repo):
+    alias_repo.add(Alias(
+        alias_text="Algorithms 5800", alias_type=AliasType.SLANG, primary_course_id="neu-cs-5800",
+        source=AliasSource.MANUAL, review_status=AliasReviewStatus.APPROVED,
+    ))
+    assert normalize_query_to_course_ids("Algorithms 5800", alias_repo=alias_repo) == [
+        "neu-cs-5800",
+    ]
+
 
 def test_short_slang_whole_query(alias_repo: AliasRepository) -> None:
     """'Algo' (4 chars) is short enough to be tried as a whole-query alias."""

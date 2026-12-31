@@ -14,7 +14,9 @@ from api import program_scope
 from api.dependencies import get_chat_stream_fn, get_hyde_rescue_fn
 from api.models import ChatRequest, SearchRequest
 from db.alias_repository import AliasRepository
+from db.repository import CourseRepository
 from llm.prompts.chat_v4 import build_prompt
+from schemas.course import Course
 from schemas.program_scope import ScopeDecision, _normalized_query
 from tests.conftest import build_test_app
 
@@ -114,6 +116,11 @@ def test_language_uses_the_same_text_as_the_prompt():
     pytest.param("Is  CS  5800\t required?", ("CS 5800",), id="spaces"),
 ])
 def test_required_subject_sees_normalized_text(query, expected, monkeypatch, empty_db):
+    # The hyphen in CS-5800 belongs to a department in this catalog.
+    # 中文：让 CS 出现在目录里，CS-5800 的横线才是院系和课号的分隔符。
+    CourseRepository(empty_db).insert(Course(
+        course_id="cs-5100", primary_code="CS 5100", primary_name="Foundations",
+    ))
     # Check the regex input directly instead of relying on a wall-clock threshold.
     # 中文：直接检查正则收到的文字，避免用耗时阈值判断。
     pattern = Mock(wraps=program_scope._REQUIRED_SUBJECT)
