@@ -489,6 +489,15 @@ def test_number_in_prose_asks_for_the_direction_then_finds_the_course(numbered, 
 
 
 @pytest.mark.parametrize("route", ROUTES)
+def test_a_courses_own_credits_never_wait_for_a_direction(numbered, route):
+    # The number stands between Chinese characters. 中文：号码夹在汉字中间也认得出，课程本身几个学分跟方向无关。
+    _plan(numbered, "data", direction="data", code="AAI 6600")
+    _plan(numbered, "theory", direction="theory", code="DS 5220")
+    body = _post(numbered, route, {"query": "这门6600算几个学分", "program_id": "ds"})
+    assert body["matched_via"] == "alias" and _codes(body) == ["AAI 6600"]
+
+
+@pytest.mark.parametrize("route", ROUTES)
 def test_program_heading_before_a_number_still_asks_for_direction(numbered, route):
     _plan(numbered, "data", direction="data", code="DS 5220")
     _plan(numbered, "theory", direction="theory", code="AAI 6600")

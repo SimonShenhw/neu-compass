@@ -285,7 +285,7 @@ def test_only_a_later_number_repeating_a_found_code_is_redundant(catalog, route)
     ("ＥＣＥ６６００", []), ("ＥＣＥ　６６００", []), ("ｅｃｅ ５８００", []),
     ("Does 5800", []), ("get 5800", []), ("Algo 5800", []), ("ml 6140", []),
     ("５８００", ["CS 5800"]), ("ＢＩＯＴ－５８００", ["BIOT 5800"]),
-    ("BIOT 5800 和 5800", ["BIOT 5800", "CS 5800"]),
+    ("BIOT 5800 和 5800", ["BIOT 5800", "CS 5800"]), ("66001", []), ("CRN 66001", []),
 ])
 def test_links_accept_full_width_codes_but_do_not_read_prose(catalog, api_client, ref, codes):
     assert [m["primary_code"] for m in _matches(api_client, ref)] == codes
