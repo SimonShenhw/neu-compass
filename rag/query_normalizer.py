@@ -52,14 +52,15 @@ _ANY_CODE_RE = re.compile(
     r"\b(?:([A-Za-z]{2,4})\s*(?:[-_+‐‑‒–—−]+\s*)?)?(\d{4,5}[A-Za-z]?)\b", re.ASCII,
 )
 _NUMERIC_CODE_RE = re.compile(r"\b(\d{4})\b", re.ASCII)
+# Departments of the catalog that are also English words people write before a number. Check when the catalog changes.
+# 中文：目录里跟英文词重名、又常写在号码前面的院系。换了目录要重看一遍。
 _WORD_DEPARTMENTS = {"IS", "OR", "ME", "GET", "MET", "MUST"}
 # Fullwidth letters, digits, '+', '-' and '_', and two spaces that are not ASCII. One character stays one character.
 # 中文：全角的字母、数字、加号、横线、下划线，和两种不是 ASCII 的空格。一个字符还是换成一个字符。
-_WIDTH = {0x3000: " "} | {
+_NARROW = {0x3000: " ", 0xA0: " "} | {
     n: n - 0xFEE0
     for n in (0xFF0B, 0xFF0D, 0xFF3F, *range(0xFF10, 0xFF1A), *range(0xFF21, 0xFF3B), *range(0xFF41, 0xFF5B))
 }
-_NARROW = _WIDTH | {0xA0: " "}
 
 
 def _is_year(number: str) -> bool:
@@ -69,8 +70,10 @@ def _is_year(number: str) -> bool:
 def plain_course_codes(query: str, *, alias_repo: AliasRepository) -> str:
     """The question with 'DS-5800', 'DS  5800' and 'ＤＳ５８００' written 'DS 5800', for recognizing codes only.
 
-    Keep separators outside known departments and leave dates untouched for rejection.
-    中文：统一目录里的课号写法。其他前缀保留分隔符，日期原样交给拒答判断。
+    Letters that are no department of the catalog keep their separator: 'Algo-5800' still means the number. A date
+    ('May-2026') stays as typed, and so does 'CS-2026', unless that course exists.
+    中文：把 DS-5800、全角等写法改成 DS 5800，只用来认课号。字母不是目录里的院系就留着分隔符：Algo-5800 照旧按数字查。
+    日期（May-2026）原样留着；CS-2026 除非真有这门课，也当日期。
     """
     def plain(m: re.Match[str]) -> str:
         if not m[1]:
@@ -80,9 +83,7 @@ def plain_course_codes(query: str, *, alias_repo: AliasRepository) -> str:
         known = alias_repo.resolve(f"{dept} {number}") if year else alias_repo.has_department(dept)
         if known:
             return f"{m[1]} {m[2]}"
-        if year:
-            return query[m.start():m.end()]
-        return query[m.start():m.end()].translate(_WIDTH)
+        return query[m.start():m.end()] if year else m[0]
 
     return _ANY_CODE_RE.sub(plain, query.translate(_NARROW))
 
@@ -174,30 +175,29 @@ def resolve_course_codes(query: str, *, alias_repo: AliasRepository) -> dict[str
             dept = word.upper()
             code = f"{dept} {number}"
             known = alias_repo.has_department(dept)
-            # Keep the original lab syntax. 中文：带字母尾缀的课号沿用原写法。
-            if len(number) > 4:
-                if known or not text[m.end(1):m.start(2)].strip():
-                    full[code] = alias_repo.resolve(code)
-                continue
-            if known or word.isupper() or m.end(1) == m.start(2):
+            gap = text[m.end(1):m.start(2)]
+            # A suffix like 5800A is never a numeric nickname. 中文：带字母后缀的号码不作数字俗称。
+            exact = word.isupper() or len(number) > 4
+            if known or not gap or (exact and gap == " "):
                 ids = alias_repo.resolve(code)
                 if ids:
                     full[code] = ids
                     found.add(number)
                     continue
-                if word.isupper() or not known or dept not in _WORD_DEPARTMENTS:
+                if exact or not known or dept not in _WORD_DEPARTMENTS:
                     if not _is_year(number):
                         full[code] = []
                     continue
         # Suppress only later repetitions of a number that actually resolved in full.
         # 中文：只有前面写全且查到的课，后面再提同一个裸号才跳过。
-        if len(number) == 4 and not _is_year(number) and number not in found and number not in numbers:
+        if len(number) == 4 and not _is_year(number) and number not in found:
             numbers[number] = alias_repo.resolve(number)
     return full | numbers
 
 
 def course_code_candidates(query: str) -> list[str]:
-    """Literal link codes, then uncovered numbers. 中文：链接里写明的课号，再列裸数字。"""
+    """List literal codes then uncovered numbers for links, chat course lists and credit-hour questions.
+    中文：分享链接、聊天课号清单和“算几个学分”的判断都先取完整课号，再取裸数字。"""
     matches = list(_FULL_CODE_RE.finditer(query))
     covered = {m.start(2) for m in matches}
     codes = [f"{m[1]} {m[2]}".upper() for m in matches]
@@ -248,7 +248,7 @@ def resolve_course_ref(
 
     # Tier 0 — raw internal id.
     # 中文:第 0 层 —— 原始内部 id。
-    for candidate in (cleaned, cleaned.translate(_WIDTH).lower()):
+    for candidate in (cleaned, cleaned.translate(_NARROW).lower()):
         if course_repo.exists(candidate):
             return [candidate]
 
@@ -272,7 +272,7 @@ def ref_course_codes(ref: str) -> list[str]:
 def _ref_candidates(cleaned: str) -> list[str]:
     """Ordered alias-tier probes for a deep-link ref (de-separated first).
     中文:深链 ref 在别名层的候选探测串(去分隔符的形式排在前面)。"""
-    text = cleaned.translate(_WIDTH) if any(c.isdigit() for c in cleaned) else cleaned
+    text = cleaned.translate(_NARROW) if any(c.isdigit() for c in cleaned) else cleaned
     spaced = _REF_SEPARATOR_RE.sub(" ", text).strip()
     return [spaced] if spaced == cleaned else [spaced, cleaned]
 

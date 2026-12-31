@@ -96,7 +96,7 @@ def test_rejection_keeps_wider_typo_pattern_and_lab_letter():
 
 @pytest.mark.parametrize("route", ["/search", "/chat"])
 @pytest.mark.parametrize("query, codes", [
-    ("Algo-5800 难吗", ["CS 5800"]), ("Algo——5800 难吗", ["CS 5800"]), ("hi  5800 难吗", ["CS 5800"]),
+    ("Algo-5800 难吗", ["CS 5800"]), ("Algo——5800 难吗", ["CS 5800"]), ("AA-5800 难吗", ["CS 5800"]), ("hi  5800 难吗", ["CS 5800"]),
     ("hi\n\n5800 难吗", ["CS 5800"]), ("my plan - 5800 and 5220", ["CS 5800", "DS 5220"]),
     ("core - 5800, 5220", ["CS 5800", "DS 5220"]),
     ("Algo-５８００ 难吗", ["CS 5800"]), ("Ａｌｇｏ－５８００ 作业几次", ["CS 5800"]), ("Ａｌｇｏ ５８００ 学什么", ["CS 5800"]),
@@ -198,6 +198,7 @@ def test_a_sentence_can_start_with_is_even_when_the_department_exists(ask, empty
         course_id="c-is-6200", primary_code="IS 6200", primary_name="Systems",
     ))
     assert ask(route, "Is 5800 hard?") == ("alias", ["CS 5800"], 0)
+    assert ask(route, "is5800") == ("alias", ["CS 5800"], 0)
     assert ask(route, "IS 5800") == ("rejected", [], 0)
 
 
@@ -213,7 +214,7 @@ def catalog(ask, empty_db):
     # These departments exist even when the particular number doesn't.
     # 中文：这些院系在目录里，所问的号码却不一定有。
     for code in ("IS 6200", "OR 6200", "ME 6200", "GET 6200", "MET 6200", "MUST 6200",
-                 "BIOT 5800", "CS 6140", "CS 5800L"):
+                 "SOC 6200", "INFO 6200", "BIOT 5800", "CS 6140", "CS 5800L"):
         CourseRepository(empty_db).insert(Course(
             course_id="c-" + code.lower().replace(" ", "-"), primary_code=code, primary_name=code,
         ))
@@ -234,6 +235,11 @@ def catalog(ask, empty_db):
     ("BIOT 5800（简称5800）难吗", "BIOT 5800"), ("biot-5800 vs ５８００", "BIOT 5800"),
     ("ＥＣＥ６６００", None), ("ＥＣＥ　６６００", None), ("ECE6600", None),
     ("ece6600", None), ("ds 5800", None),
+    ("ECE 5800", None), ("ECE\u00a05800", None), ("ece\u00a05800A", None),
+    ("so 5800", "CS 5800"), ("in 5800", "CS 5800"),
+    ("MSCS - 5800 难吗", "CS 5800"), ("ML-6140", "CS 6140"), ("MSDS-5220", "DS 5220"),
+    ("ECE-6600", "AAI 6600"), ("ＡＡ－５８００", "CS 5800"),
+    ("ECE-5800", "CS 5800"), ("ECE_5800", "CS 5800"), ("ECE+5800", "CS 5800"), ("ECE—5800", "CS 5800"),
     ("iS 5800", "CS 5800"), ("get 6200", "GET 6200"), ("is 5800", "CS 5800"),
     ("Or 5800", "CS 5800"), ("Met 5800", "CS 5800"), ("must 5800", "CS 5800"),
     ("ME 5800", None), ("GET 5800", None),
@@ -245,26 +251,23 @@ def test_short_words_and_department_codes_choose_the_right_course(catalog, route
     assert catalog(route, query) == result
 
 
-@pytest.mark.parametrize("route", ["/search", "/chat"])
-@pytest.mark.parametrize("query", [
-    "AA-5800 难吗", "ECE-6600", "ＡＡ－５８００", "ECE-5800", "ECE_5800", "ECE+5800", "ECE—5800",
+@pytest.mark.parametrize("query, cid", [
+    ("ECE  6600", "c-aai-6600"), ("TAKE\t 5800", "c-cs-5800"), ("ECE\n\n6600", "c-aai-6600"),
+    ("ECE\t5800", "c-cs-5800"), ("ECE　\u00a05800", "c-cs-5800"),
 ])
-def test_uppercase_prefixes_do_not_borrow_another_departments_number(
-    catalog, api_client, empty_db, route, query,
-):
+def test_only_a_single_space_marks_an_unknown_department(catalog, empty_db, query, cid):
     aliases = AliasRepository(empty_db)
-    assert normalize_query_to_course_ids(query, alias_repo=aliases) == []
-    # Use the default retrieval path without a forced model expansion.
-    # 中文：按默认配置查课，不强行用模型扩写问题。
-    api_client.app.dependency_overrides[get_hyde_rescue_fn] = lambda: None
-    assert catalog(route, query) == ("rejected", [], 0)
+    assert normalize_query_to_course_ids(query, alias_repo=aliases) == [cid]
+    assert plain_course_codes(query, alias_repo=aliases) == query.replace("　", " ").replace("\u00a0", " ")
 
 
-def test_more_spaces_do_not_turn_a_missing_code_into_a_nickname(catalog, empty_db):
-    aliases = AliasRepository(empty_db)
-    for query in ("ECE  6600", "TAKE\t 5800", "ECE\n\n6600"):
-        assert normalize_query_to_course_ids(query, alias_repo=aliases) == []
-        assert plain_course_codes(query, alias_repo=aliases) == query
+@pytest.mark.parametrize("route", ["/search", "/chat"])
+@pytest.mark.parametrize("query, second", [
+    ("FALL - 5800, SPRING - 6140", "CS 6140"),
+    ("FALL\n5800\n5220", "DS 5220"),
+])
+def test_term_headings_leave_both_numbers_visible(catalog, route, query, second):
+    assert catalog(route, query) == ("alias", ["CS 5800", second], 0)
 
 
 @pytest.mark.parametrize("route", ["/search", "/chat"])
@@ -295,4 +298,5 @@ def test_full_width_links_can_open_a_schedule_without_a_catalog_entry(catalog, a
     for ref in ("ＥＣＥ６６００", "ＥＣＥ＿６６００", "ＣＳ＋９９９９", "ＣＳ－９９９９"):
         body = api_client.get("/resolve/course", params={"ref": ref}).json()
         code = "ECE 6600" if ref.startswith("Ｅ") else "CS 9999"
+        assert body["scheduled"] is not None, ref
         assert body["matches"] == [] and body["scheduled"]["code"] == code, ref

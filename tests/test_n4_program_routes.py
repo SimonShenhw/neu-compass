@@ -459,7 +459,7 @@ def numbered(world):
             course_id=cid, primary_code=code, primary_name=code,
         ))
         CourseRepository(world.conn).mark_indexed(cid)
-    for number, cid in (("6600", "c-aai-6600"), ("5800", "c-cs-5800")):
+    for number, cid in (("6600", "c-aai-6600"), ("5800", "c-cs-5800"), ("5220", "c-ds-5220")):
         AliasRepository(world.conn).add(Alias(
             alias_text=number, alias_type=AliasType.SLANG, primary_course_id=cid,
             source=AliasSource.MANUAL, review_status=AliasReviewStatus.APPROVED,
@@ -473,6 +473,7 @@ def numbered(world):
     "If I take 6600, will it count toward my degree?", "AAI 6600 能算学分吗",
     "get 6600 能算学分吗", "ｅｃｅ　６６００ 能算学分吗", "eCe 6600 能算学分吗",
     "iS 6600 能算学分吗", "ece-6600 能算学分吗",
+    "AA-6600 能算学分吗", "ECE-6600 能算学分吗", "ECE_6600 能算学分吗", "ECE+6600 能算学分吗",
     "Is Algo 6600 required for MSDS?",
 ])
 def test_number_in_prose_asks_for_the_direction_then_finds_the_course(numbered, route, query):
@@ -488,10 +489,20 @@ def test_number_in_prose_asks_for_the_direction_then_finds_the_course(numbered, 
 
 
 @pytest.mark.parametrize("route", ROUTES)
+def test_program_heading_before_a_number_still_asks_for_direction(numbered, route):
+    _plan(numbered, "data", direction="data", code="DS 5220")
+    _plan(numbered, "theory", direction="theory", code="AAI 6600")
+    payload = {"query": "MSDS — 5220 能算学分吗", "program_id": "ds"}
+    choices = _post(numbered, route, payload, 409)["candidates"]
+    assert [c["label"] for c in choices] == ["data", "theory"]
+    body = _post(numbered, route, {**payload, "scope_choices": [_click(choices[1])]})
+    assert _codes(body) == ["DS 5220"]
+
+
+@pytest.mark.parametrize("route", ROUTES)
 @pytest.mark.parametrize("code, listed", [
     ("ECE 6600", "ECE 6600"), ("ｅｃｅ６６００", "ECE 6600"), ("ＥＣＥ　６６００", "ECE 6600"),
-    ("TAKE 6600", "TAKE 6600"), ("AA-6600", "AA 6600"), ("ECE-6600", "ECE 6600"),
-    ("ECE_6600", "ECE 6600"), ("ECE+6600", "ECE 6600"),
+    ("TAKE 6600", "TAKE 6600"),
 ])
 def test_an_unlisted_code_can_still_distinguish_two_plans(numbered, route, code, listed):
     _plan(numbered, "data", direction="data", code=listed)

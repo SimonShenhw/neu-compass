@@ -11,6 +11,7 @@ from db.repository import CourseRepository
 from rag.query_normalizer import (
     MAX_COURSE_REF_LEN,
     normalize_query_to_course_ids,
+    resolve_course_codes,
     resolve_course_ref,
 )
 from schemas.alias import Alias, AliasReviewStatus, AliasSource, AliasType
@@ -106,6 +107,12 @@ def test_an_uppercase_id_at_the_link_limit_needs_no_course_number(alias_repo, co
     assert resolve_course_ref(
         cid.upper(), alias_repo=alias_repo, course_repo=course_repo,
     ) == [cid]
+
+
+@pytest.mark.parametrize("gap", ["", " ", "\u3000", "\u00a0", "-", "_", "+", "  ", "\t", "\n"])
+def test_unknown_lab_code_never_uses_the_four_digit_nickname(alias_repo, gap):
+    expected = {"ECE 6600A": []} if gap in ("", " ", "\u3000", "\u00a0") else {}
+    assert resolve_course_codes(f"ece{gap}6600a", alias_repo=alias_repo) == expected
 
 
 def test_full_code_lowercase(alias_repo: AliasRepository) -> None:
