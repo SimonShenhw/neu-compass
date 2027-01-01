@@ -20,14 +20,11 @@ source quotes, plus two ontology lists resolved at request time (Layer 3,
     （core / foundation / elective_pool / capstone）、推荐第几学期。
   - prerequisites：本课程的先修边，用一次批量 SELECT 解析出显示名称。
 
-Tier-aware Co-op data is intentionally NOT mixed in here. The UI calls
-GET /coop?course_id=... separately, and that endpoint applies the
-visibility filter. Keeping concerns separate avoids smearing two
-authorization rules into one response shape.
+Co-op data has separate visibility rules. Call GET /coop for the visible
+list, then filter it on the client: related_courses holds course codes or IDs.
 
-分层可见的 Co-op 数据故意不混进这里。UI 会单独调用
-GET /coop?course_id=...，由那个端点应用可见性过滤。关注点分离，避免把
-两套授权规则揉进同一个响应形状里。
+Co-op 数据单独按权限返回。先用 GET /coop 获取可见列表，再在客户端按
+related_courses 里的课号或课程 ID 筛选。
 """
 
 from __future__ import annotations
@@ -65,8 +62,9 @@ router = APIRouter(prefix="/course", tags=["course"])
         "`program_context` (programs whose curriculum lists this course) "
         "and `prerequisites` (prereq edges with display names). Both are "
         "`[]` for courses outside any seeded program.\n\n"
-        "Co-op data is **not** mixed in; call `GET /coop?course_id=...` "
-        "separately so visibility-tier authorization stays in one place."
+        "For Co-op data, call `GET /coop` separately and filter the visible list "
+        "on the client. `related_courses` holds course codes as contributors typed "
+        "them (`CS 5800`); curated records may hold course IDs, so match both."
         " `answer_evidence` adds recorded catalog provenance, extracted field "
         "quotes, missing fields and source/seed warnings; no raw_text is "
         "automatically labeled official."

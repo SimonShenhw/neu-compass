@@ -35,17 +35,17 @@ npm.cmd run test:mutations
 - `gen:api:check` 查 `src/api/schema.ts` 和 `openapi.json` 生成的一致（要先装生成器）。
 - `build` 额外读取 Vite manifest，累加首屏入口及其静态 import 的 JavaScript gzip 字节，超过 **250,000 bytes** 就失败。字体和 CSS 不混进 JS 指标，也没有靠延迟加载隐藏首屏依赖。
 - 在 macOS 上用访达打开过 `src/fixtures/` 里面的文件夹，那里会留下看不见的 `.DS_Store`，核对合成数据的测试就会挂一批。删掉就好：`find src/fixtures -name .DS_Store -delete`。
-- `test:mutations` 跑 150 个具名变异；另有四套单独跑，见下面「变异脚本」。
+- `test:mutations` 跑 164 个具名变异；另有四套单独跑，见下面「变异脚本」。
 - 端到端测试是另一套（`tools/e2e`，Playwright），对着构建跑，要先起开发 API 和预览，见「端到端测试 R6」。
 - `.github/workflows/ci.yml` 的前端 job（Ubuntu、macOS 各跑一遍）：Node 24 → `npm ci` → 装生成器 → `gen:api:check` → 格式 → `check` → `mutation-check.mjs`（见「变异脚本」）；Python job 另查 `web/openapi.json` 是最新的（R2b）；e2e job 跑 Playwright（R6）。远端是否绿色，必须在后续授权 push 后由 GitHub 验证，不能从本地检查推断。
 
 ### 变异脚本
 
-一共五套，443 个具名变异：把产品代码改坏一处，看点到名字的那条测试会不会失败。都在 `web/` 里跑：
+一共五套，457 个具名变异：把产品代码改坏一处，看点到名字的那条测试会不会失败。都在 `web/` 里跑：
 
 | 命令                                                    | 变异                       | 改的是                                         |
 | ------------------------------------------------------- | -------------------------- | ---------------------------------------------- |
-| `npm.cmd run test:mutations`（`scripts/mutations.mjs`） | M01–M164（不含 M80、M143） | 组件、外壳和各页（R1–R3b、R5，搜索页 R3e、R6） |
+| `npm.cmd run test:mutations`（`scripts/mutations.mjs`） | M01–M166（不含 M80、M143） | 组件、外壳和各页（R1–R3b、R5，搜索页 R3e、R6） |
 | `node scripts/search-mutations.mjs`                     | S01–S82                    | 搜索的对话、证据、回答正文和评价（R3c）        |
 | `node scripts/landing-mutations.mjs`                    | L07–L12、L16–L24、L27–L28  | 搜索页的落地内容（R3d）                        |
 | `node scripts/programs-mutations.mjs`                   | P01–P43（不含 P10）        | 培养方案（R4a）                                |
@@ -223,7 +223,10 @@ npm.cmd run test:mutations
 - **登录：** 点按钮时生成 32 字节的随机 state，和回来的页面一起放进 sessionStorage（本站只在这里存东西，用一次就删），整页去 Google（只认 Google 的登录页；页面连本机开发 API 时也认它的假登录页）。回到站点根路径时先把 code 和 state 从地址栏和历史里去掉，这时还不问 `/config`、`/auth/me`；再核对 state，对了才用 cookie 模式提交回调，然后重读一次 `/auth/me`：读到游客就说「登录状态没有保存下来…」，读失败就保留回调给的身份，最后回到原来的页面。state 对不上的返回链接（包括带 `error=` 的）什么都不发、也不显示链接里的字。外校邮箱和没验证的邮箱分开说，别的失败一句话。登录、登出时清掉按身份取的数据，登出时再清课程对比。
 - **Referrer：** `index.html` 设 `strict-origin-when-cross-origin`，发给别的站点的只有本站的来源（R0 14.15；R7 起 nginx 在每个响应上也发这个头，见「部署 R7」）。
 - **焦点：** 账号框里按下的按钮忙完以后（登出换成登录按钮、失败恢复原按钮），焦点回到账号框现在的按钮上（桌面侧栏和手机菜单里都一样，和结果同一次渲染完成），用户自己移开了就不动。从 Google 页按「后退」、浏览器原样恢复本页时，登录按钮恢复可用。
-- **聊天流：** `src/api/chatStream.ts` 的 `streamChat(request, { signal })` 边收边读 `/chat` 的 NDJSON，给 R3 的搜索和聊天页用；它是 `client.ts` 以外唯一调 fetch 的文件。先 `meta`，再若干 `token`，最后 `done`（可能带反馈凭证，由页面照 Streamlit 的做法核对）；或者中途一个 `error`，它的 `detail` 是 API 给学生看的固定中文，照样显示。等回答开始、等下一块各最多 30 秒；断线、超时、没有 `done` 就结束、有一行不是这四种事件、或者一行（不算行尾）长过 100 万个字符（API 最长的一行也就几十 KB），都在已经收到的内容后面补一句 Streamlit 的话（「连接中断。…」或「回答流未完整结束；…」）。流开始前的失败和别的请求一样是 `ApiError`。不自动重发（每问一次都算模型次数、写查询日志）；能取消。
+- **聊天流**由 `src/api/chatStream.ts` 的 `streamChat(request, { signal })` 边收边读 `/chat` 的 NDJSON，给 R3 的搜索和聊天页用。它是 `client.ts` 以外唯一调 fetch 的文件。
+  - 先读 `meta`，再读零个或多个 `token`。完整回答以 `done` 结束，可能带反馈凭证，由页面照 Streamlit 的做法核对。若先读到 `error`，页面直接显示 API 给学生的固定中文 `detail`，不再等后面的 `done`。
+  - 流已经开始以后，模型停在半路、或到了 API 的时限（120 秒）时，流就此结束（可能一个 `token` 都没有），不发 `error` 或 `done`；开始以前到时限是 504。读到流末尾仍未见这两个事件时，前端在本地生成 `incomplete_stream` 错误，保留已有文字并提示回答未完成；一个字都没收到，或者只有空白，就说「回答没有送到，请稍后重新提问。」。
+  - 等回答开始、等下一块各最多 30 秒。断线、超时、遇到无效事件或一行超过 100 万个字符（不算行尾，API 最长的一行也就几十 KB）时，也保留已有文字并追加 Streamlit 的提示（「连接中断。…」或「回答流未完整结束；…」）。流开始前的失败和别的请求一样是 `ApiError`。能取消，不自动重发（放行的提问多半会写查询日志，还要用掉模型次数）。
 - **开发 API 的聊天：** `/chat` 按脚本回答，不调用模型，HyDE 补救也关着。问题里带 `dev:model-error`（模型中途出错）、`dev:no-answer`（没有回答）、`dev:daily-limit`（今天的次数用完）、`dev:no-done`（流没有 `done` 就结束）、`dev:cut`（连接中途断开）、`dev:stall`（停 35 秒，比前端等的久），就换成对应的情况。
 - **测试：** 渲染整个 App 的测试套 `src/test/withApi.tsx` 的 `WithApi`，它预先放好 `/config`、游客身份和顶栏的 `/ready`（R3e），外壳不再发请求（`fetch` 在测试里仍被禁止，要用就 stub；R5d 的接线测试用 `src/test/fakeApi.tsx` 回答页面自己的请求）。
 - **上线（R7）：** API 的 `WEB_ORIGINS` 在 compose 里设好了（见「部署 R7」）；Google OAuth 客户端的 Authorized redirect URI 要有新前端的每个地址（来源加 `/`），少一个 Google 就拒绝从那个站点登录：compass 的 `https://compass.neu-compass.me/` 本来就有（Streamlit 用的也是它），beta 的 `https://beta.neu-compass.me/` 是上 beta 以前用户在 Google Cloud Console 里加的，去掉 beta 以后（见「部署 R7」末尾）也从那里删掉。

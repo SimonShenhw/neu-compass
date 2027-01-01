@@ -35,7 +35,7 @@ from __future__ import annotations
 import re
 from typing import Any, Callable, Protocol
 
-from llm.gemini_client import generate_text
+from llm.gemini_client import GeminiError, generate_text
 from rag.retriever import SearchHit
 
 DEFAULT_TEMPERATURE = 0.3  # mild creativity; too high invents non-existent topics
@@ -153,7 +153,9 @@ def rescue_expand(
     else:
         out = generate_fn(prompt)
     text = out.strip()
-    if not text or _REJECT_VERDICT.match(text):
+    if not text:  # Nothing but blanks is no verdict. 中文：只回了空白，不算判断。
+        raise GeminiError("Gemini returned only blanks", kind="empty_response")
+    if _REJECT_VERDICT.match(text):
         return None
     return text
 

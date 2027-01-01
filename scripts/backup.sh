@@ -1,19 +1,18 @@
 #!/usr/bin/env bash
 # Daily backup: SQLite + FAISS index -> local snapshot -> Google Drive (rclone).
 #
-# PLAN §7.8 / ADR-0001 (单文件备份). Run via crontab:
-#     0 3 * * *  /mnt/h/neu-compass/scripts/backup.sh >> ~/neu-compass-backup.log 2>&1
+# Legacy PC job (PLAN §7.8 / ADR-0001). Before scheduling via crontab,
+# configure the rclone remote and check the configured data source,
+# dedicated local backup root and approved private rclone destination.
+# Sync and retention can delete files under the configured directories or
+# remote prefix. Never upload user data to an unapproved cloud drive.
 #
-# One-off setup BEFORE first run:
-#     1. rclone config         # configure a remote named 'gdrive'
-#     2. rclone lsd gdrive:    # smoke test
-#     3. mkdir -p ~/neu-compass-data ~/neu-compass-backups
-#
-# Recovery drill (PLAN Day 4 末必须做一次):
-#     bash scripts/backup.sh
-#     rm -rf ~/neu-compass-data
-#     rclone copy gdrive:neu-compass-backup/<latest-date>/ ~/neu-compass-data/
-#     # verify: ls -la ~/neu-compass-data/courses.db && pytest tests/
+# Recovery drill: keep the original data directory intact throughout.
+# Restore one complete snapshot into a separate, empty private directory.
+# A successful upload can omit a missing database or index. Models and raw
+# archives are outside this backup and must be available separately.
+# Check SQLite integrity and foreign keys, FAISS IDs against course records,
+# and all required dependencies before accepting the restore.
 #
 # Local retention: 7 days. Remote retention: 30 days.
 

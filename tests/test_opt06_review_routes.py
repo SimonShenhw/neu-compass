@@ -136,6 +136,9 @@ def test_new_world_and_cases_use_ui_config_and_explicit_provenance():
     assert report["settings"]["acronym_expansion"]["value"] is True
     assert report["settings"]["blend_alpha"]["source"] == "code_default"
     assert report["settings"]["deployment_verified"] is False
+    turns = [turn for case in report["cases"] for turn in case["turns"]]
+    for setting in (turn["settings"]["hyde_rescue"] for turn in turns if turn.get("settings")):
+        assert setting["value"] is (setting["source"] == "harness_pin")  # Off by default. 中文：默认是关的。
     assert "recall_at_10" in report["route_contract"]["hybrid_metrics"]
     assert report["database"]["query_log_rows"] == report["database"]["http_200_turns"]
     assert not any(report["isolation"].values())
@@ -162,3 +165,71 @@ def test_report_exit_policy_distinguishes_mismatch_and_incomplete():
     assert exit_code({"status": "complete"}) == 0
     assert exit_code({"status": "failed"}) == 1
     assert exit_code({"status": "incomplete"}) == 3
+
+
+def scored_turn(http_status=404, stream="pass", expected=None, result_ids=()):
+    return {"http_status": http_status, "result_ids": list(result_ids),
+            "stream_contract": {"verdict": stream}, "generation_expectation": {"verdict": "pass"},
+            "route_contract": {"verdict": "pass", "expected": expected or {}},
+            "generation": {"verdict": "not_applicable", "checks": None}}
+
+
+@pytest.mark.parametrize("code, stream, status", [
+    (404, "pass", "complete"), (404, "fail", "failed"),
+    (200, "pass", "failed"),  # Answered, but no query_log row was written. 中文：答了，却没有写查询日志。
+])
+def test_a_wrong_stream_or_a_missing_log_row_fails_the_whole_run(code, stream, status, monkeypatch):
+    from contextlib import nullcontext
+
+    from eval import route_eval
+
+    monkeypatch.setattr("fastapi.testclient.TestClient", lambda app: nullcontext())
+    monkeypatch.setattr(route_eval, "execute_turn", lambda *args: scored_turn(code, stream))
+    assert route_eval.run_eval([first_case()])["status"] == status
+
+
+@pytest.mark.parametrize("expected, actual, reason", [
+    ({"exact_ids": ["a"]}, {"result_ids": ["a", "b"]}, "exact_ids_mismatch"),
+    ({"result_count": 1}, {"result_ids": ["a", "b"]}, "result_count_mismatch"),
+    # The retry dropped the department filter. 中文：重试那次没按系过滤。
+    ({"department_filtered": True}, {"department_filters": [True, False]},
+     "department_filter_mismatch"),
+])
+def test_an_extra_course_or_one_unfiltered_search_is_a_mismatch(expected, actual, reason):
+    from eval.route_eval import score_retrieval
+
+    actual = {"result_ids": [], "notices": [], "request": {}, **actual}
+    assert score_retrieval(expected, actual)["reasons"] == [reason]
+
+
+def test_recall_is_the_share_of_the_expected_courses_found():
+    from eval.route_eval import _summaries
+
+    expected = {"matched_via": "hybrid", "must_include": ["a", "b"]}
+    turn = scored_turn(200, expected=expected, result_ids=["x", "a"])
+    case = {"category": "alias_hybrid", "errored": False, "turns": [turn]}
+    metrics = _summaries([case], [case])[1]["hybrid_metrics"]
+    assert (metrics["recall_at_10"], metrics["mrr"]) == (0.5, 0.5)
+
+
+def test_a_prompt_about_other_courses_than_the_page_is_not_scored():
+    from eval.route_eval import context_from_chat
+
+    prompt = '# Courses found (JSON DATA)\n[{"course_id": "neu-cs-9001"}]\n\nAnswer:'
+    with pytest.raises(ValueError, match="course identity"):
+        context_from_chat({"results": [{"course_id": "neu-cs-9002"}]}, prompt, "en")
+
+
+def test_the_guard_stops_and_counts_env_files_the_google_sdk_and_network_calls(tmp_path):
+    import importlib
+
+    from eval.route_world import SyntheticWorld
+
+    with SyntheticWorld() as world:
+        for action in (lambda: (tmp_path / ".env.local").read_text(),
+                       lambda: importlib.import_module("google.not_loaded"),
+                       *[lambda: sys.audit("socket.getaddrinfo", "example.invalid", 443)] * 2):
+            with pytest.raises(RuntimeError, match="forbidden"):
+                action()
+        files = world.guard.counters["file_attempts"]
+        assert (files, world.real_model_calls, world.real_api_calls) == (1, 1, 2)

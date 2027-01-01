@@ -31,15 +31,18 @@ from db.program_repository import ProgramAmbiguous, ProgramNotFound, ProgramRepo
 from db.repository import CourseRepository
 from rag.filters import filter_course_ids
 from rag.followup import is_followup_query
-from rag.query_normalizer import course_code_candidates, normalize_query_to_course_ids
+from rag.query_normalizer import (
+    course_code_candidates,
+    plain_course_codes,
+    resolve_course_codes,
+)
 from rag.retriever import SearchHit
-from schemas.course import canonical_course_code
 from schemas.course_program_context import course_placements
 from schemas.plan_selection import PLAN_SELECTION_MESSAGES, PlanSelection
 from schemas.program import Program
-from schemas.program_names import _ANSWER_CODE_RE, DIRECTION_NAMES, PLAN_PROGRAMS, PROGRAM_NAMES
+from schemas.program_names import DIRECTION_NAMES, PLAN_PROGRAMS, PROGRAM_NAMES
 from schemas.program_plan import ProgramPlan, RequirementNode
-from schemas.program_scope import ScopeDecision, named_pathway, resolve_scope
+from schemas.program_scope import ScopeDecision, _normalized_query, named_pathway, resolve_scope
 from schemas.unlisted_program import EN_FALLBACK, NOTICE, ZH_FALLBACK, echo_names
 
 log = structlog.get_logger("neu_compass.scope")
@@ -248,24 +251,14 @@ def _requested_codes(
     # 中文：只有学分归属或单课是否必修才按课比较。举例、已修课不缩小整份方案的范围。
     if decision.intent not in ("credit", "requirements"):
         return None
-    text = unicodedata.normalize("NFKC", query)
+    text = _normalized_query(query)
     if decision.intent == "requirements":
         subject = _REQUIRED_SUBJECT.search(text)
         if not subject:
             return None
         text = subject["zh"] or subject["en"]
-    # Keep the language recognizer's hyphenated codes, then use the usual alias
-    # path for lowercase codes, approved old names and unqualified numbers.
-    # 中文：保留带连字符的课号，再复用常规解析处理小写、已核准旧号和裸数字。
-    text = _ANSWER_CODE_RE.sub(
-        lambda m: canonical_course_code("".join(ch for ch in m[0] if ch.isalnum())), text,
-    )
-    refs = course_code_candidates(text)
-    if not refs:
-        return None
     codes = []
-    for ref in refs:
-        ids = normalize_query_to_course_ids(ref, alias_repo=aliases)
+    for ref, ids in resolve_course_codes(text, alias_repo=aliases).items():
         resolved = _primary_codes(conn, ids)
         if resolved:
             codes.extend(resolved)
@@ -332,12 +325,12 @@ def _checked_plan(
     return resolution.plan
 
 
-def _identify(req: RequestBody, prefix: str | None, page_plan: ProgramPlan | None,
+def _identify(query: str, prefix: str | None, page_plan: ProgramPlan | None,
               clicks: list[ScopeChoice]) -> ScopeDecision:
     chosen = []
     while True:
         try:
-            decision = resolve_scope(req.query, selected_program=prefix, choices=chosen)
+            decision = resolve_scope(query, selected_program=prefix, choices=chosen)
         except ValueError:
             _invalid()
         if decision.action != "clarify":
@@ -407,25 +400,28 @@ def prepare_scope(
 
     prefix = page.prefix.upper() if page else None
     clicks = list(req.scope_choices)
-    d = _identify(req, prefix if prefix in PLAN_PROGRAMS else None, page_plan, clicks)
+    # One spelling of the codes for every question below: "DS—5220" must not be read as the program DS.
+    # 中文：下面每一处判断都用同一种课号写法："DS—5220" 不能当成 DS 这个项目。
+    query = plain_course_codes(req.query, alias_repo=aliases)
+    d = _identify(query, prefix if prefix in PLAN_PROGRAMS else None, page_plan, clicks)
     # Course hours do not depend on where the course fits into a degree.
     # 中文：问课程本身几个学分，沿用普通查课入口，不据方案位置追问版本。
-    if (d.action == "plan" and d.intent == "credit" and _CATALOG_HOURS.search(req.query)
-            and course_code_candidates(unicodedata.normalize("NFKC", req.query))):
-        d = _as_search(d, req.query)
+    if (d.action == "plan" and d.intent == "credit" and _CATALOG_HOURS.search(query)
+            and course_code_candidates(unicodedata.normalize("NFKC", query))):
+        d = _as_search(d, query)
     # Unsure questions stay searches when the page plan already rides along or they follow up on the last courses
     # (only if there are any). A path named other than the page plan's still gets the buttons.
     # 中文：看不准的句子，页面选好的方案本来就随搜课带上；接着问上一轮的课（得真有上一轮）也不改。
     # 句子点名的路径跟页面方案不同时照常给按钮。
     if d.tentative and d.action == "plan" and (
             page_plan and prefix == d.program and d.pathway in (None, page_plan.pathway)
-            or isinstance(req, ChatRequest) and req.context_course_ids and is_followup_query(req.query)):
-        d = _as_search(d, req.query)
+            or isinstance(req, ChatRequest) and req.context_course_ids and is_followup_query(query)):
+        d = _as_search(d, query)
     scope = RequestScope(d, page, page_plan)
     # A search that names another pathway of a site program uses that pathway's plan, if exactly one is verified.
     # 中文：搜课的句子点名了另一条路，那条路恰好有一份核得过的方案，就换成它，项目跟着换；否则照旧用页面的。
     if (page_plan and d.action in ("search", "filter") and not req.scope_choices
-            and (named := named_pathway(req.query, prefix if prefix in PLAN_PROGRAMS else None))
+            and (named := named_pathway(query, prefix if prefix in PLAN_PROGRAMS else None))
             and named != (prefix, page_plan.pathway)):
         try:
             program = page if prefix == named[0] else programs.find_by_prefix(named[0])
@@ -443,7 +439,7 @@ def prepare_scope(
         program = page if prefix == d.program else _program_for_question(d, programs, clicks)
         scope = RequestScope(d, program)
         if program:
-            scope.codes = _requested_codes(req.query, d, aliases, conn)
+            scope.codes = _requested_codes(query, d, aliases, conn)
         if program is None:
             scope.decision = replace(d, action="no_plan", program=None, missing_plan_for=d.program,
                                      notices=("program_unavailable",))
@@ -459,9 +455,9 @@ def prepare_scope(
                 # A single antecedent narrows comparison, not the retrieval route.
                 # 中文：唯一指代只缩小版本比较范围，后面仍走上下文检索。
                 if (d.intent == "credit" and scope.codes is None and isinstance(req, ChatRequest)
-                        and len(req.context_course_ids) == 1 and is_followup_query(req.query)):
+                        and len(req.context_course_ids) == 1 and is_followup_query(query)):
                     comparison_codes = _primary_codes(conn, req.context_course_ids)
-                scope.plan = _checked_plan(scope, plans, clicks, comparison_codes, req.query)
+                scope.plan = _checked_plan(scope, plans, clicks, comparison_codes, query)
                 if scope.decision.action != "plan":
                     # 「搜课」 clicked: the page's own program and plan, as for any search. 中文：点了「搜课」，跟直接搜课一样用页面的项目和方案。
                     scope = RequestScope(scope.decision, page, page_plan)

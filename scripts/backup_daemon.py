@@ -219,9 +219,8 @@ def _sync_mirror() -> None:
             return
 
         primary = _snapshot_names(BACKUP_DIR)
-        # Today's legacy glob can match a non-snapshot. Never wipe the
-        # second disk on the strength of that skip alone.
-        # 中文:主目录沿用的当天通配符可能命中其他文件,不能据此清空副本。
+        # An empty primary must never wipe the second disk.
+        # 中文:不能因为主目录为空就清空副本。
         if not primary:
             _log("mirror skipped: no valid primary snapshots")
             return
@@ -276,7 +275,8 @@ def take_snapshot() -> Path | None:
         _log(f"removed leftover partial snapshot: {stale.name}")
 
     today = dt.date.today().strftime("%Y%m%d")
-    existing_today = sorted(BACKUP_DIR.glob(f"courses-{today}-*.db"))
+    existing_today = sorted(path for path in BACKUP_DIR.glob(f"courses-{today}-*.db")
+                            if _valid_snapshot_name(path.name))
     if existing_today:
         _log(f"snapshot for {today} already exists "
              f"({existing_today[-1].name}); skipping")
@@ -330,7 +330,8 @@ def take_snapshot() -> Path | None:
     _log(f"snapshot ok: {dest.name} "
          f"({dest.stat().st_size / 1_048_576:.1f} MB)")
 
-    snapshots = sorted(BACKUP_DIR.glob("courses-*.db"))
+    snapshots = sorted(path for path in BACKUP_DIR.glob("courses-*.db")
+                       if _valid_snapshot_name(path.name))
     # Lexicographic sort on the "courses-YYYYMMDD-HHMMSS.db" naming scheme
     # equals chronological order, so slicing off everything but the last
     # KEEP entries and deleting the rest prunes the oldest snapshots first.

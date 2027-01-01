@@ -134,6 +134,50 @@ def test_without_web_origins_every_cookie_write_is_refused(empty_db, monkeypatch
 # === CORS ===
 
 
+@pytest.mark.parametrize("method", ["GET", "OPTIONS"])
+def test_the_second_front_end_can_preflight_a_marked_read(empty_db, monkeypatch, method):
+    with make_client(empty_db, monkeypatch, origins=(ORIGIN, OTHER)) as client:
+        response = client.options("/privacy", headers={
+            "Origin": OTHER, "Access-Control-Request-Method": method,
+            "Access-Control-Request-Headers": "x-neu-compass",
+        })
+        assert response.status_code == 200
+        assert response.headers["access-control-allow-origin"] == OTHER
+        assert response.headers["access-control-allow-credentials"] == "true"
+
+
+@pytest.mark.parametrize("identity", ["guest", "cookie", "bearer", "both"])
+@pytest.mark.parametrize("origin", [None, ORIGIN, OTHER, "null"])
+@pytest.mark.parametrize("marked", [False, True])
+def test_public_search_checks_cookie_writes_and_exposes_only_web_responses(
+    empty_db, monkeypatch, identity, origin, marked,
+):
+    with make_client(empty_db, monkeypatch, seed=True) as client:
+        headers = {"Origin": origin} if origin else {}
+        if marked:
+            headers["X-NEU-Compass"] = "1"
+        if identity != "guest":
+            token = add_user(empty_db)
+            if identity in ("bearer", "both"):
+                headers["Authorization"] = f"Bearer {token}"
+            if identity in ("cookie", "both"):
+                client.cookies.set(COOKIE_NAME, token, domain="testserver.local")
+        response = client.post("/search", json={"query": "CS 5800"}, headers=headers)
+        if identity == "cookie" and not (origin == ORIGIN and marked):
+            assert response.status_code == 403 and response.json() == REFUSED
+        else:
+            assert response.status_code == 200 and response.json()["results"]
+        allowed = ORIGIN if origin == ORIGIN else None
+        assert response.headers.get("access-control-allow-origin") == allowed
+        read = client.get("/privacy", headers=headers)
+        assert read.status_code == 200
+        assert read.headers.get("access-control-allow-origin") == allowed
+        for method in ("HEAD", "OPTIONS"):
+            reply = client.request(method, "/privacy", headers=headers)
+            assert reply.status_code == 405
+            assert reply.headers.get("access-control-allow-origin") == allowed
+
+
 def test_a_preflight_from_an_allowed_origin_gets_the_cors_answer(cookie_client):
     response = cookie_client.options("/coop", headers={
         "Origin": ORIGIN, "Access-Control-Request-Method": "POST",

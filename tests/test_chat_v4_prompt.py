@@ -373,6 +373,27 @@ def test_catalog_and_quote_excerpts_are_bounded_and_marked():
     assert len(evidence.field_evidence) == 10
 
 
+@pytest.mark.parametrize("extra", ["", "。"])
+def test_an_excerpt_keeps_its_beginning_and_marks_even_one_missing_character(extra):
+    quote = "每周" + "课" * (QUOTE_LIMIT - 2)
+    description = "Graphs " + "x" * (DESCRIPTION_LIMIT - 7)
+    record = course(evidence_snippets=[{
+        "field": "workload_hours_per_week", "value": 10, "source_id": "reddit_1",
+        "quote": quote + extra, "confidence": 0.8,
+    }])
+    snapshot = CatalogSourceRepository.snapshot(CatalogEntry(
+        course_code=record.primary_code, course_name=record.primary_name,
+        description=description + extra,
+        catalog_url="https://catalog.northeastern.edu/course-descriptions/cs/",
+    ))
+    evidence = {record.course_id: course_answer_evidence(record, snapshot)}
+    [data] = json.loads(format_courses_block([SearchHit(course=record, score=1)], evidence))
+    catalog = data["answer_evidence"]["catalog"]
+    [snippet] = data["answer_evidence"]["field_evidence"]
+    assert (catalog["description"], catalog["description_truncated"]) == (description, bool(extra))
+    assert (snippet["quote"], snippet["quote_truncated"]) == (quote, bool(extra))
+
+
 def test_zero_workload_and_credits_are_not_missing():
     record = course(credits=0, workload_hours_per_week=0, evidence_snippets=[
         {"field": "workload_hours_per_week", "value": 0, "source_id": "rmp_test", "quote": "No time reported", "confidence": 0.5},

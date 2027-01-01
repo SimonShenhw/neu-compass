@@ -104,7 +104,7 @@ describe('which API a bundle talks to', () => {
       configure({ command, mode, isSsrBuild: false, isPreview: false }).define;
     expect(bundled('build', 'production')).toEqual({
       __API_BASE_URL__: JSON.stringify(PRODUCTION_API),
-      __PUBLIC_BASE_URL__: JSON.stringify(PRODUCTION_SITE),
+      __PUBLIC_BASE_URL__: JSON.stringify('https://compass.neu-compass.me'),
       __DEMO_ROUTES__: 'false',
     });
     expect(bundled('build', DEV_API_MODE)).toEqual({

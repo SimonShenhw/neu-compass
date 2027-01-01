@@ -118,6 +118,9 @@ def test_all_unselected_turns_keep_the_base_meta_and_course_block_bytes(monkeypa
         meta = json.loads(response.text.splitlines()[0])
         meta.pop("retrieval_ms")
         assert meta.pop("prompt_version") == "4.13"
+        if key == "stream_rescue_failure:0":  # It now says that the second look failed. The gate's words stood here.
+            assert meta["rejection_reason"] == "rescue_failed"
+            meta["rejection_reason"] = "max_reranker_sigmoid 0.000 < threshold 0.05"
         block = next(prompt_iter).split("# Courses found (JSON DATA)\n", 1)[1].rsplit("\n\nAnswer:", 1)[0].strip()
         if key in widened:
             n4_turns[key] = _n4_turn(meta, block)

@@ -56,8 +56,8 @@ export function shownData<T>(query: {
 }
 
 // Whether a query on screen is showing what it had before because the latest try failed for a moment (shownData keeps
-// it): the page then says so, as Streamlit's FALLBACK_NOTICE does (R0 2, R5d). Cache events can come while a page
-// renders, so they reach React batched, as TanStack's own useIsFetching does.
+// it): the page then says so, as Streamlit's FALLBACK_NOTICE does (R0 2, R5d). A query marked `neverOld` shows nothing
+// old. Cache events can come while a page renders, so they reach React batched, as TanStack's own useIsFetching does.
 export function useShowingOld(): boolean {
   const cache = useQueryClient().getQueryCache();
   const subscribe = useCallback(
@@ -71,7 +71,8 @@ export function useShowingOld(): boolean {
       cache
         .findAll({ type: 'active' })
         .some(
-          ({ state }) =>
+          ({ state, meta }) =>
+            !meta?.neverOld &&
             state.status === 'error' &&
             state.data !== undefined &&
             isTransientError(state.error),

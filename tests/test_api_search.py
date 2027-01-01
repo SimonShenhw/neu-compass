@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
 
@@ -106,6 +107,25 @@ def test_search_query_too_long_returns_422(api_client: TestClient) -> None:
 def test_search_k_out_of_range_returns_422(api_client: TestClient) -> None:
     r = api_client.post("/search", json={"query": "graph", "k": 100})
     assert r.status_code == 422
+
+
+def test_a_full_search_box_and_the_largest_page_keep_the_zero_credit_filter(api_client):
+    query = "CS 5800 " + "Ａ😀" * 246
+    response = api_client.post("/search", json={"query": query, "k": 50, "credits": 0})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["query"] == query and body["k"] == 50
+    assert body["results"] == []
+
+
+@pytest.mark.parametrize("change", [
+    {"k": 0}, {"k": 51}, {"k": 10**70}, {"k": 1.5},
+    {"credits": -1}, {"credits": 13}, {"credits": []},
+])
+def test_invalid_search_numbers_return_an_input_error(api_client, change):
+    response = api_client.post("/search", json={"query": "CS 5800", **change})
+    assert response.status_code == 422 and response.json()["error_type"] == "invalid_input"
+    assert next(iter(change)) in response.json()["detail"]
 
 
 def test_search_extra_field_rejected(api_client: TestClient) -> None:

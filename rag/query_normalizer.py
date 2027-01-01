@@ -48,7 +48,45 @@ from rag.profiling import profiled
 # 'a' 之间没有边界,导致正则在 '那aai 6640这门课能给我说说吗' 这类中英
 # 混排的自然语言查询里漏掉 'aai 6640'。(双语 NEU 用户经常踩到这个坑。)
 _FULL_CODE_RE = re.compile(r"\b([A-Za-z]{2,4})\s?(\d{4}[A-Za-z]?)\b", re.ASCII)
+_ANY_CODE_RE = re.compile(
+    r"\b(?:([A-Za-z]{2,4})\s*(?:[-_+‐‑‒–—−]+\s*)?)?(\d{4,5}[A-Za-z]?)\b", re.ASCII,
+)
 _NUMERIC_CODE_RE = re.compile(r"\b(\d{4})\b", re.ASCII)
+# Departments of the catalog that are also English words people write before a number. Check when the catalog changes.
+# 中文：目录里跟英文词重名、又常写在号码前面的院系。换了目录要重看一遍。
+_WORD_DEPARTMENTS = {"IS", "OR", "ME", "GET", "MET", "MUST"}
+# Fullwidth letters, digits, '+', '-' and '_', and two spaces that are not ASCII. One character stays one character.
+# 中文：全角的字母、数字、加号、横线、下划线，和两种不是 ASCII 的空格。一个字符还是换成一个字符。
+_NARROW = {0x3000: " ", 0xA0: " "} | {
+    n: n - 0xFEE0
+    for n in (0xFF0B, 0xFF0D, 0xFF3F, *range(0xFF10, 0xFF1A), *range(0xFF21, 0xFF3B), *range(0xFF41, 0xFF5B))
+}
+
+
+def _is_year(number: str) -> bool:
+    return len(number) == 4 and 1900 <= int(number) <= 2099
+
+
+def plain_course_codes(query: str, *, alias_repo: AliasRepository) -> str:
+    """The question with 'DS-5800', 'DS  5800' and 'ＤＳ５８００' written 'DS 5800', for recognizing codes only.
+
+    Letters that are no department of the catalog keep their separator: 'Algo-5800' still means the number. A date
+    ('May-2026') stays as typed, and so does 'CS-2026', unless that course exists.
+    中文：把 DS-5800、全角等写法改成 DS 5800，只用来认课号。字母不是目录里的院系就留着分隔符：Algo-5800 照旧按数字查。
+    日期（May-2026）原样留着；CS-2026 除非真有这门课，也当日期。
+    """
+    def plain(m: re.Match[str]) -> str:
+        if not m[1]:
+            return m[0]
+        dept, number = m[1].upper(), m[2].upper()
+        year = _is_year(number)
+        known = alias_repo.resolve(f"{dept} {number}") if year else alias_repo.has_department(dept)
+        if known:
+            return f"{m[1]} {m[2]}"
+        return query[m.start():m.end()] if year else m[0]
+
+    return _ANY_CODE_RE.sub(plain, query.translate(_NARROW))
+
 
 # Cap candidate-text length so we don't try to resolve "the entire essay" against aliases.
 # 中文:限制候选文本长度,避免把"整篇作文"都拿去和别名做匹配。
@@ -95,6 +133,7 @@ def normalize_query_to_course_ids(
     query: str,
     *,
     alias_repo: AliasRepository,
+    allow_prose: bool = True,
 ) -> list[str]:
     """Extract course mentions from a user query and resolve via aliases.
 
@@ -108,64 +147,62 @@ def normalize_query_to_course_ids(
     if not query or not query.strip():
         return []
 
-    candidates = _extract_candidates(query)
-
-    seen: set[str] = set()
-    result: list[str] = []
-    for cand in candidates:
-        for cid in alias_repo.resolve(cand):
-            if cid not in seen:
-                seen.add(cid)
-                result.append(cid)
-    return result
-
-
-def _extract_candidates(query: str) -> list[str]:
-    """Return ordered candidate strings worth probing against the alias view.
-
-    Order matters: more specific (full code) before less (bare number) before
-    least (whole query). Caller's resolve() is case-insensitive so we don't
-    bother lowercasing here.
-
-    中文:按顺序返回值得拿去别名视图里试探的候选字符串。
-    顺序有讲究:最具体的(完整代码)在前,其次是裸数字,最后才是整个
-    查询。调用方的 resolve() 大小写不敏感,所以这里不用费心转小写。
-    """
-    candidates = course_code_candidates(query)
-    # Whole query last, for short aliases such as "Algo".
-    # 中文：最后才把整句作为短别名尝试，不能把整句当作方案里的课号。
+    if allow_prose:
+        resolved = resolve_course_codes(query, alias_repo=alias_repo)
+    else:
+        plain = plain_course_codes(query, alias_repo=alias_repo)
+        resolved = {code: alias_repo.resolve(code) for code in course_code_candidates(plain)}
+    # Only questions and links can be whole-query aliases, never plan comparisons.
+    # 中文：搜课和分享链接才查整句别名，方案比较只看课号。
     stripped = query.strip()
-    if 1 < len(stripped) <= MAX_WHOLE_QUERY_LEN and stripped not in candidates:
-        candidates.append(stripped)
-    return candidates
+    if 1 < len(stripped) <= MAX_WHOLE_QUERY_LEN and stripped not in resolved:
+        resolved[stripped] = alias_repo.resolve(stripped)
+    return list(dict.fromkeys(cid for ids in resolved.values() for cid in ids))
+
+
+def resolve_course_codes(query: str, *, alias_repo: AliasRepository) -> dict[str, list[str]]:
+    """Resolve full codes before numbers, retaining missing codes for plan comparisons.
+    中文：先列完整课号再列裸数字，方案比较还需要未收录的完整课号。"""
+    full: dict[str, list[str]] = {}
+    numbers: dict[str, list[str]] = {}
+    found: set[str] = set()
+    text = query.translate(_NARROW)
+    for m in _ANY_CODE_RE.finditer(text):
+        word, number = m[1], m[2].upper()
+        if len(number) > 4 and number[4].isdigit():
+            continue
+        if word:
+            dept = word.upper()
+            code = f"{dept} {number}"
+            known = alias_repo.has_department(dept)
+            gap = text[m.end(1):m.start(2)]
+            # A suffix like 5800A is never a numeric nickname. 中文：带字母后缀的号码不作数字俗称。
+            exact = word.isupper() or len(number) > 4
+            if known or not gap or (exact and gap == " "):
+                ids = alias_repo.resolve(code)
+                if ids:
+                    full[code] = ids
+                    found.add(number)
+                    continue
+                if exact or not known or dept not in _WORD_DEPARTMENTS:
+                    if not _is_year(number):
+                        full[code] = []
+                    continue
+        # Suppress only later repetitions of a number that actually resolved in full.
+        # 中文：只有前面写全且查到的课，后面再提同一个裸号才跳过。
+        if len(number) == 4 and not _is_year(number) and number not in found:
+            numbers[number] = alias_repo.resolve(number)
+    return full | numbers
 
 
 def course_code_candidates(query: str) -> list[str]:
-    """Full codes and uncovered numbers, in lookup order. 中文：按解析顺序返回完整课号和裸数字。"""
-    candidates: list[str] = []
-    seen: set[str] = set()
-
-    # 1. Full course code patterns
-    # 中文:1. 完整课程代码模式
-    for m in _FULL_CODE_RE.finditer(query):
-        normalized = f"{m.group(1).upper()} {m.group(2).upper()}"
-        if normalized not in seen:
-            seen.add(normalized)
-            candidates.append(normalized)
-
-    # 2. Bare 4-digit numbers (skip if already covered by full-code match)
-    # 中文:2. 裸 4 位数字(如果已被完整代码匹配覆盖,则跳过)
-    for m in _NUMERIC_CODE_RE.finditer(query):
-        num = m.group(0)
-        # Skip if this number was already part of a full-code match
-        # 中文:如果这个数字已经是某个完整代码匹配的一部分,就跳过
-        if any(num in c for c in candidates):
-            continue
-        if num not in seen:
-            seen.add(num)
-            candidates.append(num)
-
-    return candidates
+    """List literal codes then uncovered numbers for links, chat course lists and credit-hour questions.
+    中文：分享链接、聊天课号清单和“算几个学分”的判断都先取完整课号，再取裸数字。"""
+    matches = list(_FULL_CODE_RE.finditer(query))
+    covered = {m.start(2) for m in matches}
+    codes = [f"{m[1]} {m[2]}".upper() for m in matches]
+    codes.extend(m[0] for m in _NUMERIC_CODE_RE.finditer(query) if m.start() not in covered)
+    return list(dict.fromkeys(codes))
 
 
 def resolve_course_ref(
@@ -211,7 +248,7 @@ def resolve_course_ref(
 
     # Tier 0 — raw internal id.
     # 中文:第 0 层 —— 原始内部 id。
-    for candidate in (cleaned, cleaned.lower()):
+    for candidate in (cleaned, cleaned.translate(_NARROW).lower()):
         if course_repo.exists(candidate):
             return [candidate]
 
@@ -220,7 +257,7 @@ def resolve_course_ref(
     # 中文:第 1 层 —— 别名层。先试去分隔符的形式;原始形式作为兜底,
     # 用于那些本身就含连字符的别名。
     for candidate in _ref_candidates(cleaned):
-        ids = normalize_query_to_course_ids(candidate, alias_repo=alias_repo)
+        ids = normalize_query_to_course_ids(candidate, alias_repo=alias_repo, allow_prose=False)
         if ids:
             return ids
     return []
@@ -235,7 +272,8 @@ def ref_course_codes(ref: str) -> list[str]:
 def _ref_candidates(cleaned: str) -> list[str]:
     """Ordered alias-tier probes for a deep-link ref (de-separated first).
     中文:深链 ref 在别名层的候选探测串(去分隔符的形式排在前面)。"""
-    spaced = _REF_SEPARATOR_RE.sub(" ", cleaned).strip()
+    text = cleaned.translate(_NARROW) if any(c.isdigit() for c in cleaned) else cleaned
+    spaced = _REF_SEPARATOR_RE.sub(" ", text).strip()
     return [spaced] if spaced == cleaned else [spaced, cleaned]
 
 
@@ -245,6 +283,8 @@ __all__ = [
     "asks_for_alternatives",
     "course_code_candidates",
     "normalize_query_to_course_ids",
+    "plain_course_codes",
     "ref_course_codes",
+    "resolve_course_codes",
     "resolve_course_ref",
 ]

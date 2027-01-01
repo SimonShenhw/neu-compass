@@ -445,6 +445,7 @@ describe('the shell’s refresh and its note on content from before (R5d)', () =
       true,
       [json(['old']), json({}, 503)],
     ],
+    ['a rate limit after a success', true, [json(['old']), json({}, 429)]],
     [
       'a definite failure after a success',
       false,

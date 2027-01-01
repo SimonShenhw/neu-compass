@@ -55,15 +55,14 @@ A/B 测试候选池大小 —— 对该候选池做交叉编码器前向计算�
 机器上的 p50 延迟瓶颈。"""
 
 RERANKER_REJECT_THRESHOLD = 0.05
-"""Raw bge-reranker sigmoid below which the query has no good match.
-Calibrated by ADR-0016 ROC sweep (was 0.4 in PLAN v2.2 §3.4 spec);
-empirical data on test_set v0.2 showed 0.4 false-rejected ~26% of real
-queries. T=0.05 catches all 4 adversarial AND keeps real R@5 baseline.
+"""Initial cutoff for the maximum raw sigmoid in threshold mode (ADR-0016).
+On test_set v0.2, T=0.05 rejected all 4 adversarial queries and 4 of 38 real
+queries. Capped R@5 fell from 0.621 to 0.555. At T=0.4, 10/38 real queries
+were rejected (26%) and capped R@5 was 0.529.
 
-低于此 bge-reranker 原始 sigmoid 值即判定查询无良好匹配。由 ADR-0016 的
-ROC 扫描校准得出（PLAN v2.2 §3.4 规格原为 0.4）；test_set v0.2 的实测数据
-显示 0.4 会误拒约 26% 的真实查询。T=0.05 既能拦下全部 4 条对抗查询，又能
-保住真实查询的 R@5 基线。"""
+threshold 模式下，原始 sigmoid 最大值低于此值时初判拒答（ADR-0016）。
+test_set v0.2 上，T=0.05 拦下 4/4 道对抗题，误拒 4/38 道真题，封顶 R@5
+从 0.621 降至 0.555。T=0.4 误拒 10/38 道真题（约 26%），封顶 R@5 为 0.529。"""
 
 BLEND_ALPHA = 0.4
 """Z-score blend weight on RRF leg. 0.0 = pure reranker, 1.0 = pure RRF.
@@ -202,14 +201,24 @@ def rerank_with_gate_and_rescue(
     if rescue_fn is not None and (
         gate_fn is None or getattr(gate_fn, "last_p", 1.0) >= settings.rescue_min_probability
     ):
-        rescued = attempt_hyde_rescue(
-            query=query, conn=conn, hybrid=hybrid, reranker=reranker,
-            rescue_fn=rescue_fn, hard_filters=hard_filters,
-            pool_size=pool_size, blend_alpha=blend_alpha, top_k=top_k,
-        )
+        try:
+            rescued = attempt_hyde_rescue(
+                query=query, conn=conn, hybrid=hybrid, reranker=reranker,
+                rescue_fn=rescue_fn, hard_filters=hard_filters,
+                pool_size=pool_size, blend_alpha=blend_alpha, top_k=top_k,
+            )
+        except RescueSkippedError as skipped:
+            # An evaluation run must stop on these reasons, not count a miss.
+            # 中文：评测碰到这几种原因要停下，不能记成一次没找到。
+            return RetrievalDecision([], True, str(skipped), False, meta)
     if rescued is not None:
         return RetrievalDecision(rescued, False, None, True, meta)
     return RetrievalDecision([], True, str(meta["reason"]), False, meta)
+
+
+class RescueSkippedError(Exception):
+    """The question got no second look, so its rejection is no verdict. The message is the reason to report.
+    中文：这个问句没能再看一遍，拒答不算判断。消息就是要报的原因。"""
 
 
 def attempt_hyde_rescue(
@@ -245,12 +254,13 @@ def attempt_hyde_rescue(
         查询重新打分，因此返回的排序依旧反映用户实际问的是什么。
 
     Rejection is disabled on the retry on purpose: the LLM verdict replaced
-    the evidence gate as the answerability judgment. Any failure (LLM error,
-    empty retrieval) degrades to None — never breaks the original response.
+    the evidence gate as the answerability judgment. An empty retrieval gives
+    None too. A failure, or no model call left today, raises RescueSkippedError:
+    the caller keeps the rejection and reports the reason.
 
     重试时故意关闭拒答：LLM 的判决已经取代证据门成为"能不能回答"的判断
-    依据。任何失败（LLM 出错、检索为空）都会降级为 None —— 绝不会打断
-    原本的响应。
+    依据。检索为空也返回 None。出了错，或者当天的模型次数用完，抛
+    RescueSkippedError：调用方保留拒答，写明原因。
     """
     from rag.rejection import query_has_code_pattern  # noqa: PLC0415
     from rag.reranker import rerank_blend_with_rejection  # noqa: PLC0415
@@ -268,13 +278,11 @@ def attempt_hyde_rescue(
 
     # ONE try over the whole rescue (LLM + retry retrieval + rerank): the
     # caller already has a valid rejected response in hand — a transient
-    # inference/DB error during this OPTIONAL second chance must degrade to
-    # None, never 500 the request. (Previously only the LLM call was
-    # guarded, contradicting this function's documented contract.)
+    # inference/DB error during this OPTIONAL second chance must leave that
+    # response standing, never 500 the request.
     # 中文：整个救援过程（LLM + 重试检索 + 重排）只包一层 try：调用方手上
     # 已经有一个合法的拒答响应 —— 这次可选的"第二次机会"里若发生瞬时性
-    # 推理/DB 错误，必须降级为 None，绝不能让请求 500。（此前只对 LLM 调用
-    # 加了保护，与本函数文档承诺的契约相矛盾。）
+    # 推理/DB 错误，那个响应必须照样给出去，绝不能让请求 500。
     try:
         expansion = rescue_fn(query)
         if expansion is None:
@@ -299,7 +307,7 @@ def attempt_hyde_rescue(
         # Today's model places are used up (batch T): the original rejection stands, and this is not a verdict.
         # 中文：今天的模型名额用完了（T 批）：保留原来的拒答；这不是模型的判断。
         log.info("rescue.skipped", reason="model_daily_limit")
-        return None
+        raise RescueSkippedError("model_daily_limit") from None
     except Exception as e:  # noqa: BLE001 — rescue must never 500 a request / 救援绝不能让请求 500
         # Types, kind and status only: a GeminiError message carries upstream text. Other errors
         # (database, reranker) also record where they were raised.
@@ -307,7 +315,7 @@ def attempt_hyde_rescue(
         # reranker）另外记录发生的位置。
         where = {} if isinstance(e, GeminiError) else {"frames": error_frames(e)}
         log.warning("rescue.failed", **error_log_fields(e), **where)
-        return None
+        raise RescueSkippedError("rescue_failed") from None
     if not blended:
         return None
     log.info("rescue.accepted", **query_fields(query), count=len(blended))

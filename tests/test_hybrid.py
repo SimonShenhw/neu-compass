@@ -407,6 +407,19 @@ def test_an_empty_filter_blocks_even_an_exact_keyword_match(hybrid_setup):
     assert hybrid.last_diagnostics == {"vec_top": 0.0, "bm25_top": 0.0}
 
 
+def test_the_rejection_gate_is_given_the_best_keyword_score(hybrid_setup):
+    """Not the weakest course's: that would turn away an exact jargon match.
+    中文：不能拿最差那门的分去判，不然术语对得一字不差也会被当成没有。"""
+    repo, corpus, _ = hybrid_setup
+    query = "graph algorithms shortest paths neural"
+    scores = [score for _, score in corpus.search(query)]
+    assert len(scores) == 2 and scores[0] > scores[1]
+    hybrid = HybridRetriever(vector_retriever=_FakeVecRetrieverWithIds(repo, ["c-ml"]),
+                             bm25_corpus=corpus, course_repo=repo)
+    hybrid.search(query)
+    assert hybrid.last_diagnostics["bm25_top"] == scores[0]
+
+
 def test_keyword_search_replaces_a_stale_first_match_without_vector_hits(hybrid_setup):
     repo, _, _ = hybrid_setup
     corpus = BM25Corpus({"gone": "graph", "c-algo": "graph", "c-ml": "neural"})

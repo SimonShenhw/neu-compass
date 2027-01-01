@@ -35,6 +35,9 @@ from scrapers._base import create_client  # noqa: E402
 from scrapers.neu_catalog import fetch_dept, list_dept_slugs  # noqa: E402
 
 DEFAULT_OUT_DIR = Path(settings.sqlite_path).resolve().parent / "raw" / "neu_catalog"
+# Departments whose page really lists no course (2026-05-03). On any other page that means a notice in its place.
+# 中文：这几个院系的页面真的一门课都没有（2026-05-03 抓的）。别的页面没有课，多半是换成了通知页。
+NO_COURSES = frozenset({"abrb", "abrd", "abrh", "abrs", "abru", "eslg", "hsty", "smfa"})
 
 
 def main() -> int:
@@ -63,7 +66,14 @@ def main() -> int:
             slugs = [args.dept.lower().strip("/")]
         else:
             print("=> fetching dept index ...")
-            slugs = list_dept_slugs(client=client)
+            try:
+                slugs = list_dept_slugs(client=client)
+                if not slugs:
+                    raise ValueError("no departments on the index page")
+            except Exception as exc:
+                print(f"ERROR fetching department index: {exc!r}", file=sys.stderr)
+                print("网络中断时，等连接恢复后重跑原命令。", file=sys.stderr)
+                return 1
         print(f"=> {len(slugs)} dept(s) to process")
 
         if args.limit is not None:
@@ -71,25 +81,36 @@ def main() -> int:
             print(f"   (limited to first {len(slugs)})")
 
         total_courses = 0
+        failed = []
         for i, slug in enumerate(slugs, 1):
             out_path = args.out / f"{slug}.jsonl"
-            if out_path.exists() and not args.overwrite:
+            # An empty file is a fetch cut off halfway, or an earlier run that took a notice for the page.
+            # 中文：空文件是抓到一半断了，或者以前把通知页当成了院系页。
+            has_courses = out_path.exists() and bool(out_path.read_text(encoding="utf-8").strip())
+            if not args.overwrite and (has_courses or out_path.exists() and slug in NO_COURSES):
                 print(f"  [{i}/{len(slugs)}] {slug}: skip (exists, use --overwrite to refresh)")
                 continue
             try:
                 entries = fetch_dept(slug, client=client)
+                if not entries and (has_courses or slug not in NO_COURSES):
+                    raise ValueError("no courses on the page")
             except Exception as e:
+                failed.append(slug)
                 print(f"  [{i}/{len(slugs)}] {slug}: ERROR {e!r}")
                 continue
-            with out_path.open("w", encoding="utf-8") as f:
-                for entry in entries:
-                    f.write(entry.model_dump_json() + "\n")
+            out_path.write_text("".join(entry.model_dump_json() + "\n" for entry in entries), encoding="utf-8")
             total_courses += len(entries)
             print(f"  [{i}/{len(slugs)}] {slug}: {len(entries):>3} courses → {out_path.name}")
 
             if i < len(slugs):
                 time.sleep(args.rate_limit_sec)
 
+    if failed:
+        print("请核对下列院系。断网后重跑原命令即可，默认跳过已保存的文件。"
+              "若确认只剩永久失效的链接，可继续将已抓到的课程入库。", file=sys.stderr)
+        print(f"=> saved {total_courses} courses. Failed departments ({len(failed)}): "
+              f"{', '.join(failed)}", file=sys.stderr)
+        return 1
     print(f"=> done. {total_courses} courses across {len(slugs)} dept(s).")
     return 0
 

@@ -524,3 +524,23 @@ def test_l4_invalid_tokens_are_still_reported_once_without_the_period():
     assert parse_course_codes("neu-cs-6130.") == ([], ["neu-cs-6130"])
     assert parse_course_codes("CS 5800 XYZ.") == (["CS 5800"], ["XYZ"])
     assert parse_course_codes("CS 5800 .") == (["CS 5800"], [])
+
+
+def test_a_matching_number_from_another_subject_cannot_fill_a_range():
+    pool = node("select", min_credits=8, course_ranges=[{"start": "CS 5100", "end": "CS 5999"}])
+    result = evaluate(pool, [course("CS 5999"), course("DS 5999")])
+    assert result.root.status == "missing"
+    assert result.root.possible == ["CS 5999"]
+    assert result.unplaced == ["DS 5999"]
+
+
+@pytest.mark.parametrize("credits, status", [(3, "unknown"), (4, "met")])
+def test_splitting_shared_courses_must_preserve_both_count_and_credits(credits, status):
+    # Giving CS 5002 to Theory leaves two courses, but they must still total eight credits.
+    # 中文：把 CS 5002 给理论组后还剩两门，但两门加起来也得够八学分。
+    breadth = node("select", label="Breadth", min_courses=2, min_credits=8,
+                   course_codes=["CS 5001", "CS 5002", "CS 5003"])
+    theory = node("select", label="Theory", min_courses=1, course_codes=["CS 5002"])
+    rule = node("all_of", children=[breadth, theory])
+    result = evaluate(rule, [course(), course("CS 5002"), course("CS 5003", credits)])
+    assert [child.status for child in result.root.children] == [status, status]

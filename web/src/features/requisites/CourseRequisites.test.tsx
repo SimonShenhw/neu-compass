@@ -127,6 +127,24 @@ it('the plan selector and the chosen plan’s line name its direction', async ()
   await choose(PLAN_LABEL, label);
   expect(screen.getByText(label, { selector: 'p' })).toBeVisible();
 });
+it('clearing the linked plan removes its requirements and source but keeps the year', async () => {
+  render(<CourseRequisites {...props()} />);
+  await choose(YEAR_LABEL, year('2026-2027'));
+  await programDisclosure();
+  await choose(PLAN_LABEL, selectedPlan());
+  const source = () => screen.queryByRole('link', { name: '官方培养方案来源' });
+  expect(source()).toBeVisible();
+  await choose(PLAN_LABEL, PLAN_EMPTY);
+  expect(
+    screen.getByRole('combobox', {
+      name: (name) => name.startsWith(PLAN_LABEL),
+    }),
+  ).toHaveTextContent(PLAN_EMPTY);
+  expect(source()).toBeNull();
+  expect(screen.queryByText(/完整关联方案片段/)).toBeNull();
+  expect(screen.getByRole('heading', { name: '先修课' })).toBeVisible();
+});
+
 it('removed year and plan choices do not resurrect when data returns', async () => {
   const input = props();
   const { rerender } = render(<CourseRequisites {...input} />);

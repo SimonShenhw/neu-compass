@@ -224,7 +224,10 @@ def collect_features(args) -> list[dict]:
     from db.repository import CourseRepository  # noqa: PLC0415
     from rag.hybrid import BM25Corpus, HybridRetriever  # noqa: PLC0415
     from rag.index import FaissIndex  # noqa: PLC0415
-    from rag.query_normalizer import normalize_query_to_course_ids  # noqa: PLC0415
+    from rag.query_normalizer import (  # noqa: PLC0415
+        normalize_query_to_course_ids,
+        plain_course_codes,
+    )
     from rag.rejection import (  # noqa: PLC0415
         query_has_code_pattern,
         query_is_cjk_dominant,
@@ -240,7 +243,7 @@ def collect_features(args) -> list[dict]:
         print("ERROR: reranker disabled — gate calibration is meaningless")
         sys.exit(1)
 
-    index = FaissIndex.load(settings.faiss_index_path)
+    index = FaissIndex.load(settings.faiss_index_path, expected_model=settings.embedding_model, verify_checksums=True)
     conn = connect(settings.sqlite_path)
     try:
         alias_repo = AliasRepository(conn)
@@ -299,7 +302,7 @@ def collect_features(args) -> list[dict]:
                 "max_sigmoid": float(max(sigmoids)),
                 "bm25_top": float(diag.get("bm25_top", 0.0)),
                 "vec_top": float(diag.get("vec_top", 0.0)),
-                "code_miss": bool(query_has_code_pattern(q)),
+                "code_miss": bool(query_has_code_pattern(plain_course_codes(q, alias_repo=alias_repo))),
                 "cjk": bool(query_is_cjk_dominant(q)),
             })
             if (i + 1) % 10 == 0:
@@ -355,14 +358,15 @@ def fit_logreg(
 
 
 def auc(scores: np.ndarray, y: np.ndarray) -> float:
-    """Rank-based AUC (Mann-Whitney)."""
-    order = np.argsort(scores)
-    ranks = np.empty_like(order, dtype=np.float64)
-    ranks[order] = np.arange(1, len(scores) + 1)
+    """Mann-Whitney AUC with half credit for equal scores."""
     pos = y == 1
     n_pos, n_neg = int(pos.sum()), int((~pos).sum())
     if n_pos == 0 or n_neg == 0:
         return float("nan")
+    _, groups, counts = np.unique(scores, return_inverse=True, return_counts=True)
+    # Cumulative counts give the last one-based rank in each tied group.
+    midranks = np.cumsum(counts) - (counts - 1) / 2
+    ranks = midranks[groups]
     return float((ranks[pos].sum() - n_pos * (n_pos + 1) / 2) / (n_pos * n_neg))
 
 

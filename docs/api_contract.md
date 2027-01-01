@@ -69,7 +69,7 @@ Auth model: anonymous for `/health`, `/ready`, `/search`, `/course/{id}` (and it
 Process liveness; no state inspection.
 
 ```bash
-curl -s https://compass.<zone>.com/api/health
+curl -s https://api.<zone>/health
 ```
 
 ```json
@@ -87,7 +87,7 @@ Returns once the lifespan startup hook finished: FAISS loaded, BM25 corpus
 built, **and both models warmed** (bge-m3 ~70s, bge-reranker-v2-m3 ~30s).
 
 ```bash
-curl -s https://compass.<zone>.com/api/ready
+curl -s https://api.<zone>/ready
 ```
 
 ```json
@@ -98,7 +98,7 @@ curl -s https://compass.<zone>.com/api/ready
 }
 ```
 
-While warming (typical 70-100s after process start):
+While warming (typical 70-100s after process start), HTTP **503**:
 
 ```json
 {
@@ -146,7 +146,7 @@ try aliases, then hybrid retrieval and reranking. Both endpoints use the same co
 ### Request
 
 ```bash
-curl -s -X POST https://compass.<zone>.com/api/search \
+curl -s -X POST https://api.<zone>/search \
   -H "Content-Type: application/json" \
   -d '{
     "query": "graph algorithms BFS shortest paths",
@@ -162,10 +162,10 @@ curl -s -X POST https://compass.<zone>.com/api/search \
 |----------------|------------------|----------|--------------------------------------------|
 | `query`        | string           | yes      | 1–500 chars                                |
 | `k`            | int              | no       | 1–50, default 10                           |
-| `term`         | string \| null   | no       | e.g. `"Spring 2026"`                       |
+| `term`         | string \| null   | no       | ≤64 chars, e.g. `"Spring 2026"`             |
 | `credits`      | int \| null      | no       | 0–12                                       |
-| `delivery_mode`| string \| null   | no       | one of `in_person` / `online` / `hybrid` / `async` |
-| `professor`    | string \| null   | no       | substring filter                           |
+| `delivery_mode`| string \| null   | no       | ≤32 chars, one of `in_person` / `online` / `hybrid` / `async` |
+| `professor`    | string \| null   | no       | ≤128 chars, substring filter              |
 | `program_id` | string or null | no | Current page selection, 1–64 characters |
 | `plan` | PlanSelection or null | no | Requires the matching `program_id` |
 | `scope_choices` | ScopeChoice[] | no | Ordered clicks for this question, default `[]`, at most 64 |
@@ -247,7 +247,9 @@ Search JSON and chat `meta` omit unused extensions. In particular, the schema pe
 for `scope`, `plan_context`, `scope.program_id` and `scope.missing_plan_for`, but the server
 omits these fields when unused. Empty scope lists and empty notices are omitted too. Search
 always sends `rejection_reason` even though the schema allows omission. Its value is null
-unless results were rejected. Chat sends that field only on rejection.
+unless results were rejected. Chat sends that field only on rejection. `model_daily_limit` and
+`rescue_failed` there mean that the question did not get its second look, because no model call was
+left today or because the look failed: no verdict on the question, and an evaluation run stops on them.
 Both the search response and each hit use `matched_via="program"` for plan or legacy
 curriculum hits and `"department"` for a nonempty reference list. Chat uses the same tags in meta.
 
@@ -343,7 +345,9 @@ feedback consent rules, without generation, expansion or model budget use.
 }
 ```
 
-Triggered when `max(raw bge-reranker sigmoid) < 0.05`. Frontend should render
+With `REJECTION_MODE=threshold` (the code default) it is triggered when
+`max(raw bge-reranker sigmoid) < 0.05`; production (`docker-compose.yml`) runs the calibrated gate
+(ADR-0018, `rag/rejection.py`), whose reason starts with `calibrated_gate p_answerable=`. Frontend should render
 a "no good match — try rewording" affordance, not the empty-list state.
 
 **Empty** (`matched_via='empty'`):
@@ -375,7 +379,7 @@ Course detail includes soft fields with their `evidence_snippets` when present.
 `instructor_contact` is either `null` or an object containing only `name`.
 
 ```bash
-curl -s https://compass.<zone>.com/api/course/neu-cs-5800
+curl -s https://api.<zone>/course/neu-cs-5800
 ```
 
 See `CourseDetailOut` in `api/models.py` for the response schema.
@@ -388,27 +392,29 @@ See `CourseDetailOut` in `api/models.py` for the response schema.
   "term": "Spring 2026",
   "credits": 4,
   "delivery_mode": "in_person",
-  "professor": "...",
-  "raw_text": "...",
+  "professor": ["..."],
   "workload_hours_per_week": 12,
-  "difficulty_score": 4.2,
-  "skill_tags": ["algorithms", "data structures"],
-  "career_relevance": ["software engineer", "quant"],
+  "difficulty_score": null,
+  "skill_tags": [],
+  "career_relevance": [],
   "controversial_signals": [],
   "evidence_snippets": [
     {
       "field": "workload_hours_per_week",
-      "source": "RMP review",
-      "quote": "Expect 12-15 hours weekly..."
+      "value": 12,
+      "source_id": "rmp_review_98765",
+      "quote": "Expect 12-15 hours weekly...",
+      "confidence": 0.8
     }
   ],
-  "schema_version": "1.1",
-  "status": "indexed"
+  "schema_version": "1.1"
 }
 ```
 
 Soft fields are empty `[]` / `null` for synthetic seed courses. Co-op data is
-NOT mixed in here — call `GET /coop?course_id=...` separately.
+NOT mixed in here — call `GET /coop` separately (it takes no `course_id` parameter) and filter on
+`related_courses`: course codes as contributors typed them (`CS 5800`), or course IDs in curated
+records, so match both.
 
 ### Error responses
 
@@ -426,7 +432,7 @@ contributors share the same (company, role, coop_term) after that review. See
 ### Request
 
 ```bash
-curl -s -X POST https://compass.<zone>.com/api/coop \
+curl -s -X POST https://api.<zone>/coop \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer <session_token>" \
   -d '{
@@ -449,7 +455,7 @@ curl -s -X POST https://compass.<zone>.com/api/coop \
 | `coop_term`          | string   | no       | ≤40 chars, trimmed ("Spring 2025") |
 | `industry`           | enum     | no       | `quant_fintech` / `big_tech` / etc |
 | `duration_months`    | int      | no       | 1–8                                |
-| `related_courses`    | list[str]| no       | ≤20 course_ids (≤32 chars, trimmed)|
+| `related_courses`    | list[str]| no       | ≤20 course codes or IDs (≤32 chars, trimmed); the web form asks for codes |
 | `interview_summary`  | string   | no       | ≤10000 chars                       |
 | `technical_questions`| string   | no       | ≤10000 chars                       |
 | `salary_range_usd`   | string   | no       | free-form ("$8k/mo")               |
@@ -512,10 +518,10 @@ unlock with the caller's contributions (give-to-get, PLAN §6.4).
 
 ```bash
 # Anonymous: the detail fields are null
-curl -s https://compass.<zone>.com/api/coop
+curl -s https://api.<zone>/coop
 
 # Signed in: fields unlock with contribution_count
-curl -s https://compass.<zone>.com/api/coop \
+curl -s https://api.<zone>/coop \
   -H "Authorization: Bearer <session_token>"
 ```
 
@@ -552,7 +558,7 @@ Streamed grounded course advisor. Returns `application/x-ndjson`.
 ### Request
 
 ```bash
-curl -N -X POST https://compass.<zone>.com/api/chat \
+curl -N -X POST https://api.<zone>/chat \
   -H "Content-Type: application/json" \
   -d '{
     "query": "what is a good first ML class for someone with Python but no calculus",
@@ -563,7 +569,10 @@ curl -N -X POST https://compass.<zone>.com/api/chat \
 
 Chat uses the [shared scope fields and retry rules](#question-scope-shared-by-search-and-chat)
 including `program_id`, `plan` and `scope_choices`. Chat defaults to k=5, with a maximum of 20.
-It also accepts `history`, `context_course_ids` and `allow_feedback_capture`.
+The same filter limits apply as for search. Chat also accepts `history` (up to 12 turns of 1–4000 characters each),
+`context_course_ids` (up to 10 IDs of at most 200 characters each) and `allow_feedback_capture`.
+Overlong strings and unpaired surrogates return 422 (`invalid_input`) on both routes.
+The v4 prompt omits C0 controls other than tabs and line feeds from the query and history.
 
 ### Wire format
 
@@ -595,7 +604,7 @@ One JSON object per line. Order of object types:
    ```
    `error_type` is one of:
    - `upstream_error`: the Gemini call or stream failed;
-   - `no_answer`: Gemini returned no text (a safety block or an empty
+   - `no_answer`: Gemini returned no text or only blanks (a safety block or an empty
      completion), so asking the same way again rarely helps;
    - `internal_error`: anything else;
    - `daily_limit` follows meta instead of answer tokens. Courses already found are still listed; a question whose
@@ -612,19 +621,26 @@ One JSON object per line. Order of object types:
    answer; it never carries the exception message, which can hold upstream URLs
    or request/response bodies. The server log line (`chat.stream_failed` /
    `chat.stream_unhandled`) carries the same `request_id` as the response's
-   `x-request-id` header. It records only:
-   - the exception types and the Gemini error kind;
-   - the upstream HTTP status and status name (e.g. `RESOURCE_EXHAUSTED`);
-   - how many model tokens had been sent (the server paragraph also leaves first-token timing unchanged);
-   - for an unexpected error, where it was raised (file:line function).
+   `x-request-id` header. Failure details are limited to the following fields.
+   - Exception types, Gemini error kind and finish reason when available
+   - Upstream HTTP status and status name (e.g. `RESOURCE_EXHAUSTED`)
+   - Number of model tokens sent (the server paragraph also leaves first-token timing unchanged)
+   - Location of an unexpected error (file:line function)
 
-4. **Last unless interrupted — done**:
+4. **Last when present — done**:
    ```json
    {"type": "done"}
    ```
-   With `feedback` (`{"answer_id", "answer_sha256", "feedback_token"}`, the receipt for `POST /feedback`) only when
-   answer feedback is on, the request allowed saving (`allow_feedback_capture`), and the complete, non-empty answer
-   was stored; never in meta.
+   The server sends `done` after a complete answer or after an `error` event. Only a complete,
+   non-empty answer can carry a `feedback` receipt for `POST /feedback` in `done`. The receipt
+   contains `answer_id`, `answer_sha256` and `feedback_token` and requires feedback to be enabled,
+   permission to save (`allow_feedback_capture`) and successful storage. It never appears in `meta`.
+
+   If the model produces text but leaves the answer incomplete (for example, `MAX_TOKENS`),
+   the stream ends after the last `token` **without `error` or `done`**. The server skips answer
+   storage and issues no receipt. On EOF without either event, keep the partial text and warn
+   the reader. The web client labels this `incomplete_stream` locally. The same value appears
+   in `chat.timing.error_type` for model truncation and is never sent as a wire error.
 
 Hybrid chat and search share reranking, rejection and retry filters. Chat meta can also
 include [scope, notices and plan context](#scope-fields-on-successful-responses).
@@ -651,11 +667,11 @@ at once. Waiting for a place is asynchronous and lasts at most five seconds.
 ### Request
 
 ```bash
-curl -s -X POST https://compass.<zone>.com/api/auth/callback \
+curl -s -X POST https://api.<zone>/auth/callback \
   -H "Content-Type: application/json" \
   -d '{
     "code": "4/0AfJohXm...",
-    "redirect_uri": "https://compass.<zone>.com/oauth/callback"
+    "redirect_uri": "https://compass.<zone>/"
   }'
 ```
 
@@ -701,7 +717,7 @@ the browser into an account of its choosing.
     is rejected)
 
   The body (R2b) is `{"detail": "<fixed text>", "error_type": "unauthorized",
-  "status_code": 401, "reason": "<reason>"}`, where `reason` is one of the seven
+  "status_code": 401, "reason": "<reason>"}`, where `reason` is one of the eight
   stable reasons under *Safe error exits* below, so the web front end can say a
   wrong domain (`domain_not_allowed`) and an unverified email
   (`email_unverified`) apart without reading `detail`. An `OAuthError` raised
@@ -908,7 +924,8 @@ For the new web front end, which calls `api.<zone>` from `compass.<zone>` (the s
   kind such as `Basic …`, is a 401 except on the public search/chat quota path, and the cookie is not looked at).
   An empty header counts as none. Without it, the cookie
   `__Host-nc_api_session` from the cookie mode of `/auth/callback`. A cookie that no longer works (bad, expired,
-  account gone) counts as anonymous on public routes; `GET /auth/me` answers 401 and expires it. The 401 `detail`
+  account gone) counts as anonymous on public routes (the question quotas look at the session alone, not at
+  whether the account still exists); `GET /auth/me` answers 401 and expires it. The 401 `detail`
   texts for a missing or failed session predate the cookie and are kept for existing clients: `Unknown user.`,
   `Missing bearer token.` and `Invalid or expired session token. Log in again.`; `POST /coop` has its own two,
   `Unknown user. Log in again.` and
@@ -950,9 +967,11 @@ mapped (502 `upstream_error`, 503 `service_unavailable`). The default 429 is `ra
 The request guard and Google exchange queue use the specific errors listed above.
 On every route (a CORS preflight is answered before it), a body over the route's limit gets **413**
 `{"detail": "Request body is too large.", "error_type": "payload_too_large", "status_code": 413}` with
-`Cache-Control: no-store`, as soon as the declared length or the bytes received exceed the limit: 1 MiB (1,048,576
-bytes) for `/search` and `/chat`, 512 KiB for `POST /coop`, 128 KiB for everything else.
-A **422** `detail` names at most ten errors, 200 characters each, and then says how many more there are.
+`Cache-Control: no-store` as soon as the declared length or the bytes received exceed the limit.
+The limit depends on the path after removing trailing slashes, regardless of method.
+It is 1 MiB for `/search` and `/chat`, 512 KiB for `/coop` and 128 KiB for all other paths.
+Validation **422** `detail` lists up to ten errors and the count of any others.
+Each message body is limited to 200 characters, excluding the field prefix.
 No request ID is added to the body. An inbound `x-request-id` is retained only if it
 matches `[A-Za-z0-9._-]{1,64}`, otherwise a UUID4 replaces it in the response header
 and request log context.
@@ -960,11 +979,12 @@ and request log context.
 - Uncaught 500 detail: `Internal server error. Check API logs by x-request-id.`
 - A missing course or program in a path gives `Course not found` or `program_id not found`.
   An unknown `program_id` in a chat or search request gives `Selected program_id not found`.
-  The supplied ID is omitted. Invalid delivery modes give `Invalid delivery_mode` without the value.
+  The supplied ID is omitted. Delivery modes that pass string validation but fail the enum check give
+  `Invalid delivery_mode` without the value.
 - OAuth refusal remains 401, including Google network errors. Fixed text is selected
-  from seven reasons: `token_exchange_rejected`, `token_endpoint_unreachable`,
+  from eight reasons: `token_exchange_rejected`, `token_endpoint_unreachable`,
   `missing_id_token`, `id_token_invalid`, `claims_invalid`, `email_unverified`,
-  `domain_not_allowed`. Google descriptions, tokens and email addresses are not returned.
+  `domain_not_allowed`, `email_linked_to_other_account`. Google descriptions, tokens and email addresses are not returned.
   Status changes: malformed Google responses that used to raise an uncaught 500 are now
   this 401 — a 200 body that is not JSON or not a JSON object, a 4xx JSON body that is not
   an object, and a non-string email claim.
@@ -997,8 +1017,9 @@ domain and the contribution count.) Exceptions after response headers are sent c
 500 body: they are logged once as a safe `unhandled_exception`, but uvicorn's own
 `Exception in ASGI application` traceback (its handler bypasses the root filter) still
 prints the message. `/chat` builds its first (meta) line before the response starts and
-turns model-stream errors into stream error events, so no production path is known to
-reach this. Python `warnings` also print full text. No general PII-free logging
+handles model failures inside the stream, so no production path is known to reach this.
+It emits an `error` for upstream exceptions and ends the stream without a final event for
+a truncated model answer. Python `warnings` also print full text. No general PII-free logging
 claim is made.
 
 ## Frontend touch-points (for Andy)
@@ -1011,7 +1032,7 @@ When the contract above is unambiguous, here are the recommended bindings:
 | "Show more like this"      | `POST /search` again    | mutate query, no in-page filter      |
 | Course detail panel        | `GET /course/{id}`      | navigation from any hit              |
 | Evidence bubble click      | (read from `/course`)   | source quote + field is in `evidence_snippets` |
-| Co-op tab on course page   | `GET /coop?…`           | tier-aware; degraded for anonymous   |
+| Co-op tab on course page   | `GET /coop`             | filter on `related_courses`; tier-aware; degraded for anonymous   |
 | Submit Co-op modal         | `POST /coop`            | requires the Bearer token (ADR-0021) or the session cookie (R2a) |
 | "Ask the advisor" chat     | `POST /chat`            | NDJSON; render meta first, then stream tokens |
 | Login button               | redirect → Google OAuth | callback → `POST /auth/callback`     |

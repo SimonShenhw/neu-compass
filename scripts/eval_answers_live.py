@@ -735,8 +735,17 @@ def rescore(results: Path, report: dict | None = None, *, out: Path) -> dict:
     report["checker_version_after"] = report["checker_version"]
     report.setdefault("evidence_layer", "legacy_unknown")
     for record in report["records"]:
-        if "answer" in record:
-            record["checks"] = check_answer(record["answer"], context_from_json(record["context"]))
+        if "answer" not in record:
+            continue
+        if not record["answer"].strip():
+            # Normalize legacy blanks to failed calls, also on a second rescore.
+            del record["answer"]
+            record.pop("checks", None)
+            if "error" not in record:
+                record["error"] = "blank answer"
+                report["errors"] += 1
+            continue
+        record["checks"] = check_answer(record["answer"], context_from_json(record["context"]))
     report["rescored_utc"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     out.mkdir(parents=True, exist_ok=False)
     write_report(out, report)
@@ -823,11 +832,17 @@ def prepare(questions: list[dict], payloads: dict[str, dict], *, plans: dict[str
             for question in questions]
 
 
+def _check_output_dir(out: Path) -> None:
+    if out.exists() and (not out.is_dir() or any(out.iterdir())):
+        raise FileExistsError(f"--out {out} is in use; choose a new or empty directory")
+
+
 def save_prompts(out: Path, cases: list[tuple[dict, str, object]]) -> None:
     """Create the output folders and write every prompt and context, before the first model call.
     中文：建好输出目录并写出全部提示词和上下文，在第一次调用模型之前。"""
+    _check_output_dir(out)
     for name in ("answers", "prompts"):
-        (out / name).mkdir(parents=True, exist_ok=True)
+        (out / name).mkdir(parents=True, exist_ok=False)
     for question, prompt, context in cases:
         (out / "prompts" / f"{question['qid']}.txt").write_text(prompt, encoding="utf-8")
         (out / "prompts" / f"{question['qid']}.context.json").write_text(
@@ -872,6 +887,8 @@ def _run_cases(cases, *, out: Path, runs: int, max_calls: int, stream_fn, secret
             try:
                 stream = stream_fn(prompt)
                 answer = "".join(stream)
+                if not answer.strip():
+                    raise ValueError("blank answer")
             except Exception as exc:  # noqa: BLE001 - recorded, never raised with the key in it
                 record["error"] = redact(f"{type(exc).__name__}: {exc}", secret)[:500]
                 records.append(record)
@@ -906,7 +923,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--api-base", help="live API base URL (GET /course/{id}, and GET /programs/{program_id} "
                                            "with --plan-questions)")
-    parser.add_argument("--out", type=Path, help="output directory (created)")
+    parser.add_argument("--out", type=Path, help="new or empty output directory (new only for --rescore)")
     parser.add_argument("--rescore", type=Path, metavar="RESULTS_JSON",
                         help="re-check the answers saved in a previous results.json; no API or model calls")
     parser.add_argument("--eval-run", default=f"answer-eval-{datetime.now(timezone.utc):%Y%m%d}",
@@ -952,6 +969,7 @@ def main(argv: list[str] | None = None) -> int:
 
     headers = {"X-Eval-Run": args.eval_run, "User-Agent": "neu-compass-answer-eval/1"}
     try:
+        _check_output_dir(args.out)
         # The two groups never mix, and a question that does not fit the flag is a setup error found here,
         # before any request. 中文：两组绝不混在一起；和这个标记对不上的问题在这里就是准备阶段的错误，在任何请求之前。
         questions = (validate_questions(json.loads(args.questions.read_text(encoding="utf-8")),

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import guest from '../fixtures/coop/list-guest.json';
 import member1 from '../fixtures/coop/list-member-1.json';
 import member2 from '../fixtures/coop/list-member-2.json';
+import duplicate from '../fixtures/coop/upload-duplicate-pending.json';
 import pending from '../fixtures/coop/upload-pending.json';
 import { asked, fakeApi, json } from '../test/fakeApi';
 import { expectTimeout } from '../test/timeouts';
@@ -39,9 +40,15 @@ describe('the Co-op list', () => {
   it('keeps only the fields the page knows, and reads a missing nullable field as null', () => {
     const rest: Record<string, unknown> = { ...row, extra: 'x' };
     delete rest.coop_term;
+    delete rest.duration_months;
     delete rest.salary_range_usd;
     const [parsed] = parseCoopList([rest]);
-    expect(parsed).toEqual({ ...row, coop_term: null, salary_range_usd: null });
+    expect(parsed).toEqual({
+      ...row,
+      coop_term: null,
+      duration_months: null,
+      salary_range_usd: null,
+    });
     expect(parsed).not.toHaveProperty('extra');
   });
 
@@ -187,6 +194,18 @@ describe('an upload', () => {
     });
     expect(api.calls[0]!.body).toEqual(request);
     await expectTimeout(() => uploadCoop(request), 'slow');
+  });
+
+  it('sends the new details but reports when the original submission was kept', async () => {
+    const api = fakeApi(() => json(duplicate.body, 201));
+    const edited: CoopUploadRequest = {
+      ...duplicate.request.body,
+      industry: 'quant_fintech',
+      technical_questions: 'SQL joins',
+      salary_range_usd: '$35/hr',
+    };
+    expect(await uploadCoop(edited)).toEqual(duplicate.body);
+    expect(api.calls.map((call) => call.body)).toEqual([edited]);
   });
 
   it('whose 201 the page cannot read is an unreadable answer', async () => {

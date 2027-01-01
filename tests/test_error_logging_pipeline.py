@@ -10,6 +10,8 @@ test_api_chat.py and test_api_errors.py see structlog calls only.
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 from collections.abc import Callable, Iterator
 
@@ -18,6 +20,7 @@ from fastapi.testclient import TestClient
 
 from api.dependencies import get_chat_stream_fn
 from api.logging import configure_logging
+from api.session_cookie import COOKIE_NAME
 from llm.gemini_client import GeminiError
 
 # Placeholder upstream text: a credential-like value, a URL and a request body.
@@ -73,6 +76,67 @@ def test_chat_failure_text_is_in_no_log_line_and_the_line_has_the_request_id(
         r = api_client.post("/chat", json={"query": "x"})
     assert r.headers["x-request-id"] in _logged_once(caplog, event)
     _assert_nowhere(caplog, r.text)
+
+
+PRIVATE = ("synthetic-question-491", "reader491@example.test", "cookie491", "bearer491")
+HEADERS = {"Cookie": f"{COOKIE_NAME}={PRIVATE[2]}", "Authorization": f"Bearer {PRIVATE[3]}"}
+QUESTION = {"query": PRIVATE[0], "history": [{"role": "user", "content": PRIVATE[1]}]}
+
+
+@pytest.mark.parametrize("stage", ["complete", "first", "partial"])
+def test_chat_keeps_the_question_history_and_credentials_out_of_diagnostics(
+    api_client, real_logging, caplog, stage,
+):
+    def stream(prompt):
+        if stage != "first":
+            yield "answer"
+        if stage != "complete":
+            raise RuntimeError(" ".join(PRIVATE) + " /private/db.py SELECT * FROM courses")
+
+    api_client.app.dependency_overrides[get_chat_stream_fn] = lambda: stream
+    with caplog.at_level(logging.INFO):
+        response = api_client.post("/chat", json=QUESTION, headers=HEADERS)
+    events = [json.loads(line) for line in response.text.splitlines()]
+    assert response.status_code == 200 and events[-1]["type"] == "done"
+    errors = [e for e in events if e["type"] == "error"]
+    assert len(errors) == int(stage != "complete")
+    assert response.headers["x-request-id"] in _logged_once(caplog, "chat.timing")
+    for part in (*PRIVATE, "/private/", "SELECT", "Traceback"):
+        assert part not in caplog.text and part not in response.text
+
+
+async def test_a_reader_disconnect_after_one_token_leaves_no_private_log_text(
+    api_client, real_logging, caplog,
+):
+    # TestClient buffers streams. Deliver the disconnect at the ASGI boundary.
+    # 中文：TestClient 会缓存整条流，直接在 ASGI 层送出断开事件。
+    app = api_client.app
+    app.dependency_overrides[get_chat_stream_fn] = lambda: lambda _: iter(["answer"] * 10)
+    sent = asyncio.Event()
+    pending = [{"type": "http.request", "body": json.dumps(QUESTION).encode()}]
+    disconnected = False
+
+    async def receive():
+        nonlocal disconnected
+        if pending:
+            return pending.pop()
+        await sent.wait()
+        disconnected = True
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        if message.get("body") and json.loads(message["body"])["type"] == "token":
+            sent.set()
+
+    headers = {**HEADERS, "Content-Type": "application/json"}
+    scope = {
+        "type": "http", "method": "POST", "path": "/chat", "query_string": b"",
+        "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()],
+    }
+    with caplog.at_level(logging.INFO):
+        await app(scope, receive, send)
+    assert sent.is_set() and disconnected and "chat.retrieved" in caplog.text
+    assert all(part not in caplog.text for part in PRIVATE)
 
 
 def test_gemini_502_text_is_in_no_log_line_and_the_line_has_the_request_id(

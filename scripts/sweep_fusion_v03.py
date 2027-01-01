@@ -93,7 +93,7 @@ def cli() -> int:
         print("ERROR: reranker required for this sweep")
         return 1
 
-    index = FaissIndex.load(settings.faiss_index_path)
+    index = FaissIndex.load(settings.faiss_index_path, expected_model=settings.embedding_model, verify_checksums=True)
     conn = connect(settings.sqlite_path)
     test_set = json.loads(Path(args.test_set).read_text(encoding="utf-8"))
     try:

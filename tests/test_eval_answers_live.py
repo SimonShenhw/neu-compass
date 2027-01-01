@@ -175,13 +175,14 @@ def test_runs_check_every_answer_and_stop_at_the_call_cap(tmp_path):
 
 def test_model_errors_are_recorded_with_the_key_redacted(tmp_path):
     def broken(prompt):
-        raise RuntimeError("upstream rejected key SECRET-KEY-VALUE")
+        # The run's own key and another Google key the error quotes. 中文：自己那把，和报错里带出来的另一把。
+        raise RuntimeError("upstream rejected key SECRET-KEY-VALUE, project key AIza" + "x" * 35)
         yield  # pragma: no cover - makes this a generator, like the real stream
 
     report = run([QUESTION], PAYLOADS, out=tmp_path, runs=1, max_calls=1, stream_fn=broken, secret="SECRET-KEY-VALUE")
     assert report["errors"] == 1 and "checks" not in report["records"][0] and report["status"] == "incomplete"
     saved = (tmp_path / "results.json").read_text(encoding="utf-8")
-    assert "SECRET-KEY-VALUE" not in saved and "[REDACTED]" in saved
+    assert "SECRET-KEY-VALUE" not in saved and "AIza" not in saved and "[REDACTED]" in saved
 
 
 def fake_api(monkeypatch):
@@ -214,11 +215,93 @@ def fake_model(monkeypatch, answers):
 PLAIN = "这门课讲图算法。"
 
 
+@pytest.mark.parametrize("blank", ["", " \t\n", "\u3000"])
+@pytest.mark.parametrize("rescore", [False, True])
+def test_blank_answer_is_a_failed_call(tmp_path, blank, rescore):
+    from scripts.eval_answers_live import exit_code
+
+    out = tmp_path / "run"
+    if rescore:
+        # Emulate a legacy report with stale hard failures on a blank answer.
+        saved = run([QUESTION], PAYLOADS, out=tmp_path / "old", runs=1, max_calls=1,
+                    stream_fn=lambda _: ["neu-cs-5800"])
+        saved["records"][0]["answer"] = blank
+        source = tmp_path / "old/results.json"
+        source.write_text(json.dumps(saved), encoding="utf-8")
+        before = source.read_bytes()
+        assert main(["--rescore", str(source), "--out", str(out)]) == 3
+        assert source.read_bytes() == before
+    else:
+        live = run([QUESTION], PAYLOADS, out=out, runs=1, max_calls=1, stream_fn=lambda _: [blank])
+        assert exit_code(live) == 3
+        assert not list((out / "answers").iterdir())
+    report = json.loads((out / "results.json").read_text(encoding="utf-8"))
+    [record] = report["records"]
+    assert record["error"] and "checks" not in record
+    assert report["model_calls"] == report["errors"] == 1
+    assert report["summary"]["answers"] == report["summary"]["ids_fail"] == 0
+    assert report["status"] == "incomplete" and exit_code(report) == 3
+
+
+def test_blank_answer_counts_against_cap_and_does_not_end_run(tmp_path):
+    streams = iter([[], [" ", "\n"], [" ", PLAIN, "\n"]])
+    report = run([QUESTION], PAYLOADS, out=tmp_path, runs=4, max_calls=3, stream_fn=lambda _: next(streams))
+    assert report["model_calls"] == 3 and report["errors"] == 2
+    assert report["summary"]["answers"] == 1 and report["status"] == "incomplete"
+    assert report["records"][2]["answer"] == f" {PLAIN}\n"
+    assert [p.name for p in (tmp_path / "answers").iterdir()] == ["Q1_run3.md"]
+
+
+def test_blank_answer_keeps_other_calls_and_errors_on_repeated_rescore(tmp_path):
+    from scripts.eval_answers_live import exit_code, rescore
+
+    def stream(prompt):
+        if next(attempts) == 1:
+            raise RuntimeError("timeout")
+        return [" ", "neu-cs-5800", "\n"]
+
+    attempts = iter(range(3))
+    report = run([QUESTION], PAYLOADS, out=tmp_path, runs=3, max_calls=3, stream_fn=stream)
+    report["records"][0]["answer"] = " \n"
+    source = tmp_path / "results.json"
+    source.write_text(json.dumps(report), encoding="utf-8")
+    for name in ("again", "twice"):
+        report = rescore(source, out=tmp_path / name)
+        assert report["errors"] == 2 and report["model_calls"] == 3
+        assert "timeout" in report["records"][1]["error"]
+        assert report["summary"]["answers"] == report["summary"]["ids_fail"] == 1
+        assert report["status"] == "incomplete" and exit_code(report) == 1
+        source = tmp_path / name / "results.json"
+
+
+def test_run_refuses_to_mix_two_batches(tmp_path):
+    out = tmp_path / "batch"
+    run([QUESTION], PAYLOADS, out=out, runs=1, max_calls=1, stream_fn=lambda _: [PLAIN])
+    original = (out / "results.json").read_bytes()
+    with pytest.raises(FileExistsError, match="--out.*new"):
+        run([dict(QUESTION, qid="Q2")], PAYLOADS, out=out, runs=1, max_calls=1,
+            stream_fn=lambda _: pytest.fail("unexpected model call"))
+    assert (out / "results.json").read_bytes() == original
+    assert not (out / "prompts/Q2.txt").exists()
+
+
+@pytest.mark.parametrize("options", [[], ["--dry-run"]])
+def test_nonempty_out_stops_before_fetch(tmp_path, monkeypatch, capsys, options):
+    marker = tmp_path / ".keep"
+    marker.write_text("old", encoding="utf-8")
+    monkeypatch.setattr(httpx, "Client", lambda **kwargs: pytest.fail("unexpected fetch"))
+    assert main(["--api-base", "http://api.test", "--out", str(tmp_path), *options]) == 2
+    error = capsys.readouterr().err
+    assert "--out" in error and "new" in error
+    assert list(tmp_path.iterdir()) == [marker] and marker.read_text(encoding="utf-8") == "old"
+
+
 @pytest.mark.parametrize("answers, code, status", [
     ([PLAIN] * 5, 0, "complete"),
     ([RuntimeError("upstream unavailable")] * 5, 3, "incomplete"),  # Nothing was checked.
     ([PLAIN] * 4 + [RuntimeError("timeout")], 3, "incomplete"),
     ([PLAIN] * 4 + ["Leaked neu-cs-5800."], 1, "complete"),
+    ([PLAIN] * 4 + ["RateMyProfessors 上说这门课很难。"], 1, "complete"),  # Reviews of a professor.
     (["Leaked neu-cs-5800."] + [RuntimeError("timeout")] * 4, 1, "incomplete"),  # A hard failure comes first.
 ])
 def test_exit_code_tells_complete_incomplete_and_failed_runs_apart(answers, code, status, tmp_path, monkeypatch):
@@ -331,8 +414,8 @@ def test_a_bad_rescore_file_is_a_setup_error(tmp_path):
     broken.write_text("{not json", encoding="utf-8")
     assert main(["--rescore", str(broken), "--out", str(target)]) == 2
     assert not target.exists()
-    run([QUESTION], PAYLOADS, out=tmp_path, runs=1, max_calls=1, stream_fn=lambda prompt: iter([PLAIN]))
-    good = json.loads((tmp_path / "results.json").read_text(encoding="utf-8"))
+    run([QUESTION], PAYLOADS, out=tmp_path / "good", runs=1, max_calls=1, stream_fn=lambda prompt: iter([PLAIN]))
+    good = json.loads((tmp_path / "good/results.json").read_text(encoding="utf-8"))
     record, context = good["records"][0], good["records"][0]["context"]
     odd = tmp_path / "odd.json"
     bad_records = [
@@ -384,6 +467,11 @@ def test_context_flags_follow_the_evidence_both_ways():
              "workload_hours_per_week": None, "difficulty_score": None, "prereqs": []}
     _, context = build_case({**QUESTION, "course_ids": ["neu-cs-5800"]}, {"neu-cs-5800": plain})
     assert not context.has_rmp_data and not context.prereq_relevant and not context.fetch_date_relevant
+    # One course of two is enough; the question's own language and notice come along.
+    # 中文：两门里有一门关系不明就要说明；问句自己的语言和提示也要带上。
+    _, context = build_case({**QUESTION, "lang": "en", "notices": ["program_schedule_unverified"]},
+                            {**PAYLOADS, "neu-cs-5800": plain})
+    assert (context.prereq_relevant, context.lang, context.program_notice) == (True, "en", True)
     dated = payload()
     dated["answer_evidence"]["catalog"]["retrieved_at"] = "2026-10-01T00:00:00Z"
     _, context = build_case({**QUESTION, "course_ids": ["neu-cs-5800"]}, {"neu-cs-5800": dated})
@@ -392,6 +480,15 @@ def test_context_flags_follow_the_evidence_both_ways():
     alias_prompt, _ = build_case(QUESTION, PAYLOADS)
     # The rules name the code in both prompts; only the program route adds it to the course evidence.
     assert program_prompt.count("program_seed_unverified") > alias_prompt.count("program_seed_unverified")
+
+
+def test_a_quote_speaks_only_for_its_own_field_and_marks_reviews_by_itself():
+    """The workload quote happens to say 4.0, and only the quotes name the review as their source.
+    中文：工作量的引文碰巧有 4.0，不能算难度有出处；只有引文写着来自教授评价，也要算用了评价。"""
+    course = {**payload(quote="Rated 4.0 overall"), "source_review_ids": ["syllabus_a"]}
+    _, context = build_case({**QUESTION, "course_ids": ["neu-cs-5800"]}, {"neu-cs-5800": course})
+    assert ("CS 5800", "difficulty_score", 4.0) in context.unstated
+    assert context.has_rmp_data
 
 
 def test_main_dry_run_uses_only_tagged_get_requests(tmp_path, monkeypatch):

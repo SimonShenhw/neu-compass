@@ -1,6 +1,7 @@
 """Offline evaluation contracts and opt-in component timing, not live quality."""
 
 import json
+import math
 from pathlib import Path
 import subprocess
 import sys
@@ -141,6 +142,20 @@ def test_empty_and_small_sample_percentiles_are_explicit():
     assert latency_summary([])['p50'] is None and latency_summary([])['n'] == 0
     assert percentile([7], .5) == percentile([7], 1) == 7
     assert percentile([1, 2, 3, 4], 0) == 1 and percentile([1, 2, 3, 4], .5) == 2
+
+
+def test_percentile_uses_decimal_boundary_without_rounding_down_nearby_ranks():
+    from eval.latency_metrics import percentile
+    samples = range(1, 101)
+    assert percentile(samples, .55) == 55
+    assert percentile(samples, math.nextafter(.55, 1)) == 56
+
+
+@pytest.mark.parametrize('p', [.5, .95, .99])
+def test_default_percentiles_keep_previous_nearest_ranks(p):
+    from eval.latency_metrics import percentile
+    for n in range(1, 501):
+        assert percentile(range(n, 0, -1), p) == math.ceil(n * p), (n, p)
 
 
 class Clock:

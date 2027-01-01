@@ -80,6 +80,8 @@ class BGEM3Embedder:
     能正常工作。
     """
 
+    backend = "pytorch"
+
     def __init__(
         self,
         model_name: str = "BAAI/bge-m3",
@@ -103,6 +105,12 @@ class BGEM3Embedder:
         # (FlagEmbedding 不承诺线程安全)。
         self._lock = threading.Lock()
 
+    def resolve_device(self) -> str:
+        # Pin the same device for the incremental check and the first encode.
+        # 中文：增量检查和首次编码用同一台设备。
+        self.device = self.device or pick_device()
+        return self.device
+
     def _load(self) -> object:
         """First-call model download + load. Triggers ~2.3GB download.
 
@@ -117,11 +125,10 @@ class BGEM3Embedder:
         # FlagEmbedding + torch。
         from FlagEmbedding import BGEM3FlagModel  # noqa: PLC0415
 
-        self.device = self.device or pick_device()
         self._model = BGEM3FlagModel(
             self.model_name,
             use_fp16=self.use_fp16,
-            devices=[self.device],
+            devices=[self.resolve_device()],
         )
 
         if self.compile_mode:

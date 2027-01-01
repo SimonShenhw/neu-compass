@@ -145,6 +145,12 @@ def test_conflicting_credits_are_explicit(api_client):
     assert '"credits": 4' in prompt and '"credits": 3' in prompt
 
 
+def test_zero_catalog_credits_still_conflict_with_four_recorded_credits(api_client):
+    store_catalog(api_client, credits=0)
+    evidence = api_client.get("/course/c-cs-5800").json()["answer_evidence"]
+    assert "catalog_metadata_conflict" in evidence["warnings"]
+
+
 def test_program_shortcut_is_not_presented_as_verified_plan(api_client):
     conn = api_client.app.dependency_overrides[get_db_conn]()
     repo = ProgramRepository(conn)

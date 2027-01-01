@@ -5,6 +5,7 @@ Hard rule: everyone uses their own independent API key — never shared.
 红线: 所有人独立 API key, 不共享。
 """
 
+import os
 from pathlib import Path
 import re
 from typing import Literal
@@ -158,6 +159,22 @@ class Settings(BaseSettings):
     # 中文：课表文件（scripts/class_schedule.py 生成）。不设就是 SQLite 旁边的 class_schedule.json。没有这个文件就哪里都不
     # 显示开课情况，不算出错；换文件不用重启。
     class_schedule_path: Path | None = None
+
+    @field_validator(
+        "sqlite_path", "faiss_index_path", "program_policy_bundle_path",
+        "program_policy_source_dir", "program_catalog_source_dir", "class_schedule_path",
+        "onnx_model_dir", "openvino_model_dir", "openvino_cache_dir",
+        mode="before",
+    )
+    @classmethod
+    def expand_home(cls, value):
+        # Only expand a leading home component. Preserve other strings verbatim.
+        # 中文：只展开开头独立的家目录符号，其他字符串原样保留。
+        if not isinstance(value, (str, Path)):
+            return value
+        if str(value) == "~" or str(value).startswith(("~/", "~" + os.sep)):
+            return os.path.expanduser(value)
+        return value
 
     # === Embedding ===
     # 中文:嵌入模型相关配置。

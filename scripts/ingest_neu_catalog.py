@@ -11,7 +11,8 @@ Run:
     uv run python scripts/ingest_neu_catalog.py --in /tmp/cat
     uv run python scripts/ingest_neu_catalog.py --dry-run
 
-After ingest, courses.status='pending'. Run scripts/rebuild_faiss.py to embed.
+After ingest, courses.status='pending'. Run scripts/rebuild_faiss.py --all to embed, then
+scripts/mark_pending_indexed.py.
 
 course_id derivation: 'neu-<dept>-<num>' (lowercase). Stable across catalog
 re-fetches; matches the existing pattern (e.g. 'neu-aai-6600').
@@ -184,7 +185,8 @@ def main() -> int:
 
         conn.commit()
         print(f"=> done. {len(all_entries)} courses upserted, {cross_added} aliases linked.")
-        print("   Next: run scripts/rebuild_faiss.py to embed (status='pending' → 'indexed').")
+        print("   Next: run scripts/rebuild_faiss.py --all, then scripts/mark_pending_indexed.py "
+              "(status='pending' → 'indexed').")
         return 0
     except Exception:
         conn.rollback()

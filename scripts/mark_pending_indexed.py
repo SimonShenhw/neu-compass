@@ -22,6 +22,10 @@ Run:
     uv run python scripts/mark_pending_indexed.py
 (also right after a fresh ingest where every course is pending)
 
+Only add --trust-unlabeled-index to the rebuild command if the old manifest
+lacks all three runtime fields and you have verified the same backend,
+device and precision. It cannot override partial or conflicting records.
+
 Idempotent: rows that cannot be verified stay 'pending'; rows already
 'indexed' / 'failed' / any other status are never touched. The index
 directory is only ever read, never written.

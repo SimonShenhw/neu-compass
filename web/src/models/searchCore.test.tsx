@@ -699,6 +699,10 @@ it.each([
   expect(turnReducer(answering, error).error?.message).toBe(
     asSent ? message : '回答没有送到，请稍后重新提问。',
   );
+  const blank = turnReducer(answering, { type: 'token', text: ' \n　\n' });
+  expect(turnReducer(blank, error).error?.message).toBe(
+    asSent ? message : '回答没有送到，请稍后重新提问。',
+  );
   const begun = turnReducer(answering, { type: 'token', text: '部分' });
   expect(turnReducer(begun, error).error?.message).toBe(message);
 });

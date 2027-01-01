@@ -21,7 +21,7 @@
 | **`/search` p50 — NAS Iris Xe + optimum-intel OpenVINO IR** ⭐ | **~2310 ms** (10 query smoke,reranker on) |
 | **`/search` p50 — NAS pool=10 + int8 reranker (ADR-0017, live-API n=42)** ⭐ | **849 ms** (p95 1167,R@5 无损,api RSS 4.9→3.5GB) |
 | **Eval R@5 / MRR — 校准拒绝门控 (ADR-0018, live-API 生产路径)** ⭐ | **0.568 / 0.544** (误拒 4→1,adversarial 4/4 保持,延迟持平) |
-| **Eval R@5 / MRR — test_set v0.3 (n=104) + 门控 v4 + HyDE rescue (ADR-0019)** ⭐ | **0.762 / 0.721** (误拒 **0**/92,adversarial 11/12,p50 893ms) |
+| **Eval R@5 / MRR — test_set v0.3 (n=104) + 门控 v4 + HyDE rescue (ADR-0019)** ⭐ | **0.762 / 0.721** (误拒 **0**/92,adversarial 10/12,p50 893ms) |
 | **Eval R@5 / MRR — + 词汇层 ADR-0020 (doc2query+中文BM25+缩写词表)** ⭐ | **0.778 / 0.723** (中文类 0.92,q093 CRM 歧义修复 top1 正解,p95 1.2s) |
 | **Eval R@5 / MRR — + 凸组合融合 ADR-0022 (w=0.7, α=0.4 重确认)** ⭐ | **0.789 / 0.745** (中文类 **1.000**,误拒 0/92,p50 844ms) |
 | **Eval R@5 / MRR — test_set v0.3.1 (n=116 +code_switched) + 瘦身镜像 (ADR-0023)** ⭐ | **0.799 / 0.743** (中英混合类 0.917 已覆盖,镜像 9GB→**2.59GB**) |
@@ -117,7 +117,8 @@ HTTP API (FastAPI)  · Public:  https://api.neu-compass.me
   GET  /course/{id}  Course Pydantic dump
   POST /coop       只收进待审队列,不直接公开
   GET  /coop       列策展的种子,和审核后同一 (公司, 岗位, 学期) 凑到两个投稿人的投稿;细节按贡献解锁
-  POST /chat       NDJSON stream: meta → tokens → done
+  POST /chat       完整回答按 meta → tokens → done 输出 NDJSON
+                   已经开始写的，模型停在半路或到了时限就此结束，不发 error 或 done
   POST /auth/callback  Google OAuth code → JWT verify → upsert_login
   GET  /health, /ready
 
@@ -153,7 +154,7 @@ HTTP API (FastAPI)  · Public:  https://api.neu-compass.me
               │     像不像不存在的课号 (ADR-0018) [只看重排的最高分,低于 0.05 就拒 (ADR-0016)]
               ├─→ P ≥ 0.4: 按 0.4·融合分 + 0.6·重排分 排序 (先做 Z-score,ADR-0015)
               │     → 前 k 门 (matched_via='hybrid')
-              ├─→ 0.05 ≤ P < 0.4,又不像课号: 请小模型看是不是在问课;是就补一段假想的
+              ├─→ 0.05 ≤ P < 0.4,又不像课号,当天还有模型次数: 请小模型看是不是在问课;是就补一段假想的
               │     课程描述,再搜一遍 [不看,直接拒] (ADR-0019)
               └─→ 其余: matched_via='rejected' + reason
 
@@ -237,7 +238,7 @@ npm run dev
 cp .env.example .env
 ```
 
-打开 `.env` 填 `GEMINI_API_KEY`;要登录,再填 `GOOGLE_OAUTH_CLIENT_ID`、`GOOGLE_OAUTH_CLIENT_SECRET` 和 `SESSION_SECRET`;本机的网页要连这个接口,把最后一行 `WEB_ORIGINS` 前面的 `#` 去掉。代码放在 Windows 盘上(`/mnt/` 底下)的,把 `SQLITE_PATH`、`FAISS_INDEX_PATH` 改到 WSL 的家目录里,SQLite 写入实测快 77 倍([ADR-0014](docs/adr/0014-h-drive-code-wsl-data.md));要写完整路径,`~` 不认,照 [docs/wsl2_setup.md](docs/wsl2_setup.md) 第 3 节的样子写。别的情况用默认的 `./data` 就好。
+打开 `.env` 填 `GEMINI_API_KEY`;要登录,再填 `GOOGLE_OAUTH_CLIENT_ID`、`GOOGLE_OAUTH_CLIENT_SECRET` 和 `SESSION_SECRET`;本机的网页要连这个接口,把最后一行 `WEB_ORIGINS` 前面的 `#` 去掉。代码放在 Windows 盘上(`/mnt/` 底下)的,把 `SQLITE_PATH`、`FAISS_INDEX_PATH` 改到 WSL 的家目录里,SQLite 写入实测快 77 倍([ADR-0014](docs/adr/0014-h-drive-code-wsl-data.md))。这两个设置可以写完整路径，也可以用 `~` 或 `~/` 开头的路径指向当前用户的家目录，示例见 [docs/wsl2_setup.md](docs/wsl2_setup.md) 第 3 节。别的情况用默认的 `./data` 就好。
 
 ### 端到端跑通整个 catalog (Week 7 后的标准路径)
 

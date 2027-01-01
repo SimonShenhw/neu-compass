@@ -184,6 +184,21 @@ def test_a_model_failure_after_some_tokens_is_an_answer_failure(api_client, monk
     assert CANARY not in repr(entries)
 
 
+def test_timing_identifies_an_incomplete_stream(api_client, monkeypatch):
+    clock = _clock(monkeypatch)
+
+    def stream(prompt):
+        clock.now += 0.5
+        yield "partial"
+        clock.now += 1.0
+        raise GeminiError("truncated answer", kind="incomplete_stream")
+
+    _model(api_client, stream)
+    response, entries = _post(api_client)
+    assert [line["type"] for line in _lines(response)] == ["meta", "token"]
+    assert _timing(entries) == _expected(250.0, 750.0, 1750.0, "answer", "incomplete_stream")
+
+
 def test_an_unexpected_error_mid_answer_is_an_internal_answer_failure(api_client, monkeypatch):
     clock = _clock(monkeypatch)
 

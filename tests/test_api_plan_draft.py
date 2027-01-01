@@ -484,6 +484,14 @@ def test_path_ids_outside_the_plan_id_patterns_are_a_422(client, url):
     assert check(client, url=url).status_code == 422
 
 
+def test_the_longest_draft_ids_still_reach_the_catalog(client):
+    url = f"/programs/cs-ms/plans/{'p' * 100}/draft"
+    conflict(check(client, url=url, ids=["c" * 200]), "missing")
+    assert check(client, ids=["c" * 201]).status_code == 422
+    assert check(client, url=f"/programs/{'p' * 64}/plans/x/draft").status_code == 404
+    assert check(client, url=f"/programs/{'p' * 65}/plans/x/draft").status_code == 422
+
+
 def test_exactly_twenty_ids_and_four_thousand_characters_are_accepted(client):
     r = check(client, ids=[f"c-zz-{i:02d}" for i in range(20)], text="CS5010 " + "," * 3993)
     assert r.status_code == 200 and len(codes(r)) == 20
@@ -624,3 +632,42 @@ def test_a_cookie_bearing_check_needs_the_front_ends_signs(empty_db, monkeypatch
         r = client.post(URL, json={"plan_content_sha256": SHA, "course_ids": [], "input": "CS 5010"},
                         headers={"Origin": ORIGIN, "X-NEU-Compass": "1"})
         assert r.status_code == 200 and r.json()["added"] == ["CS 5010"]
+
+
+def test_a_zero_credit_lab_cannot_close_a_credit_gap(client, empty_db):
+    add_course(empty_db, "lab", "CS 5011", "Lab", credits=0)
+    rule = {"kind": "select", "label": "Programming", "min_credits": 5,
+            "course_codes": ["CS 5010", "CS 5011"]}
+    plan = ProgramPlan.model_validate(PLAN.model_dump() | {"requirements": rule})
+    ProgramPlanRepository(empty_db).store(plan)
+    empty_db.commit()
+    body = check(client, text="CS 5010, CS 5011", sha=content_hash(plan)).json()
+    assert [c["credits"] for c in body["courses"]] == [4, 0]
+    root = body["result"]["root"]
+    assert root["status"] == "missing" and root["shortfall"] == {"credits": 1}
+
+
+def test_changing_only_an_exclusion_invalidates_the_version_on_the_page(client, empty_db):
+    repo = ProgramPlanRepository(empty_db)
+    rule = {"kind": "select", "label": "Elective", "min_courses": 1,
+            "course_codes": ["CS 5010", "CS 5200"]}
+    repo.store(ProgramPlan.model_validate(PLAN.model_dump() | {"requirements": rule}))
+    empty_db.commit()
+    old = client.get("/programs/cs-ms/plans").json()["plan_revisions"][PLAN.plan_id]
+    rule["excluded_course_codes"] = ["CS 5200"]
+    repo.store(ProgramPlan.model_validate(PLAN.model_dump() | {"requirements": rule}))
+    empty_db.commit()
+    conflict(check(client, text="CS 5200", sha=old), "stale")
+    current = client.get("/programs/cs-ms/plans").json()["plan_revisions"][PLAN.plan_id]
+    root = check(client, text="CS 5200", sha=current).json()["result"]["root"]
+    assert root["status"] == "missing" and root["counted"] == []
+
+
+def test_pathway_still_filters_plans_at_the_selected_campus(client, empty_db):
+    align = align_plan()
+    ProgramPlanRepository(empty_db).store(align)
+    empty_db.commit()
+    params = {"campus": align.campus, "pathway": "align"}
+    body = client.get("/programs/cs-ms/plans", params=params).json()
+    assert [p["plan_id"] for p in body["plans"]] == [align.plan_id]
+    assert body["plan_revisions"] == {align.plan_id: content_hash(align)}

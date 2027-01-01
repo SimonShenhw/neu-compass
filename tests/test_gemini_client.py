@@ -177,12 +177,81 @@ def test_generate_text_stream_yields_chunks() -> None:
     assert list(generate_text_stream("p", client=fake)) == texts
 
 
+def test_a_short_answer_budget_still_sends_the_last_courses_evidence(monkeypatch) -> None:
+    monkeypatch.setattr("llm.gemini_client._build_config", lambda **options: options)
+    prompt = "CS 5800\n" + "课程资料\n" * 4000 + "DS 5220\nPrerequisite: CS 5800"
+    fake = _FakeClient([_FakeResponse(text="CS 5800")])
+    assert list(generate_text_stream(prompt, client=fake, max_output_tokens=64)) == ["CS 5800"]
+    assert fake.models.calls[0]["contents"] == prompt
+
+
 def test_generate_text_stream_empty_raises() -> None:
     """If no chunk has text (safety block) we raise rather than silently
     returning an empty string."""
     fake = _FakeClient([_FakeResponse(text="")])
     with pytest.raises(GeminiError, match="no text chunks"):
         list(generate_text_stream("p", client=fake))
+
+
+def test_whitespace_is_sent_without_reading_ahead_even_before_the_first_word() -> None:
+    texts = ["\n", " \t", "  first", "\n\n", "second ", "\n"]
+    read = []
+
+    def chunks():
+        for text in texts:
+            read.append(text)
+            yield _FakeResponse(text)
+
+    stream = generate_text_stream("p", client=_FakeClient(chunks()))
+    for i, text in enumerate(texts):
+        assert next(stream) == text
+        assert read == texts[:i + 1]
+    assert list(stream) == []
+
+
+def test_safety_before_any_text_still_means_no_answer() -> None:
+    blocked = SimpleNamespace(finish_reason="SAFETY", finish_message="private explanation")
+    fake = _FakeClient([_FakeResponse(candidates=[blocked])])
+    with pytest.raises(GeminiError) as info:
+        list(generate_text_stream("p", client=fake))
+    assert info.value.kind == "empty_stream"
+    assert error_log_fields(info.value)["finish_reason"] == "SAFETY"
+    assert "private" not in str(error_log_fields(info.value))
+
+
+@pytest.mark.parametrize("first", [
+    SimpleNamespace(), SimpleNamespace(finish_reason="UNKNOWN_REASON"),
+    SimpleNamespace(finish_reason="STOP"),
+])
+def test_only_a_recognized_reason_for_the_returned_candidate_counts(first) -> None:
+    other = SimpleNamespace(finish_reason="SAFETY")
+    fake = _FakeClient([_FakeResponse("answer", candidates=[first, other])])
+    assert list(generate_text_stream("p", client=fake)) == ["answer"]
+
+
+@pytest.mark.parametrize(("tail", "expected"), [
+    pytest.param(" more", ["answer", " more"], id="text"),
+    pytest.param("", ["answer"], id="empty-candidate"),
+])
+def test_candidate_without_a_reason_preserves_stop(tail: str, expected: list[str]) -> None:
+    fake = _FakeClient([
+        _FakeResponse("answer", candidates=[SimpleNamespace(finish_reason="STOP")]),
+        _FakeResponse(tail, candidates=[SimpleNamespace(finish_reason=None)]),
+    ])
+    assert list(generate_text_stream("p", client=fake)) == expected
+
+
+def test_max_tokens_after_stop_marks_the_answer_incomplete() -> None:
+    fake = _FakeClient([
+        _FakeResponse("partial", candidates=[SimpleNamespace(finish_reason="STOP")]),
+        _FakeResponse(candidates=[SimpleNamespace(finish_reason="MAX_TOKENS")]),
+    ])
+    stream = generate_text_stream("p", client=fake)
+    assert next(stream) == "partial"
+    with pytest.raises(GeminiError) as info:
+        next(stream)
+    assert info.value.kind == "incomplete_stream"
+    assert error_log_fields(info.value)["finish_reason"] == "MAX_TOKENS"
 
 
 def test_generate_text_stream_init_error_wrapped() -> None:

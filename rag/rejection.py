@@ -77,7 +77,7 @@ from typing import Callable
 # 中文:形似课程代码的查询("CS 5800"、"aai9999"、"CSYE 0042")。与
 # rag/query_normalizer 的 ASCII 纪律一致:CJK 字符不能扩展词边界。
 # 4-5 位数字覆盖 NEU 的 4 位课程号 + 打错成 5 位的情况。
-_COURSE_CODE_RE = re.compile(r"\b([A-Za-z]{2,5})\s?\d{4,5}\b", re.ASCII)
+_COURSE_CODE_RE = re.compile(r"\b([A-Za-z]{2,5})\s?\d{4,5}[A-Za-z]?\b", re.ASCII)
 
 # Words that satisfy the letters-then-digits shape but are calendar terms
 # (or a preposition glued to a year), not department codes: "fall 2025" /

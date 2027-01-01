@@ -15,11 +15,13 @@ from api.models import ScopeConfirmation
 from api.program_scope import plan_selection
 from api.routes import chat, search
 from config import settings
+from db.alias_repository import AliasRepository
 from db.program_plan_repository import PlanResolution, ProgramPlanRepository
 from db.program_repository import ProgramRepository
 from db.repository import CourseRepository
 from eval.n4_program_scope import load_cases
 from rag.filters import filter_course_ids, scope_filters
+from schemas.alias import Alias, AliasReviewStatus, AliasSource, AliasType
 from schemas.course import Course
 from schemas.plan_selection import PLAN_SELECTION_MESSAGES
 from schemas.program import Program
@@ -257,6 +259,22 @@ def test_identity_credit_and_program_schedule_are_distinct(world, route):
 
 
 @pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize("sep", ["-", "–", "—", "‑", "−", "+", "_", "＿", "  "])
+def test_a_plan_question_keeps_the_department_however_the_code_is_written(world, route, sep):
+    # 5220 alone is a nickname of DS 5220, which this plan requires. 中文：光写 5220 是 DS 5220 的俗称，而这份方案正好要求它。
+    AliasRepository(world.conn).add(Alias(
+        alias_text="5220", alias_type=AliasType.SLANG, primary_course_id="c-ds-5220",
+        source=AliasSource.MANUAL, review_status=AliasReviewStatus.APPROVED,
+    ))
+    plan = _plan(world, "credit", program="cs", code="DS 5220")
+    payload = {"program_id": "cs", "plan": plan_selection(plan).model_dump()}
+    for query in (f"CS{sep}5220 是必修吗", f"CS{sep}5220 能算学分吗"):
+        body = _post(world, route, {**payload, "query": query})
+        assert _codes(body) == [] and body["plan_context"]["placements"] == {}, query
+    assert _codes(_post(world, route, {**payload, "query": f"DS{sep}5220 是必修吗"})) == ["DS 5220"]
+
+
+@pytest.mark.parametrize("route", ROUTES)
 def test_exact_version_paging_revalidation_and_selected_priority(world, route):
     first = _plan(world, "v1", direction="Data", campus="boston")
     _plan(world, "v2", direction="Systems", code="DS 5220")
@@ -395,6 +413,125 @@ def test_version_choice_depends_on_the_question(world, route):
     schedule = _post(world, route, {"query": CASES["071"]["query"]})
     assert schedule["notices"] == ["program_schedule_unverified"] and "plan_context" not in schedule
     assert world.hybrid.calls[-1][1] == {}
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_the_completed_course_is_not_the_subject_of_the_requirement(world, route):
+    _plan(world, "core", code="CS 5800")
+    query = "已修 DS 5220。CS 5800 是 MSDS 的必修课吗？"
+    body = _post(world, route, {"query": query, "program_id": "ds"})
+    assert _codes(body) == ["CS 5800"]
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_a_second_course_can_be_the_only_reason_to_ask_for_a_direction(world, route):
+    for key, code in (("data", "DS 5220"), ("theory", "AAI 6600")):
+        _plan(world, key, direction=key, rules={
+            "kind": "all_of", "label": "Core", "children": [
+                {"kind": "course", "label": "Shared", "course_code": "CS 5800"},
+                {"kind": "course", "label": "Second", "course_code": code},
+            ],
+        })
+    payload = {"query": "CS 5800 和 DS 5220 能算学分吗？", "program_id": "ds"}
+    choices = _post(world, route, payload, 409)["candidates"]
+    assert [c["label"] for c in choices] == ["data", "theory"]
+    body = _post(world, route, {**payload, "scope_choices": [_click(choices[1])]})
+    assert _codes(body) == ["CS 5800", "DS 5220"]
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_a_shared_old_code_returns_each_current_course_in_the_plan(world, route):
+    _plan(world, "core", code="AAI 6600")
+    for cid in ("c-cs-5800", "c-ds-5220"):
+        AliasRepository(world.conn).add(Alias(
+            alias_text="CS 5999", alias_type=AliasType.RENAME, primary_course_id=cid,
+            source=AliasSource.MANUAL, review_status=AliasReviewStatus.APPROVED,
+        ))
+    body = _post(world, route, {"query": "CS 5999 能算学分吗", "program_id": "ds"})
+    assert sorted(_codes(body)) == ["CS 5800", "DS 5220"]
+
+
+@pytest.fixture
+def numbered(world):
+    for code in ("IS 6200", "OR 6200", "ME 6200", "GET 6200", "BIOT 5800"):
+        cid = "c-" + code.lower().replace(" ", "-")
+        CourseRepository(world.conn).insert(Course(
+            course_id=cid, primary_code=code, primary_name=code,
+        ))
+        CourseRepository(world.conn).mark_indexed(cid)
+    for number, cid in (("6600", "c-aai-6600"), ("5800", "c-cs-5800"), ("5220", "c-ds-5220")):
+        AliasRepository(world.conn).add(Alias(
+            alias_text=number, alias_type=AliasType.SLANG, primary_course_id=cid,
+            source=AliasSource.MANUAL, review_status=AliasReviewStatus.APPROVED,
+        ))
+    return world
+
+
+@pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize("query", [
+    "Does 6600 count toward my degree?", "Will 6600 count toward my degree?",
+    "If I take 6600, will it count toward my degree?", "AAI 6600 能算学分吗",
+    "get 6600 能算学分吗", "ｅｃｅ　６６００ 能算学分吗", "eCe 6600 能算学分吗",
+    "iS 6600 能算学分吗", "ece-6600 能算学分吗",
+    "AA-6600 能算学分吗", "ECE-6600 能算学分吗", "ECE_6600 能算学分吗", "ECE+6600 能算学分吗",
+    "Is Algo 6600 required for MSDS?",
+])
+def test_number_in_prose_asks_for_the_direction_then_finds_the_course(numbered, route, query):
+    _plan(numbered, "data", direction="data", code="AAI 6600")
+    _plan(numbered, "theory", direction="theory", code="DS 5220")
+    payload = {"query": query, "program_id": "ds"}
+    choices = _post(numbered, route, payload, 409)["candidates"]
+    assert [c["label"] for c in choices] == ["data", "theory"]
+    # Even the plan without this requirement must answer about the requested course.
+    # 中文：即使选了不要求这门课的方向，仍应回答所问的课。
+    body = _post(numbered, route, {**payload, "scope_choices": [_click(choices[1])]})
+    assert _codes(body) == ["AAI 6600"]
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_a_courses_own_credits_never_wait_for_a_direction(numbered, route):
+    # The number stands between Chinese characters. 中文：号码夹在汉字中间也认得出，课程本身几个学分跟方向无关。
+    _plan(numbered, "data", direction="data", code="AAI 6600")
+    _plan(numbered, "theory", direction="theory", code="DS 5220")
+    body = _post(numbered, route, {"query": "这门6600算几个学分", "program_id": "ds"})
+    assert body["matched_via"] == "alias" and _codes(body) == ["AAI 6600"]
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_program_heading_before_a_number_still_asks_for_direction(numbered, route):
+    _plan(numbered, "data", direction="data", code="DS 5220")
+    _plan(numbered, "theory", direction="theory", code="AAI 6600")
+    payload = {"query": "MSDS — 5220 能算学分吗", "program_id": "ds"}
+    choices = _post(numbered, route, payload, 409)["candidates"]
+    assert [c["label"] for c in choices] == ["data", "theory"]
+    body = _post(numbered, route, {**payload, "scope_choices": [_click(choices[1])]})
+    assert _codes(body) == ["DS 5220"]
+
+
+@pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize("code, listed", [
+    ("ECE 6600", "ECE 6600"), ("ｅｃｅ６６００", "ECE 6600"), ("ＥＣＥ　６６００", "ECE 6600"),
+    ("TAKE 6600", "TAKE 6600"),
+])
+def test_an_unlisted_code_can_still_distinguish_two_plans(numbered, route, code, listed):
+    _plan(numbered, "data", direction="data", code=listed)
+    _plan(numbered, "theory", direction="theory", code="AAI 6600")
+    payload = {"query": f"{code} 能算学分吗", "program_id": "ds"}
+    choices = _post(numbered, route, payload, 409)["candidates"]
+    body = _post(numbered, route, {**payload, "scope_choices": [_click(choices[0])]})
+    assert body["matched_via"] == "empty" and _codes(body) == []
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_a_repeated_number_does_not_add_another_departments_course_to_the_plan(numbered, route):
+    _plan(numbered, "data", code="CS 5800")
+    for text, codes in [
+        ("BIOT 5800（简称5800）", ["BIOT 5800"]), ("DS 5800 和 5800课", ["CS 5800"]),
+        ("Does 5800", ["CS 5800"]), ("ds-5800", []), ("IS 5800", []),
+        ("Fall 2026", ["CS 5800"]), ("CS 2026", ["CS 5800"]),
+    ]:
+        body = _post(numbered, route, {"query": f"{text} 能算学分吗", "program_id": "ds"})
+        assert _codes(body) == codes, text
 
 
 def test_prompt_distinguishes_student_unique_and_equivalent_plans(world):
@@ -557,3 +694,26 @@ def test_feedback_binds_only_effective_program_and_revision(world, monkeypatch):
     assert context["program_id"] == target.program_id and context["plan_id"] == target.plan_id
     assert "scope_choices" not in context and "plan" not in context
     assert world.conn.execute("SELECT count(*) FROM query_log").fetchone()[0] == 1
+
+
+def test_a_different_fifth_placement_requires_a_version_choice(world):
+    # Only the first four placements fit in the answer.
+    # 中文：回答最多展示四处，两份方案从第五处才开始不同。
+    for key, credits in (("data", 4), ("theory", 8)):
+        exits = [
+            {"kind": "select", "label": f"Track {i}", "course_codes": ["CS 5800", "DS 5220"],
+             "min_credits": 4 if i < 4 else credits}
+            for i in range(5)
+        ]
+        _plan(world, key, direction=key,
+              rules={"kind": "any_of", "label": "Tracks", "children": exits})
+    body = _post(world, "/search", {"program_id": "ds", "query": "CS 5800 能算学分吗"}, 409)
+    assert {c["plan"]["plan_id"] for c in body["candidates"]} == {"data", "theory"}
+
+
+def test_a_partial_plan_and_a_complete_one_cannot_agree_by_omission(world):
+    _plan(world, "partial", direction="data")
+    other = _plan(world, "full", direction="theory")
+    world.plans.store(ProgramPlan.model_validate(other.model_dump() | {"coverage": "complete"}))
+    body = _post(world, "/search", {"program_id": "ds", "query": "DS 5220 能算学分吗"}, 409)
+    assert {c["plan"]["plan_id"] for c in body["candidates"]} == {"partial", "full"}
